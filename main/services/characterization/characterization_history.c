@@ -10,6 +10,7 @@
 #include "services/storage/storage.h"
 #include "services/storage/storage_internal.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "sqlite3.h"
 
 #include <errno.h>
@@ -21,6 +22,7 @@
 #define HISTORY_DATABASE_PATH HISTORY_DIRECTORY "/hotspotter.db"
 #define HISTORY_SCHEMA_VERSION 2
 #define HISTORY_SQL_BUSY_TIMEOUT_MS 1000
+#define HISTORY_OPEN_RETRY_INTERVAL_US 5000000LL
 
 typedef struct
 {
@@ -35,6 +37,8 @@ static const char *TAG = "characterization_history";
 static sqlite3 *database;
 static bool sqlite_initialized;
 static bool available;
+static int64_t last_open_attempt_us;
+static esp_err_t last_open_error = ESP_OK;
 
 static esp_err_t sqlite_result( int a_result )
 {
@@ -66,11 +70,23 @@ static esp_err_t read_schema_version( int *a_version )
     sqlite3_stmt *statement = NULL;
     int result = sqlite3_prepare_v2( database, "PRAGMA user_version;", -1, &statement, NULL );
     if( SQLITE_OK != result )
+    {
+        ESP_LOGE( TAG,
+                  "failed to prepare schema version query (%d): %s",
+                  result,
+                  sqlite3_errmsg( database ) );
         return ESP_FAIL;
+    }
 
     result = sqlite3_step( statement );
     if( SQLITE_ROW == result )
         *a_version = sqlite3_column_int( statement, 0 );
+    else
+        ESP_LOGE( TAG,
+                  "failed to read schema version (%d): %s",
+                  result,
+                  sqlite3_errmsg( database ) );
+
     sqlite3_finalize( statement );
     return SQLITE_ROW == result ? ESP_OK : ESP_FAIL;
 }
@@ -197,6 +213,12 @@ static esp_err_t ensure_database_open( void )
         return ESP_OK;
     }
 
+    const int64_t now = esp_timer_get_time();
+    if( ESP_OK != last_open_error && 0LL < last_open_attempt_us &&
+        now - last_open_attempt_us < HISTORY_OPEN_RETRY_INTERVAL_US )
+        return last_open_error;
+
+    last_open_attempt_us = now;
     if( !storage_io_acquire( STORAGE_WAIT_FOREVER ) )
         return ESP_ERR_NO_MEM;
 
@@ -253,14 +275,27 @@ static esp_err_t ensure_database_open( void )
         database = NULL;
     }
 
-    if( ESP_OK != result )
-        ESP_LOGE( TAG, "history database initialization failed: %s", esp_err_to_name( result ) );
-
     available = ESP_OK == result;
     storage_io_release();
 
     if( available )
-        ESP_LOGI( TAG, "history database available at %s", HISTORY_DATABASE_PATH );
+    {
+        if( ESP_OK != last_open_error )
+            ESP_LOGI( TAG, "history database recovered at %s", HISTORY_DATABASE_PATH );
+        else
+            ESP_LOGI( TAG, "history database available at %s", HISTORY_DATABASE_PATH );
+        last_open_error = ESP_OK;
+    }
+    else
+    {
+        if( result != last_open_error )
+            ESP_LOGE( TAG,
+                      "history database initialization failed: %s; retrying in %u ms",
+                      esp_err_to_name( result ),
+                      (unsigned)( HISTORY_OPEN_RETRY_INTERVAL_US / 1000LL ) );
+        last_open_error = result;
+    }
+
     return result;
 }
 
@@ -574,6 +609,8 @@ static void build_change_reason( const active_epoch_t *a_existing,
 
 esp_err_t characterization_history_init( void )
 {
+    last_open_attempt_us = 0LL;
+    last_open_error = ESP_OK;
     if( !storage_is_available() )
         return ESP_OK;
     return ensure_database_open();

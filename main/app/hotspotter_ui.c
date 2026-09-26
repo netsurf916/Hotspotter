@@ -1373,14 +1373,6 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     {
         const ui_button_t back = { 18, 190, 116, 36, "BACK", true };
         if( ui_button_hit( &back, a_x, a_y ) )
-            hotspot_detail_open = false;
-        hotspot_selected_bssid_valid = false;
-        return;
-    }
-
-    if( hotspot_detail_open )
-    {
-        if( INPUT_BACK == a_event->type )
         {
             hotspot_detail_open = false;
             hotspot_selected_bssid_valid = false;
@@ -1595,6 +1587,16 @@ static void handle_input_event( const input_event_t *a_event )
 {
     if( NULL == a_event )
         return;
+
+    if( hotspot_detail_open )
+    {
+        if( INPUT_BACK == a_event->type )
+        {
+            hotspot_detail_open = false;
+            hotspot_selected_bssid_valid = false;
+        }
+        return;
+    }
 
     if( update_build_detail_open )
     {

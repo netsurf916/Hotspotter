@@ -839,7 +839,9 @@ static void adjust_display_setting( size_t a_row, int a_direction )
                 candidate < policy.off_timeout_seconds )
                 break;
         }
-        policy.dim_timeout_seconds = candidate;
+        if( 0U == candidate || 0U == policy.off_timeout_seconds ||
+            candidate < policy.off_timeout_seconds )
+            policy.dim_timeout_seconds = candidate;
     }
     else if( 2U == a_row )
     {
@@ -855,7 +857,9 @@ static void adjust_display_setting( size_t a_row, int a_direction )
                 policy.dim_timeout_seconds < candidate )
                 break;
         }
-        policy.off_timeout_seconds = candidate;
+        if( 0U == candidate || 0U == policy.dim_timeout_seconds ||
+            policy.dim_timeout_seconds < candidate )
+            policy.off_timeout_seconds = candidate;
     }
 
     (void)display_idle_set_policy( &policy );

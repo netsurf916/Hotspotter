@@ -19,3 +19,5 @@ bool time_service_valid( void );
 time_source_t time_service_source( void );
 esp_err_t time_service_offer( time_t utc_epoch, time_source_t source );
 time_t time_service_now( void );
+bool time_service_get( time_t *a_epoch );
+bool time_service_format_iso8601_utc( time_t a_epoch, char *a_buffer, size_t a_capacity );

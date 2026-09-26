@@ -13,6 +13,7 @@ idf_component_register(
         "services/connectivity/connectivity_probe.c"
         "services/connectivity/connectivity_service.c"
         "services/display/display.c"
+        "services/display/display_idle.c"
         "services/gps/gps.c"
         "services/memory/memory.c"
         "services/input/gesture.c"

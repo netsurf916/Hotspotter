@@ -223,29 +223,25 @@ static void select_network( const characterization_ap_view_t *a_ap )
 
 static const characterization_ap_view_t *selected_access_point( void )
 {
-    if( !selected_bssid_valid )
+    if( !selected_bssid_valid || '\0' == selected_ssid[ 0 ] )
         return NULL;
 
-    const characterization_ap_view_t *ap =
-        characterization_service_access_point_find( selected_bssid );
-    if( NULL != ap )
-        return ap;
-
-    if( '\0' == selected_ssid[ 0 ] )
-        return NULL;
-
+    const characterization_ap_view_t *selected = NULL;
     for( size_t index = 0U; index < characterization_service_access_point_count(); ++index )
     {
-        ap = characterization_service_access_point_at( index );
-        if( NULL != ap && ap->auth_mode == selected_auth_mode &&
-            0 == strcmp( ap->ssid, selected_ssid ) )
-        {
-            select_network( ap );
-            return ap;
-        }
+        const characterization_ap_view_t *ap =
+            characterization_service_access_point_at( index );
+        if( NULL == ap || ap->auth_mode != selected_auth_mode ||
+            0 != strcmp( ap->ssid, selected_ssid ) )
+            continue;
+
+        if( better_wifi_representative( ap, selected ) )
+            selected = ap;
     }
 
-    return NULL;
+    if( NULL != selected )
+        select_bssid( selected->bssid );
+    return selected;
 }
 
 static void close_stale_wifi_views( void )

@@ -69,8 +69,8 @@ static void segment_path( unsigned a_slot, char *a_path, size_t a_capacity )
 {
     snprintf( a_path,
               a_capacity,
-              RFSCOUT_STORAGE_LOG_DIRECTORY "/hotspotter-%02u.log",
-              a_slot % RFSCOUT_LOG_SEGMENT_COUNT );
+              STORAGE_LOG_DIRECTORY "/hotspotter-%02u.log",
+              a_slot % LOG_SEGMENT_COUNT );
 }
 
 static bool read_sequence( unsigned a_slot, uint32_t *a_sequence )
@@ -105,7 +105,7 @@ static void find_next_segment( void )
     bool found = false;
     uint32_t newest_sequence = 0;
     unsigned newest_slot = 0;
-    for( unsigned slot = 0; slot < RFSCOUT_LOG_SEGMENT_COUNT; ++slot )
+    for( unsigned slot = 0; slot < LOG_SEGMENT_COUNT; ++slot )
     {
         uint32_t sequence = 0;
         if( !read_sequence( slot, &sequence ) )
@@ -120,7 +120,7 @@ static void find_next_segment( void )
         }
     }
     active_sequence = found ? newest_sequence + 1U : 0U;
-    active_slot = found ? ( newest_slot + 1U ) % RFSCOUT_LOG_SEGMENT_COUNT : 0U;
+    active_slot = found ? ( newest_slot + 1U ) % LOG_SEGMENT_COUNT : 0U;
     active_size = 0U;
 }
 
@@ -129,7 +129,7 @@ static bool delete_oldest_segment( void )
     bool found = false;
     uint32_t oldest_sequence = 0;
     unsigned oldest_slot = 0;
-    for( unsigned slot = 0U; slot < RFSCOUT_LOG_SEGMENT_COUNT; ++slot )
+    for( unsigned slot = 0U; slot < LOG_SEGMENT_COUNT; ++slot )
     {
         if( slot == active_slot )
         {
@@ -166,7 +166,7 @@ static void enforce_free_space_reserve( void )
 {
     uint64_t free_bytes = 0;
     while( ( ESP_OK == storage_get_capacity( NULL, &free_bytes ) ) &&
-           ( free_bytes < RFSCOUT_LOG_FREE_RESERVE ) )
+           ( free_bytes < LOG_FREE_RESERVE ) )
     {
         if( !delete_oldest_segment() )
         {
@@ -178,7 +178,7 @@ static void enforce_free_space_reserve( void )
 
 static void advance_segment( void )
 {
-    active_slot = ( active_slot + 1U ) % RFSCOUT_LOG_SEGMENT_COUNT;
+    active_slot = ( active_slot + 1U ) % LOG_SEGMENT_COUNT;
     ++active_sequence;
     active_size = 0U;
 }
@@ -210,7 +210,7 @@ static bool open_segment( void )
         active_size = (size_t)state.st_size;
     }
 
-    if( active_size >= RFSCOUT_LOG_SEGMENT_SIZE )
+    if( active_size >= LOG_SEGMENT_SIZE )
     {
         advance_segment();
         segment_path( active_slot, path, sizeof( path ) );
@@ -712,7 +712,7 @@ static bool flush_buffer( void )
     flush_requested = false;
     xSemaphoreGive( buffer_lock );
 
-    if( !storage_io_acquire( RFSCOUT_STORAGE_WAIT_FOREVER ) )
+    if( !storage_io_acquire( STORAGE_WAIT_FOREVER ) )
     {
         io_error = true;
         flush_requested = true;
@@ -721,7 +721,7 @@ static bool flush_buffer( void )
     }
 
     bool success = open_segment();
-    if( success && ( active_size + burst_size > RFSCOUT_LOG_SEGMENT_SIZE ) )
+    if( success && ( active_size + burst_size > LOG_SEGMENT_SIZE ) )
     {
         success = close_segment();
         if( success )
@@ -845,7 +845,7 @@ esp_err_t log_writer_init( void )
     {
         return ESP_ERR_INVALID_STATE;
     }
-    if( ( 0 != mkdir( RFSCOUT_STORAGE_LOG_DIRECTORY, 0775 ) ) && ( EEXIST != errno ) )
+    if( ( 0 != mkdir( STORAGE_LOG_DIRECTORY, 0775 ) ) && ( EEXIST != errno ) )
     {
         mark_io_error( "log directory creation" );
         return ESP_FAIL;

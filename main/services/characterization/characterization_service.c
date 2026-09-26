@@ -408,7 +408,6 @@ static void poll_active_request( void )
         view->status = CHARACTERIZATION_STATUS_YELLOW;
         view->characterized = true;
         view->captive_portal = false;
-        view->last_validated_age_seconds = 0U;
     }
 
     finish_active_request( view );

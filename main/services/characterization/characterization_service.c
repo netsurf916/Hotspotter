@@ -30,6 +30,7 @@ typedef struct
     bool session_active;
     uint8_t missed_scans;
     bool attempted_in_session;
+    bool history_checked;
 } characterization_entry_t;
 
 static characterization_entry_t *entries;
@@ -171,6 +172,7 @@ static void update_observation( characterization_entry_t *a_entry,
         a_entry->session_active = true;
         a_entry->missed_scans = 0U;
         a_entry->attempted_in_session = false;
+        a_entry->history_checked = false;
     }
     else if( identity_changed )
     {
@@ -180,6 +182,7 @@ static void update_observation( characterization_entry_t *a_entry,
         view->characterization_queued = false;
         view->characterization_pending = false;
         a_entry->attempted_in_session = false;
+        a_entry->history_checked = false;
     }
 
     memset( view->ssid, 0, sizeof( view->ssid ) );
@@ -191,12 +194,15 @@ static void update_observation( characterization_entry_t *a_entry,
     view->security_label = security_label( a_observation->auth_mode );
     apply_profile_metadata( view );
 
-    if( a_new_entry || identity_changed )
+    if( !a_entry->history_checked && characterization_history_is_available() )
     {
         characterization_history_snapshot_t historical;
-        if( ESP_OK == characterization_history_load(
-                          view->bssid, view->ssid, view->auth_mode, &historical ) &&
-            historical.found )
+        const esp_err_t history_result = characterization_history_load(
+            view->bssid, view->ssid, view->auth_mode, &historical );
+        if( ESP_OK == history_result || ESP_ERR_NOT_FOUND == history_result )
+            a_entry->history_checked = true;
+
+        if( ESP_OK == history_result && historical.found )
         {
             view->status = (characterization_status_t)historical.status;
             view->characterized = true;

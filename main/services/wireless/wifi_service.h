@@ -48,9 +48,8 @@ typedef struct
 esp_err_t wifi_service_init( void );
 esp_err_t wifi_service_passive_scan_start( void );
 size_t wifi_service_scan_results( hotspotter_wifi_ap_t *a_results, size_t a_capacity );
-esp_err_t wifi_service_connect( const char *a_ssid,
-                                const uint8_t a_bssid[ 6 ],
-                                const char *a_password );
+esp_err_t
+wifi_service_connect( const char *a_ssid, const uint8_t a_bssid[ 6 ], const char *a_password );
 esp_err_t wifi_service_disconnect( void );
 void wifi_service_status( hotspotter_wifi_status_t *a_status );
 bool wifi_service_scan_active( void );

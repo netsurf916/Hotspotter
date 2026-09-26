@@ -88,6 +88,7 @@ static bool update_builds_open;
 static bool update_build_detail_open;
 static size_t update_selected_build;
 static size_t update_build_scroll_offset;
+static bool update_open_builds_after_check;
 
 static bool credential_editor_open;
 static bool credential_view_open;
@@ -811,7 +812,7 @@ static void draw_updates( void )
     else
     {
         const ui_button_t check = { 18, 184, 136, 40, "CHECK", !active };
-        const ui_button_t builds = { 166, 184, 136, 40, "BUILDS", update.catalog_ready && !active };
+        const ui_button_t builds = { 166, 184, 136, 40, "BUILDS", !active };
         ui_button_draw( &check );
         ui_button_draw( &builds );
     }
@@ -1260,6 +1261,7 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             (void)update_service_cancel();
             update_builds_open = false;
             update_build_detail_open = false;
+            update_open_builds_after_check = false;
         }
         connectivity_service_set_visible( CONNECTIVITY_CLIENT_CHARACTERIZATION,
                                           UI_TAB_WIFI == active_tab );
@@ -1301,18 +1303,28 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             if( ui_button_hit( &check, a_x, a_y ) )
                 (void)update_service_check();
             else if( ui_button_hit( &builds, a_x, a_y ) )
-                update_builds_open = true;
+            {
+                if( update.catalog_ready )
+                    update_builds_open = true;
+                else if( ESP_OK == update_service_check() )
+                    update_open_builds_after_check = true;
+            }
             else if( ui_button_hit( &install, a_x, a_y ) )
                 (void)update_service_install_available();
         }
         else
         {
             const ui_button_t check = { 18, 184, 136, 40, "CHECK", true };
-            const ui_button_t builds = { 166, 184, 136, 40, "BUILDS", update.catalog_ready };
+            const ui_button_t builds = { 166, 184, 136, 40, "BUILDS", true };
             if( ui_button_hit( &check, a_x, a_y ) )
                 (void)update_service_check();
             else if( ui_button_hit( &builds, a_x, a_y ) )
-                update_builds_open = true;
+            {
+                if( update.catalog_ready )
+                    update_builds_open = true;
+                else if( ESP_OK == update_service_check() )
+                    update_open_builds_after_check = true;
+            }
         }
     }
     else if( UI_TAB_SYSTEM == active_tab )
@@ -1413,6 +1425,7 @@ esp_err_t hotspotter_ui_init( void )
     update_build_detail_open = false;
     update_selected_build = 0U;
     update_build_scroll_offset = 0U;
+    update_open_builds_after_check = false;
     settings_open = false;
     credential_editor_open = false;
     credential_view_open = false;
@@ -1431,6 +1444,20 @@ void hotspotter_ui_poll( void )
 {
     refresh_wifi_count();
     close_stale_wifi_views();
+
+    if( update_open_builds_after_check )
+    {
+        update_status_t update;
+        update_service_status( &update );
+        if( update.catalog_ready && !update_active( update.state ) )
+        {
+            update_open_builds_after_check = false;
+            update_build_scroll_offset = 0U;
+            update_builds_open = true;
+        }
+        else if( UPDATE_STATE_FAILED == update.state )
+            update_open_builds_after_check = false;
+    }
 
     input_event_t input_event;
     while( input_get( &input_event ) )

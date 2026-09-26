@@ -82,10 +82,8 @@ static esp_err_t read_schema_version( int *a_version )
     if( SQLITE_ROW == result )
         *a_version = sqlite3_column_int( statement, 0 );
     else
-        ESP_LOGE( TAG,
-                  "failed to read schema version (%d): %s",
-                  result,
-                  sqlite3_errmsg( database ) );
+        ESP_LOGE(
+            TAG, "failed to read schema version (%d): %s", result, sqlite3_errmsg( database ) );
 
     sqlite3_finalize( statement );
     return SQLITE_ROW == result ? ESP_OK : ESP_FAIL;

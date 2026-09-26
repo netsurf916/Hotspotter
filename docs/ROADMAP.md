@@ -32,7 +32,7 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Baseline eligibility policy: visible named open or credential-backed APs only.
 - [x] Single-flight station association workflow.
 - [x] Association plus DHCP completion gating.
-- [ ] Capture DHCP/network configuration evidence: assigned IP, netmask, gateway, and DNS.
+- [x] Capture DHCP/network configuration evidence: assigned IP, netmask, gateway, and DNS.
 - [x] Baseline certificate-validated HTTPS viability probe.
 - [ ] Decomposed DNS/TCP viability evidence.
 - [x] Baseline green/yellow/red derivation.
@@ -58,16 +58,16 @@ README/Architecture/Characterization describe the accepted baseline.
 
 ## Phase 4 - persistent history
 
-- [ ] Select/validate embedded SQLite component.
-- [ ] SD-hosted database with versioned schema.
-- [ ] Persistence adapter keeping SQL below domain logic.
+- [x] Select and CI-validate pinned embedded SQLite component on ESP-IDF 6.1; hardware validation remains.
+- [x] SD-hosted database with versioned schema and v1-to-v2 migration.
+- [x] Characterization-owned persistence adapter keeping SQL below domain logic.
 - [ ] Batched transactional dirty-state flush.
-- [ ] Rehydrate historical characterization for visible APs.
-- [ ] Persist only meaningful green/yellow BSSID history; keep passive-only/red noise transient.
+- [x] Rehydrate matching historical green/yellow characterization for observed APs, including after late SD insertion.
+- [x] Persist only meaningful green/yellow BSSID history; keep passive-only/red noise transient.
 - [ ] AP/network relationship schema.
 - [ ] Attempt summary schema.
-- [ ] Network-configuration epoch schema, excluding assigned-client-IP churn from material revisions.
-- [ ] Geographic bounding box and centroid aggregation.
+- [x] Network-configuration epoch schema for SSID/security/netmask/gateway/DNS, excluding assigned-client-IP churn from material revisions.
+- [x] BSSID-level geographic bounds and centroid-sum aggregation.
 - [ ] SD loss/reinsert/error recovery policy.
 - [ ] Database maintenance/compaction/retention policy.
 
@@ -77,6 +77,8 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Add reusable 30-second one-pixel display wander and fail-dark screen-off behavior.
 - [x] Green-first/yellow-second prioritization with RSSI tie-breaking.
 - [ ] Configurable sorting: RSSI, status, known, last success, etc.
+- [x] Configurable UI retention by time and distance since last observation.
+- [x] SYSTEM settings for active brightness and dim/off timeouts.
 - [ ] Detail screen with characterization evidence and freshness.
 - [ ] Show historical result while new-session characterization is pending.
 - [ ] Recent-attempt failure indicator that does not overwrite historical green/yellow.

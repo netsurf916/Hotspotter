@@ -76,7 +76,11 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
                                            wifi_auth_mode_t a_auth_mode,
                                            uint8_t a_status,
                                            int8_t a_rssi_dbm,
-                                           const characterization_network_config_t *a_network );
+                                           const characterization_network_config_t *a_network,
+                                           int64_t a_validated_at,
+                                           bool a_location_valid,
+                                           double a_latitude_deg,
+                                           double a_longitude_deg );
 
 /**
  * List durable yellow/green BSSID history, ordered green-first then newest validation.

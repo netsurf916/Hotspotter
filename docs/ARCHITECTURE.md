@@ -215,3 +215,21 @@ Touch is primary. Keyboard remains supported where useful; trackball plumbing sh
 - docs/GETTING_STARTED.md: contributor ramp-up.
 - docs/CODING_STYLE.md: source/interface/documentation conventions.
 - CONTRIBUTING.md: contributor checklist.
+
+
+## Firmware release and OTA architecture
+
+Hotspotter uses one artifact pipeline for browser flashing and in-device OTA.
+
+Release/candidate packaging validates the project name, ESP32-S3 target, 16 MB flash settings, and the expected A/B partition offsets before publishing anything. The package contains a combined clean-install image, an application-only OTA image, SHA-256 metadata, ESP Web Tools manifest, and deterministic archive/checksum material.
+
+GitHub Pages publishes the static browser flasher plus a bounded OTA catalog derived from the same candidate/release inventory. OTA compatibility is defined by the tuple:
+
+- project: hotspotter;
+- hardware target: t-deck-plus;
+- IDF target: esp32s3; and
+- partition layout: ab-v1.
+
+The embedded updater separates catalog selection, HTTPS acquisition, and image installation. The installer streams into the inactive OTA partition, verifies the downloaded SHA-256, validates ESP-IDF application metadata/project identity, re-reads flash and verifies the stored image hash, then marks the verified slot as the next boot target.
+
+ESP-IDF rollback is enabled. A newly booted OTA image remains pending until mandatory startup checks succeed and Hotspotter calls the OTA confirmation hook. As additional T-Deck services become mandatory, that confirmation point must remain after those checks so rollback preserves its intended safety property.

@@ -244,7 +244,7 @@ static void draw_status_bar( void )
                   storage_is_available() ? HOTSPOTTER_COLOR_STATUS_GREEN : HOTSPOTTER_COLOR_MUTED,
                   1U );
 
-    battery_status_t battery;
+    battery_status_t battery = { 0 };
     if( battery_get_status( &battery ) && battery.available )
         snprintf( text, sizeof( text ), "%u%%", battery.percentage );
     else

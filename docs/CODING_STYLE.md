@@ -21,15 +21,19 @@ The repository standardizes on **clang-format 18** with the canonical root .clan
 
 ## Memory ownership and stack discipline
 
-ESP32-S3 task stacks are constrained even when PSRAM is plentiful.
+ESP32-S3 task stacks are constrained even when PSRAM is plentiful. Interface design must make ownership, lifetime, and copy behavior explicit.
 
-- Pass non-trivial structures by reference.
-- const T * means borrowed read-only access; T * means borrowed mutable access unless documented otherwise.
-- Pointer ownership transfer/retention must be explicit.
-- Prefer caller-owned output structures to returning substantial structures by value.
+- Prefer passing non-trivial structures by reference. Use `const T *` for borrowed read-only access and `T *` for borrowed mutable access.
+- Passing or returning substantial structures by value is exceptional and requires a concrete reason.
+- A pointer parameter is borrowed unless the interface explicitly documents ownership transfer or retention. A callee must not retain a borrowed pointer beyond its documented lifetime.
+- Caller-owned status/output structures are appropriate for genuinely small snapshots. Structures containing arrays, strings, nested structures, retained model state, or expected future growth should normally be borrowed from their owning service instead of copied into every caller.
 - Avoid defensive whole-structure copies merely to simplify lifetime reasoning.
+- Whole-structure copies are appropriate when the copy itself establishes intentionally independent retained state, but that ownership decision must be obvious from the API and surrounding code.
+- Across asynchronous boundaries, retain the smallest stable identity needed to re-resolve current state (for example BSSID or profile ID) rather than retaining a borrowed pointer or copying the complete model object.
+- Service-owned model/snapshot APIs document how long borrowed pointers remain valid and what operation invalidates them.
 - Keep automatic objects small in Wi-Fi callbacks, event handlers, tasks, and probe paths.
-- Retained/growable observation and characterization state belongs in PSRAM-backed managed memory.
+- Large scratch buffers and retained/growable observation or characterization state belong in PSRAM-backed managed memory.
+- Prefer lightweight ordering/index structures over moving or sorting large records themselves.
 - Internal RAM remains for task stacks, RTOS/driver state, DMA/peripheral-constrained buffers, and small latency-sensitive metadata.
 
 ## Headers and modules

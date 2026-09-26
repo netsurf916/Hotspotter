@@ -171,7 +171,9 @@ esp_err_t wifi_service_passive_scan_start( void )
 
     hotspotter_wifi_status_t snapshot;
     wifi_service_status( &snapshot );
-    if( HOTSPOTTER_WIFI_SCANNING == snapshot.state || HOTSPOTTER_WIFI_CONNECTING == snapshot.state )
+    if( HOTSPOTTER_WIFI_SCANNING == snapshot.state ||
+        HOTSPOTTER_WIFI_CONNECTING == snapshot.state ||
+        HOTSPOTTER_WIFI_CONNECTED == snapshot.state )
     {
         return ESP_ERR_INVALID_STATE;
     }

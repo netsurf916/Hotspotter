@@ -6,8 +6,8 @@ README/Architecture/Characterization describe the accepted baseline.
 
 ## Phase 0 - repository foundation
 
-- [ ] Add ESP-IDF project skeleton for ESP32-S3.
-- [ ] Pin exact ESP-IDF release.
+- [x] Add ESP-IDF project skeleton for ESP32-S3.
+- [x] Pin CI/release builds to ESP-IDF 6.1.
 - [x] Add canonical clang-format 18 configuration and format checker.
 - [x] Add GitHub Actions formatting/build CI baseline; ESP-IDF build activates once the firmware skeleton exists.
 - [ ] Add T-Deck Plus BSP based on proven CaMo abstractions where reusable.

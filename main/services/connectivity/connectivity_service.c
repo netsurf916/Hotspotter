@@ -69,8 +69,8 @@ static bool better_candidate( const characterization_ap_view_t *a_candidate,
     return a_candidate->rssi_dbm > a_current->rssi_dbm;
 }
 
-static const characterization_ap_view_t *select_internet_candidate(
-    characterization_ap_view_t *a_views, size_t a_count )
+static const characterization_ap_view_t *
+select_internet_candidate( characterization_ap_view_t *a_views, size_t a_count )
 {
     const characterization_ap_view_t *selected = NULL;
 
@@ -121,8 +121,8 @@ void connectivity_service_poll( void )
     }
 
     characterization_ap_view_t views[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
-    size_t count = characterization_service_access_points(
-        views, HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS );
+    size_t count =
+        characterization_service_access_points( views, HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS );
     if( count > HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS )
         count = HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS;
 

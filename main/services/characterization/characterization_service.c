@@ -197,8 +197,8 @@ static void update_observation( characterization_entry_t *a_entry,
     if( !a_entry->history_checked && characterization_history_is_available() )
     {
         characterization_history_snapshot_t historical;
-        const esp_err_t history_result = characterization_history_load(
-            view->bssid, view->ssid, view->auth_mode, &historical );
+        const esp_err_t history_result =
+            characterization_history_load( view->bssid, view->ssid, view->auth_mode, &historical );
         if( ESP_OK == history_result || ESP_ERR_NOT_FOUND == history_result )
             a_entry->history_checked = true;
 

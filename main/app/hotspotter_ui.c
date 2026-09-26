@@ -45,13 +45,16 @@ typedef enum
 static const char *const tab_labels[] = { "WI-FI", "UPDATES", "SYSTEM" };
 static ui_tab_t active_tab;
 static bool detail_open;
-static size_t selected_index;
-static characterization_ap_view_t wifi_rows[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
+static uint8_t selected_bssid[ 6 ];
+static bool selected_bssid_valid;
 static size_t wifi_count;
 static esp_err_t last_characterization_request = ESP_OK;
 
 static bool credential_editor_open;
-static characterization_ap_view_t credential_ap;
+static char credential_ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
+static uint8_t credential_bssid[ 6 ];
+static wifi_auth_mode_t credential_auth_mode;
+static char credential_security_label[ 12 ];
 static char credential_password[ HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH + 1U ];
 static size_t credential_password_length;
 static esp_err_t credential_result = ESP_OK;
@@ -95,15 +98,9 @@ static void draw_header( const char *a_title )
     ui_draw_text( 8, 10, a_title, HOTSPOTTER_COLOR_TEXT, 1U );
 }
 
-static void refresh_wifi_rows( void )
+static void refresh_wifi_count( void )
 {
-    size_t count = characterization_service_access_points(
-        wifi_rows, HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS );
-    wifi_count = count < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS
-                     ? count
-                     : HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS;
-    if( selected_index >= wifi_count )
-        selected_index = 0U;
+    wifi_count = characterization_service_access_point_count();
 }
 
 static void select_bssid( const uint8_t a_bssid[ 6 ] )
@@ -111,14 +108,8 @@ static void select_bssid( const uint8_t a_bssid[ 6 ] )
     if( NULL == a_bssid )
         return;
 
-    for( size_t index = 0U; index < wifi_count; ++index )
-    {
-        if( 0 == memcmp( wifi_rows[ index ].bssid, a_bssid, sizeof( wifi_rows[ index ].bssid ) ) )
-        {
-            selected_index = index;
-            return;
-        }
-    }
+    memcpy( selected_bssid, a_bssid, sizeof( selected_bssid ) );
+    selected_bssid_valid = true;
 }
 
 static void draw_status_dot( int a_x, int a_y, uint16_t a_color )
@@ -142,7 +133,10 @@ static void draw_wifi_list( void )
                            0U == index % 2U ? HOTSPOTTER_COLOR_SURFACE
                                             : HOTSPOTTER_COLOR_SURFACE_ALT );
 
-        const characterization_ap_view_t *ap = &wifi_rows[ index ];
+        const characterization_ap_view_t *ap = characterization_service_access_point_at( index );
+        if( NULL == ap )
+            continue;
+
         draw_status_dot( 8, y + 10, status_color( ap->status ) );
 
         char name[ 21 ];
@@ -169,7 +163,13 @@ static void begin_credential_editor( const characterization_ap_view_t *a_ap )
     if( NULL == a_ap )
         return;
 
-    credential_ap = *a_ap;
+    snprintf( credential_ssid, sizeof( credential_ssid ), "%s", a_ap->ssid );
+    memcpy( credential_bssid, a_ap->bssid, sizeof( credential_bssid ) );
+    credential_auth_mode = a_ap->auth_mode;
+    snprintf( credential_security_label,
+              sizeof( credential_security_label ),
+              "%s",
+              a_ap->security_label );
     memset( credential_password, 0, sizeof( credential_password ) );
     credential_password_length = 0U;
     credential_result = ESP_OK;
@@ -194,17 +194,16 @@ static void credential_backspace( void )
 
 static void save_credentials( void )
 {
-    hotspotter_network_profile_t profile;
-    credential_result = profile_service_save(
-        credential_ap.ssid, credential_ap.auth_mode, credential_password, &profile );
+    credential_result =
+        profile_service_save( credential_ssid, credential_auth_mode, credential_password, NULL );
     if( ESP_OK != credential_result )
         return;
 
     characterization_service_profiles_changed();
-    refresh_wifi_rows();
-    select_bssid( credential_ap.bssid );
+    refresh_wifi_count();
+    select_bssid( credential_bssid );
     close_credential_editor();
-    last_characterization_request = characterization_service_request( credential_ap.bssid );
+    last_characterization_request = characterization_service_request( selected_bssid );
 }
 
 static void draw_credential_editor( void )
@@ -213,10 +212,10 @@ static void draw_credential_editor( void )
     draw_header( "ADD NETWORK" );
 
     char line[ 64 ];
-    snprintf( line, sizeof( line ), "SSID: %.44s", credential_ap.ssid );
+    snprintf( line, sizeof( line ), "SSID: %.44s", credential_ssid );
     ui_draw_text( 12, 52, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
-    snprintf( line, sizeof( line ), "SECURITY: %s", credential_ap.security_label );
+    snprintf( line, sizeof( line ), "SECURITY: %s", credential_security_label );
     ui_draw_text( 12, 74, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
 
     ui_draw_text( 12, 104, "PASSWORD", HOTSPOTTER_COLOR_MUTED, 1U );
@@ -250,10 +249,13 @@ static void draw_wifi_detail( void )
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
     draw_header( "ACCESS POINT" );
 
-    if( selected_index >= wifi_count )
+    if( !selected_bssid_valid )
         return;
 
-    const characterization_ap_view_t *ap = &wifi_rows[ selected_index ];
+    const characterization_ap_view_t *ap =
+        characterization_service_access_point_find( selected_bssid );
+    if( NULL == ap )
+        return;
     char line[ 64 ];
 
     draw_status_dot( 10, 45, status_color( ap->status ) );
@@ -436,8 +438,10 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     if( detail_open )
     {
         const ui_button_t back = { 10, 188, 90, 38, "BACK", true };
-        const characterization_ap_view_t *ap =
-            selected_index < wifi_count ? &wifi_rows[ selected_index ] : NULL;
+        const characterization_ap_view_t *ap = selected_bssid_valid
+                                                   ? characterization_service_access_point_find(
+                                                         selected_bssid )
+                                                   : NULL;
         const bool can_add_credentials =
             NULL != ap && !ap->eligible && WIFI_AUTH_OPEN != ap->auth_mode && '\0' != ap->ssid[ 0 ];
         const ui_button_t action = {
@@ -482,7 +486,12 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         size_t row = ( a_y - TAB_BOTTOM ) / ROW_HEIGHT;
         if( row < wifi_count && row < VISIBLE_ROWS )
         {
-            selected_index = row;
+            const characterization_ap_view_t *ap =
+                characterization_service_access_point_at( row );
+            if( NULL == ap )
+                return;
+
+            select_bssid( ap->bssid );
             detail_open = true;
             last_characterization_request = ESP_OK;
         }
@@ -540,16 +549,17 @@ esp_err_t hotspotter_ui_init( void )
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE, false );
     detail_open = false;
     credential_editor_open = false;
-    selected_index = 0U;
+    memset( selected_bssid, 0, sizeof( selected_bssid ) );
+    selected_bssid_valid = false;
     last_characterization_request = ESP_OK;
-    refresh_wifi_rows();
+    refresh_wifi_count();
     render();
     return ESP_OK;
 }
 
 void hotspotter_ui_poll( void )
 {
-    refresh_wifi_rows();
+    refresh_wifi_count();
 
     input_event_t input_event;
     while( input_get( &input_event ) )

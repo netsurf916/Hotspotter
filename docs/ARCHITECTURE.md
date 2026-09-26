@@ -233,7 +233,7 @@ Touch is primary. Keyboard remains supported where useful; trackball plumbing sh
 
 ### Visual identity
 
-Firmware UI primitives use a shared Hotspotter theme derived from the project logo rather than screen-local colors. Dark charcoal/green surfaces form the base, vivid green is the primary brand/action accent, yellow is reserved for caution/limited-connectivity semantics, and red is reserved for unavailable/error semantics. The web flasher follows the same palette and visual hierarchy.
+Firmware UI primitives use a shared Hotspotter theme derived from the project logo rather than screen-local colors. Dark charcoal/green surfaces form the base. Saturated green, yellow, and red are used sparingly for text, compact status indicators, and small accents rather than large filled backgrounds; controls and navigation retain subdued dark surfaces for visual comfort. The web flasher follows the same palette and visual hierarchy.
 
 Burn-in mitigation belongs to the reusable display layer. The logical framebuffer remains a stable 320x240 coordinate space while presentation moves through a deterministic one-pixel nine-position pattern every 30 seconds. The display service schedules the re-presentation even for otherwise static screens; newly exposed edge pixels are black.
 

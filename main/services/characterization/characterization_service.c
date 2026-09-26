@@ -574,8 +574,7 @@ size_t characterization_service_known_access_point_count( void )
     return count;
 }
 
-const characterization_ap_view_t *
-characterization_service_known_access_point_at( size_t a_index )
+const characterization_ap_view_t *characterization_service_known_access_point_at( size_t a_index )
 {
     if( NULL == entries )
         return NULL;

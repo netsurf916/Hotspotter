@@ -1310,7 +1310,9 @@ static void draw_system( void )
 static void render( void )
 {
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
-    if( update_build_detail_open )
+    if( hotspot_detail_open )
+        draw_hotspot_detail();
+    else if( update_build_detail_open )
         draw_update_build_detail();
     else if( update_builds_open )
         draw_update_builds();
@@ -1324,6 +1326,8 @@ static void render( void )
         draw_wifi_detail();
     else if( UI_TAB_WIFI == active_tab )
         draw_wifi_list();
+    else if( UI_TAB_HOTSPOTS == active_tab )
+        draw_hotspots();
     else if( UI_TAB_UPDATES == active_tab )
         draw_updates();
     else
@@ -1348,6 +1352,21 @@ static void handle_credential_tap( uint16_t a_x, uint16_t a_y )
 
 static void handle_tap( uint16_t a_x, uint16_t a_y )
 {
+    if( hotspot_detail_open )
+    {
+        const ui_button_t back = { 18, 190, 116, 36, "BACK", true };
+        if( ui_button_hit( &back, a_x, a_y ) )
+            hotspot_detail_open = false;
+        return;
+    }
+
+    if( hotspot_detail_open )
+    {
+        if( INPUT_BACK == a_event->type )
+            hotspot_detail_open = false;
+        return;
+    }
+
     if( update_build_detail_open )
     {
         const ui_button_t back = { 18, 184, 116, 40, "BACK", true };
@@ -1467,6 +1486,8 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
                                           UI_TAB_WIFI == active_tab );
         connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE,
                                           UI_TAB_UPDATES == active_tab );
+        if( UI_TAB_HOTSPOTS == active_tab )
+            refresh_hotspots( true );
         return;
     }
 
@@ -1486,6 +1507,16 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 
             select_network( ap );
             detail_open = true;
+        }
+    }
+    else if( UI_TAB_HOTSPOTS == active_tab && a_y >= TAB_BOTTOM )
+    {
+        const size_t row = ( a_y - TAB_BOTTOM ) / HOTSPOT_ROW_HEIGHT;
+        const size_t index = hotspot_scroll_offset + row;
+        if( row < HOTSPOT_VISIBLE_ROWS && index < hotspot_count )
+        {
+            hotspot_selected_index = index;
+            hotspot_detail_open = true;
         }
     }
     else if( UI_TAB_UPDATES == active_tab )
@@ -1579,6 +1610,13 @@ static void handle_input_event( const input_event_t *a_event )
             else if( INPUT_DOWN == a_event->type )
                 scroll_wifi_list( 1 );
         }
+        else if( UI_TAB_HOTSPOTS == active_tab )
+        {
+            if( INPUT_UP == a_event->type )
+                scroll_hotspots( -1 );
+            else if( INPUT_DOWN == a_event->type )
+                scroll_hotspots( 1 );
+        }
         return;
     }
 
@@ -1621,6 +1659,11 @@ esp_err_t hotspotter_ui_init( void )
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_CHARACTERIZATION, true );
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE, false );
     detail_open = false;
+    hotspot_detail_open = false;
+    hotspot_selected_index = 0U;
+    hotspot_scroll_offset = 0U;
+    hotspot_count = 0U;
+    hotspot_last_refresh_us = 0LL;
     update_builds_open = false;
     update_build_detail_open = false;
     update_selected_build = 0U;
@@ -1636,6 +1679,7 @@ esp_err_t hotspotter_ui_init( void )
     wifi_scroll_offset = 0U;
     load_wifi_settings();
     refresh_wifi_count();
+    refresh_hotspots( true );
     render();
     return ESP_OK;
 }
@@ -1644,6 +1688,8 @@ void hotspotter_ui_poll( void )
 {
     refresh_wifi_count();
     close_stale_wifi_views();
+    if( UI_TAB_HOTSPOTS == active_tab )
+        refresh_hotspots( false );
 
     if( update_open_builds_after_check )
     {
@@ -1677,6 +1723,13 @@ void hotspotter_ui_poll( void )
                 ++update_build_scroll_offset;
             else if( GESTURE_SWIPE_DOWN == gesture.type && update_build_scroll_offset > 0U )
                 --update_build_scroll_offset;
+        }
+        else if( !hotspot_detail_open && UI_TAB_HOTSPOTS == active_tab )
+        {
+            if( GESTURE_SWIPE_UP == gesture.type )
+                scroll_hotspots( 1 );
+            else if( GESTURE_SWIPE_DOWN == gesture.type )
+                scroll_hotspots( -1 );
         }
         else if( !settings_open && !detail_open && !credential_editor_open &&
                  !credential_view_open && UI_TAB_WIFI == active_tab )

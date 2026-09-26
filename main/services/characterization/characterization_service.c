@@ -67,9 +67,7 @@ static characterization_ap_view_t *find_view( const uint8_t a_bssid[ 6 ] )
 }
 
 static const characterization_ap_view_t *find_previous_view(
-    const characterization_ap_view_t *a_previous,
-    size_t a_count,
-    const uint8_t a_bssid[ 6 ] )
+    const characterization_ap_view_t *a_previous, size_t a_count, const uint8_t a_bssid[ 6 ] )
 {
     for( size_t index = 0U; index < a_count; ++index )
         if( 0 == memcmp( a_previous[ index ].bssid, a_bssid, sizeof( a_previous[ index ].bssid ) ) )
@@ -205,7 +203,8 @@ static void poll_active_request( void )
     if( CONNECTIVITY_CLIENT_CHARACTERIZATION != connectivity.client )
         return;
 
-    if( CONNECTIVITY_FAILED == connectivity.state || CONNECTIVITY_UNAVAILABLE == connectivity.state )
+    if( CONNECTIVITY_FAILED == connectivity.state ||
+        CONNECTIVITY_UNAVAILABLE == connectivity.state )
     {
         /*
          * Association failure is attempt evidence only. Preserve any prior

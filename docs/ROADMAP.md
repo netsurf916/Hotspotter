@@ -1,0 +1,97 @@
+# Hotspotter roadmap
+
+This is the authoritative home for unfinished work, implementation planning, and unresolved design questions.
+
+README/Architecture/Characterization describe the accepted baseline.
+
+## Phase 0 - repository foundation
+
+- [ ] Add ESP-IDF project skeleton for ESP32-S3.
+- [ ] Pin exact ESP-IDF release.
+- [ ] Add canonical clang-format 18 configuration and format checker.
+- [ ] Add GitHub Actions formatting/build CI.
+- [ ] Add T-Deck Plus BSP based on proven CaMo abstractions where reusable.
+
+## Phase 1 - passive observation
+
+- [ ] Display/framebuffer bring-up.
+- [ ] Touch calibration + gesture normalization.
+- [ ] Keyboard input and retained trackball/select path.
+- [ ] GPS/NMEA service with UTC and fix accuracy.
+- [ ] Passive Wi-Fi scan service.
+- [ ] In-memory AP/network model keyed primarily by BSSID.
+- [ ] Primary list UI with RSSI sorting and textual security badges.
+- [ ] Observation-session tracking with missed-scan grace period.
+
+## Phase 2 - characterization engine
+
+- [ ] Domain observation/event types.
+- [ ] Characterization command scheduler.
+- [ ] Eligibility policy: open or credential-backed only.
+- [ ] Single-flight station association workflow.
+- [ ] DHCP evidence.
+- [ ] Minimal DNS + outbound HTTPS/TCP viability probes.
+- [ ] Green/yellow/red derivation.
+- [ ] Captive portal/restriction characterization.
+- [ ] Conservative retry/backoff for red/uncharacterized eligible APs.
+- [ ] Global traffic/concurrency budget.
+- [ ] Manual tap-to-recharacterize.
+- [ ] Preserve prior successful characterization after transient retry failure.
+
+## Phase 3 - profiles and identity
+
+- [ ] Network profile abstraction.
+- [ ] Secure credential storage/reference mechanism.
+- [ ] Credential entry UI for actively observed APs.
+- [ ] Known/trusted/profile badges.
+- [ ] TLS expectation model, preferably SPKI/public-key identity where appropriate.
+- [ ] GPS UTC bootstrap/reference.
+- [ ] NTP comparison/check.
+
+## Phase 4 - persistent history
+
+- [ ] Select/validate embedded SQLite component.
+- [ ] SD-hosted database with versioned schema.
+- [ ] Persistence adapter keeping SQL below domain logic.
+- [ ] Batched transactional dirty-state flush.
+- [ ] Rehydrate historical characterization for visible APs.
+- [ ] AP/network relationship schema.
+- [ ] Attempt summary schema.
+- [ ] Geographic bounding box and centroid aggregation.
+- [ ] SD loss/reinsert/error recovery policy.
+- [ ] Database maintenance/compaction/retention policy.
+
+## Phase 5 - travel UX
+
+- [ ] Green-first/yellow-second prioritization when screen space is limited.
+- [ ] Configurable sorting: RSSI, status, known, last success, etc.
+- [ ] Detail screen with characterization evidence and freshness.
+- [ ] Show historical result while new-session characterization is pending.
+- [ ] Recent-attempt failure indicator that does not overwrite historical green/yellow.
+- [ ] Profile management/forget flow.
+- [ ] Optional coarse location/history view.
+
+## Open policy questions
+
+- How many failed recharacterizations across later sessions should eventually expire/demote an old green/yellow result?
+- What absence interval ends an observation session by default?
+- How should GPS distance and reported accuracy accelerate departure detection?
+- What retry/backoff curve should red/uncharacterized eligible APs use?
+- What global automatic-characterization budget is appropriate in dense environments?
+- How much attempt history should be retained versus aggregated?
+- Should GPS bounds be literal observation bounds, accuracy-expanded bounds, or both?
+- What retention/aging rules should bound long-term database growth?
+- Which public endpoint(s) should be the default minimal outbound viability check?
+- Should Hotspotter operate its own tiny known-response endpoint for deterministic captive-portal testing?
+- How should rotating infrastructure BSSIDs be grouped without over-merging unrelated networks?
+- What later role, if any, should Meshtastic play?
+
+## Non-goals for the baseline
+
+- LAN host discovery.
+- Port scanning.
+- Subnet enumeration.
+- Automated probing of secured networks without user-supplied credentials.
+- Continuous periodic recharacterization of stable green/yellow APs.
+- Treating SSID as a secure identity.
+- Treating historical green/yellow as proof of current availability without freshness context.

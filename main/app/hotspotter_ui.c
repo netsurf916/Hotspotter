@@ -840,7 +840,8 @@ static void draw_hotspots( void )
                            y,
                            308,
                            HOTSPOT_ROW_HEIGHT - 2,
-                           0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE : HOTSPOTTER_COLOR_SURFACE_ALT );
+                           0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
+                                          : HOTSPOTTER_COLOR_SURFACE_ALT );
 
         ui_draw_text( 12,
                       y + 8,

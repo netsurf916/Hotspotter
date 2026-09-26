@@ -21,7 +21,7 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Import keyboard input and retained trackball/select path from CaMo.
 - [x] Import GPS/NMEA + UTC time foundation from CaMo; fix-accuracy enrichment remains.
 - [x] Add passive Wi-Fi scan service retaining SSID/BSSID/RSSI/channel/security.
-- [ ] Complete in-memory AP/network model keyed primarily by BSSID; initial live SSID + advertised-security grouping is implemented.
+- [ ] Complete in-memory AP/network model keyed primarily by BSSID; current service enumeration remains per-BSSID and SSID/security grouping is UI-only.
 - [x] Add initial tabbed touch UI, grouped network list/AP detail view, project theme, and textual security badges.
 - [ ] Observation-session tracking with missed-scan grace period.
 

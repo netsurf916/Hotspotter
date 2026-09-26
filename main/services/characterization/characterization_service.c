@@ -266,10 +266,9 @@ static characterization_entry_t *find_next_queued_entry( void )
             continue;
         }
 
-        const bool better =
-            entry->view.user_added != selected->view.user_added
-                ? entry->view.user_added
-                : entry->view.rssi_dbm > selected->view.rssi_dbm;
+        const bool better = entry->view.user_added != selected->view.user_added
+                                ? entry->view.user_added
+                                : entry->view.rssi_dbm > selected->view.rssi_dbm;
         if( better )
             selected = entry;
     }

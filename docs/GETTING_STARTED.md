@@ -54,9 +54,9 @@ idf.py flash monitor
 
 ## Formatting
 
-Hotspotter intends to use the same deterministic clang-format 18 policy as RFScout.
+Hotspotter uses the same deterministic clang-format 18 policy as RFScout. Pull-request and main-branch CI run the full-tree formatting audit. The ESP-IDF build job becomes active once the firmware skeleton is present.
 
-Once the checker exists:
+Run locally:
 
 ~~~sh
 python3 tools/check_format.py --all
@@ -96,7 +96,7 @@ The BSP owns exact pins, buses, controllers, and board-specific details.
 9. profile/credential input;
 10. SD + SQLite history;
 11. observation-session/geographic aggregation;
-12. hardening, traffic budgeting, recovery, and CI.
+12. hardening, traffic budgeting, and recovery.
 
 See [ROADMAP.md](ROADMAP.md) for authoritative planning.
 

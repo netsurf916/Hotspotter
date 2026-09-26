@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   formatting:
-    name: Formatting
+    name: Formatting and packaging tests
     runs-on: ubuntu-24.04
     outputs:
       firmware_present: ${{ steps.firmware.outputs.present }}
@@ -39,6 +39,9 @@ jobs:
       - name: Check complete C formatting
         run: python3 tools/check_format.py --all
 
+      - name: Test release and flasher tooling
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+
       - name: Detect firmware skeleton
         id: firmware
         shell: bash
@@ -54,7 +57,7 @@ jobs:
     if: >-
       needs.formatting.outputs.firmware_present == 'true'
       && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    name: ESP-IDF Build
+    name: ESP-IDF Build and candidate bundle
     runs-on: ubuntu-latest
     container: espressif/idf:release-v6.1
 
@@ -69,5 +72,29 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           . "$IDF_PATH/export.sh"
           idf.py --version
-          idf.py set-target esp32s3
-          idf.py build
+          version="candidate-${GITHUB_SHA:0:12}"
+          idf.py -DHOTSPOTTER_FORMAT_CHECK=OFF set-target esp32s3
+          idf.py -DHOTSPOTTER_FORMAT_CHECK=OFF -DPROJECT_VER="$version" build
+
+      - name: Package candidate firmware
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf_version=$(idf.py --version)
+          version="candidate-${GITHUB_SHA:0:12}"
+          idf.py -DHOTSPOTTER_FORMAT_CHECK=OFF merge-bin -o hotspotter-full.bin -f raw
+          python3 tools/package_release.py \
+            --build-dir build \
+            --merged-image build/hotspotter-full.bin \
+            --output-dir dist \
+            --version "$version" \
+            --commit "$GITHUB_SHA" \
+            --idf-version "$idf_version"
+
+      - name: Upload candidate firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: hotspotter-candidate-${{ github.sha }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 14

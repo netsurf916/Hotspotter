@@ -301,8 +301,8 @@ void update_service_poll( void )
             return;
         }
 
-        const esp_err_t result = UPDATE_OPERATION_CHECK == operation ? begin_catalog_check()
-                                                                     : begin_install();
+        const esp_err_t result =
+            UPDATE_OPERATION_CHECK == operation ? begin_catalog_check() : begin_install();
         if( ESP_OK != result )
             set_failed( result );
         return;
@@ -351,8 +351,7 @@ void update_service_poll( void )
         return;
     }
 
-    if( UPDATE_OPERATION_INSTALL == operation &&
-        OTA_ACQUISITION_KIND_FIRMWARE == acquisition.kind )
+    if( UPDATE_OPERATION_INSTALL == operation && OTA_ACQUISITION_KIND_FIRMWARE == acquisition.kind )
     {
         const esp_err_t result = finish_install();
         if( ESP_OK != result )

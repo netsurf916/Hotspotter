@@ -112,7 +112,7 @@ static void draw_wifi_list( void )
                            DISPLAY_WIDTH,
                            ROW_HEIGHT - 1,
                            0U == index % 2U ? HOTSPOTTER_COLOR_SURFACE
-                                           : HOTSPOTTER_COLOR_SURFACE_ALT );
+                                            : HOTSPOTTER_COLOR_SURFACE_ALT );
 
         const characterization_ap_view_t *ap = &wifi_rows[ index ];
         draw_status_dot( 8, y + 10, status_color( ap->status ) );
@@ -171,19 +171,15 @@ static void draw_wifi_detail( void )
     ui_draw_text( 10, 126, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
 
     if( ESP_ERR_NOT_SUPPORTED == last_characterization_request )
-        ui_draw_text( 10, 150, "Characterization engine pending implementation",
-                      HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text(
+            10, 150, "Characterization engine pending implementation", HOTSPOTTER_COLOR_MUTED, 1U );
     else if( ESP_ERR_INVALID_STATE == last_characterization_request )
-        ui_draw_text( 10, 150, "Credentials required before characterization",
-                      HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text(
+            10, 150, "Credentials required before characterization", HOTSPOTTER_COLOR_MUTED, 1U );
 
     const ui_button_t back = { 10, 188, 90, 38, "BACK", true };
-    const ui_button_t recharacterize = { 112,
-                                         188,
-                                         198,
-                                         38,
-                                         ap->eligible ? "RECHARACTERIZE" : "ADD CREDENTIALS",
-                                         ap->eligible };
+    const ui_button_t recharacterize = {
+        112, 188, 198, 38, ap->eligible ? "RECHARACTERIZE" : "ADD CREDENTIALS", ap->eligible };
     ui_button_draw( &back );
     ui_button_draw( &recharacterize );
 }
@@ -256,12 +252,8 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         const ui_button_t back = { 10, 188, 90, 38, "BACK", true };
         const characterization_ap_view_t *ap =
             selected_index < wifi_count ? &wifi_rows[ selected_index ] : NULL;
-        const ui_button_t recharacterize = { 112,
-                                             188,
-                                             198,
-                                             38,
-                                             "RECHARACTERIZE",
-                                             NULL != ap && ap->eligible };
+        const ui_button_t recharacterize = {
+            112, 188, 198, 38, "RECHARACTERIZE", NULL != ap && ap->eligible };
 
         if( ui_button_hit( &back, a_x, a_y ) )
         {

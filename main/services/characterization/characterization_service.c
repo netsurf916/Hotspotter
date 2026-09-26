@@ -7,6 +7,8 @@
 
 #include "characterization_service.h"
 
+#include "characterization_history.h"
+
 #include "services/connectivity/connectivity_probe.h"
 #include "services/connectivity/connectivity_service.h"
 #include "services/memory/memory.h"
@@ -158,11 +160,26 @@ static void update_observation( characterization_entry_t *a_entry,
         return;
 
     characterization_ap_view_t *view = &a_entry->view;
+    const bool identity_changed =
+        !a_new_entry &&
+        ( a_observation->auth_mode != view->auth_mode ||
+          0 != strncmp( view->ssid,
+                        a_observation->ssid,
+                        HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH ) );
     if( a_new_entry )
     {
         memset( view, 0, sizeof( *view ) );
         a_entry->session_active = true;
         a_entry->missed_scans = 0U;
+        a_entry->attempted_in_session = false;
+    }
+    else if( identity_changed )
+    {
+        view->status = CHARACTERIZATION_STATUS_RED;
+        view->characterized = false;
+        view->captive_portal = false;
+        view->characterization_queued = false;
+        view->characterization_pending = false;
         a_entry->attempted_in_session = false;
     }
 
@@ -174,6 +191,19 @@ static void update_observation( characterization_entry_t *a_entry,
     view->auth_mode = a_observation->auth_mode;
     view->security_label = security_label( a_observation->auth_mode );
     apply_profile_metadata( view );
+
+    if( a_new_entry || identity_changed )
+    {
+        characterization_history_snapshot_t historical;
+        if( ESP_OK == characterization_history_load(
+                          view->bssid, view->ssid, view->auth_mode, &historical ) &&
+            historical.found )
+        {
+            view->status = (characterization_status_t)historical.status;
+            view->characterized = true;
+            view->captive_portal = false;
+        }
+    }
 
     a_entry->occupied = true;
     a_entry->present = true;
@@ -409,6 +439,13 @@ static void poll_active_request( void )
         view->captive_portal = false;
     }
 
+    if( view->characterized )
+        (void)characterization_history_record( view->bssid,
+                                               view->ssid,
+                                               view->auth_mode,
+                                               (uint8_t)view->status,
+                                               view->rssi_dbm );
+
     finish_active_request( view );
 }
 
@@ -429,6 +466,7 @@ esp_err_t characterization_service_init( void )
     memset( active_bssid, 0, sizeof( active_bssid ) );
     manual_request_pending = false;
     memset( manual_bssid, 0, sizeof( manual_bssid ) );
+    (void)characterization_history_init();
     initialized = true;
 
     const esp_err_t result = wifi_service_passive_scan_start();
@@ -442,6 +480,7 @@ void characterization_service_poll( void )
     if( !initialized )
         return;
 
+    characterization_history_poll();
     refresh_observations();
     poll_active_request();
 

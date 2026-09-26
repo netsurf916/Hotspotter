@@ -440,11 +440,24 @@ static void poll_active_request( void )
     }
 
     if( view->characterized )
+    {
+        hotspotter_wifi_status_t wifi;
+        wifi_service_status( &wifi );
+        const characterization_network_config_t network = {
+            .client_ip = wifi.ipv4_address,
+            .netmask = wifi.ipv4_netmask,
+            .gateway = wifi.ipv4_gateway,
+            .dns_main = wifi.dns_main,
+            .dns_backup = wifi.dns_backup,
+            .dns_fallback = wifi.dns_fallback,
+        };
         (void)characterization_history_record( view->bssid,
                                                view->ssid,
                                                view->auth_mode,
                                                (uint8_t)view->status,
-                                               view->rssi_dbm );
+                                               view->rssi_dbm,
+                                               &network );
+    }
 
     finish_active_request( view );
 }

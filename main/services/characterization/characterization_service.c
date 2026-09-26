@@ -252,9 +252,9 @@ static void refresh_observations( void )
             }
         }
 
-        entry->view.characterization_queued =
-            entry->present && entry->view.eligible && !entry->attempted_in_session &&
-            !entry->view.characterization_pending;
+        entry->view.characterization_queued = entry->present && entry->view.eligible &&
+                                              !entry->attempted_in_session &&
+                                              !entry->view.characterization_pending;
     }
 
     rebuild_order();
@@ -334,8 +334,7 @@ static void poll_active_request( void )
         return;
 
     characterization_entry_t *entry = find_entry( active_bssid );
-    characterization_ap_view_t *view =
-        NULL != entry && entry->present ? &entry->view : NULL;
+    characterization_ap_view_t *view = NULL != entry && entry->present ? &entry->view : NULL;
     if( NULL == view )
     {
         finish_active_request( NULL != entry ? &entry->view : NULL );

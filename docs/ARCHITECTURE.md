@@ -247,3 +247,23 @@ GitHub Pages publishes the static browser flasher plus a bounded OTA catalog der
 The embedded updater separates catalog selection, HTTPS acquisition, and image installation. The installer streams into the inactive OTA partition, verifies the downloaded SHA-256, validates ESP-IDF application metadata/project identity, re-reads flash and verifies the stored image hash, then marks the verified slot as the next boot target.
 
 ESP-IDF rollback is enabled. A newly booted OTA image remains pending until mandatory startup checks succeed and Hotspotter calls the OTA confirmation hook. As additional T-Deck services become mandatory, that confirmation point must remain after those checks so rollback preserves its intended safety property.
+
+
+## Connectivity arbitration
+
+Hotspotter does not use a multi-application foreground/session framework, so shared radio ownership is handled by a product-general **connectivity service**.
+
+Service consumers request a connectivity capability rather than directly taking ownership of Wi-Fi. The connectivity service arbitrates competing requests and selects the best currently visible characterized network.
+
+The initial arbitration rules are intentionally simple:
+
+1. a consumer that is currently **visible/foreground** receives a strong priority boost over background consumers;
+2. within a connectivity request, networks explicitly added by the user are preferred over opportunistic/open networks;
+3. among otherwise equivalent candidates, a stronger characterization result wins;
+4. RSSI is the final tie-breaker.
+
+For internet-requiring operations such as OTA, only a validated green characterization is considered suitable. Yellow means unrestricted outbound connectivity has not been established and is not used for firmware updates.
+
+Visibility is a semantic signal supplied by presentation/navigation state, not a direct permission to manipulate hardware. The connectivity service remains the sole owner of station-selection policy and Wi-Fi ownership arbitration.
+
+This replaces the useful part of CaMo's app-foreground orchestration without requiring Hotspotter to adopt a multi-app framework.

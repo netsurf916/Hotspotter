@@ -41,7 +41,6 @@ typedef struct
     bool captive_portal;
     bool characterization_queued;
     bool characterization_pending;
-    uint32_t last_validated_age_seconds;
 } characterization_ap_view_t;
 
 /** @brief Initialize the characterization service and its observation state. */

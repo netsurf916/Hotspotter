@@ -8,6 +8,7 @@
 #include "hotspotter_ui.h"
 
 #include "services/characterization/characterization_service.h"
+#include "services/connectivity/connectivity_service.h"
 #include "services/display/display.h"
 #include "services/gps/gps.h"
 #include "services/input/gesture.h"
@@ -340,6 +341,10 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     if( tab < UI_TAB_COUNT )
     {
         active_tab = (ui_tab_t)tab;
+        connectivity_service_set_visible(
+            CONNECTIVITY_CLIENT_CHARACTERIZATION, UI_TAB_WIFI == active_tab );
+        connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE,
+                                          UI_TAB_UPDATES == active_tab );
         return;
     }
 
@@ -364,6 +369,8 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 esp_err_t hotspotter_ui_init( void )
 {
     active_tab = UI_TAB_WIFI;
+    connectivity_service_set_visible( CONNECTIVITY_CLIENT_CHARACTERIZATION, true );
+    connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE, false );
     detail_open = false;
     selected_index = 0U;
     last_characterization_request = ESP_OK;

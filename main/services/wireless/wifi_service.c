@@ -121,8 +121,8 @@ esp_err_t wifi_service_init( void )
         return ESP_OK;
     }
 
-    scan_results =
-        memory_calloc( MEMORY_OWNER_WIFI, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS, sizeof( *scan_results ) );
+    scan_results = memory_calloc(
+        MEMORY_OWNER_WIFI, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS, sizeof( *scan_results ) );
     scan_record_scratch = memory_calloc(
         MEMORY_OWNER_WIFI, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS, sizeof( *scan_record_scratch ) );
     if( NULL == scan_results || NULL == scan_record_scratch )

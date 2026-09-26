@@ -17,7 +17,6 @@ idf_component_register(
         "services/input/keyboard.c"
         "services/input/touch.c"
         "services/power/battery.c"
-        "services/storage/persistent_store.c"
         "services/storage/storage.c"
         "services/time/time_service.c"
         "services/update/ota_acquisition.c"

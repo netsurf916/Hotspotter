@@ -10,22 +10,22 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Pin CI/release builds to ESP-IDF 6.1.
 - [x] Add canonical clang-format 18 configuration and format checker.
 - [x] Add GitHub Actions formatting/build CI baseline; ESP-IDF build activates once the firmware skeleton exists.
-- [ ] Add T-Deck Plus BSP based on proven CaMo abstractions where reusable.
+- [x] Add initial T-Deck Plus BSP/platform services based on CaMo abstractions; hardware validation remains.
 
 ## Phase 1 - passive observation
 
-- [ ] Display/framebuffer bring-up.
-- [ ] Touch calibration + gesture normalization.
-- [ ] Keyboard input and retained trackball/select path.
-- [ ] GPS/NMEA service with UTC and fix accuracy.
-- [ ] Passive Wi-Fi scan service.
+- [x] Import display/framebuffer implementation from CaMo; hardware validation remains.
+- [x] Import touch calibration + gesture normalization from CaMo; hardware validation remains.
+- [x] Import keyboard input and retained trackball/select path from CaMo.
+- [x] Import GPS/NMEA + UTC time foundation from CaMo; fix-accuracy enrichment remains.
+- [x] Add passive Wi-Fi scan service retaining SSID/BSSID/RSSI/channel/security.
 - [ ] In-memory AP/network model keyed primarily by BSSID.
-- [ ] Primary list UI with RSSI sorting and textual security badges.
+- [x] Add initial tabbed touch UI, AP list/detail view, project theme, and textual security badges.
 - [ ] Observation-session tracking with missed-scan grace period.
 
-## Phase 2 - characterization engine
+## Phase 2 - characterization service / engine
 
-- [ ] Domain observation/event types.
+- [x] Establish characterization service API and semantic AP view boundary; full observation/event model remains.
 - [ ] Characterization command scheduler.
 - [ ] Eligibility policy: open or credential-backed only.
 - [ ] Single-flight station association workflow.
@@ -35,7 +35,7 @@ README/Architecture/Characterization describe the accepted baseline.
 - [ ] Captive portal/restriction characterization.
 - [ ] Conservative retry/backoff for red/uncharacterized eligible APs.
 - [ ] Global traffic/concurrency budget.
-- [ ] Manual tap-to-recharacterize.
+- [x] Route detail-view recharacterization requests through the characterization service API; active execution remains.
 - [ ] Preserve prior successful characterization after transient retry failure.
 
 ## Phase 3 - profiles and identity
@@ -62,6 +62,8 @@ README/Architecture/Characterization describe the accepted baseline.
 - [ ] Database maintenance/compaction/retention policy.
 
 ## Phase 5 - travel UX
+
+- [x] Establish Hotspotter logo-derived firmware/web visual theme.
 
 - [ ] Green-first/yellow-second prioritization when screen space is limited.
 - [ ] Configurable sorting: RSSI, status, known, last success, etc.

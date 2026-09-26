@@ -71,8 +71,9 @@ static characterization_entry_t *find_entry( const uint8_t a_bssid[ 6 ] )
         return NULL;
 
     for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
-        if( entries[ index ].occupied &&
-            0 == memcmp( entries[ index ].view.bssid, a_bssid, sizeof( entries[ index ].view.bssid ) ) )
+        if( entries[ index ].occupied && 0 == memcmp( entries[ index ].view.bssid,
+                                                      a_bssid,
+                                                      sizeof( entries[ index ].view.bssid ) ) )
             return &entries[ index ];
 
     return NULL;
@@ -117,9 +118,8 @@ static void rebuild_order( void )
     {
         const uint8_t item = view_order[ index ];
         size_t position = index;
-        while( position > 0U &&
-               compare_views( &entries[ item ].view,
-                              &entries[ view_order[ position - 1U ] ].view ) < 0 )
+        while( position > 0U && compare_views( &entries[ item ].view,
+                                               &entries[ view_order[ position - 1U ] ].view ) < 0 )
         {
             view_order[ position ] = view_order[ position - 1U ];
             --position;

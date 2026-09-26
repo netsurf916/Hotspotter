@@ -82,7 +82,7 @@ static esp_err_t load_profiles( void )
         !cJSON_IsArray( array ) )
     {
         cJSON_Delete( root );
-        return ESP_ERR_INVALID_VERSION;
+        return ESP_ERR_INVALID_RESPONSE;
     }
 
     profile_count = 0U;
@@ -109,7 +109,7 @@ static esp_err_t load_profiles( void )
         snprintf( profile->ssid, sizeof( profile->ssid ), "%s", ssid->valuestring );
         profile->auth_mode = (wifi_auth_mode_t)auth->valueint;
         snprintf( profile->password, sizeof( profile->password ), "%s", password->valuestring );
-        profile->user_added = !cJSON_IsFalse( user_added );
+        profile->user_added = cJSON_IsTrue( user_added );
         ++profile_count;
     }
 

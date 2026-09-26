@@ -12,7 +12,9 @@
 #include "services/display/display.h"
 #include "services/gps/gps.h"
 #include "services/input/gesture.h"
+#include "services/input/input.h"
 #include "services/power/battery.h"
+#include "services/profile/profile_service.h"
 #include "services/storage/storage.h"
 #include "services/update/update_service.h"
 #include "services/wireless/ble_scan.h"
@@ -25,11 +27,13 @@
 #include "esp_timer.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #define HEADER_HEIGHT 30
 #define TAB_BOTTOM 58
 #define ROW_HEIGHT 30
 #define VISIBLE_ROWS 6U
+#define PASSWORD_MASK_MAX 34U
 
 typedef enum
 {
@@ -47,6 +51,12 @@ static size_t selected_index;
 static characterization_ap_view_t wifi_rows[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
 static size_t wifi_count;
 static esp_err_t last_characterization_request = ESP_OK;
+
+static bool credential_editor_open;
+static characterization_ap_view_t credential_ap;
+static char credential_password[ HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH + 1U ];
+static size_t credential_password_length;
+static esp_err_t credential_result = ESP_OK;
 
 static uint16_t status_color( characterization_status_t a_status )
 {
@@ -96,6 +106,21 @@ static void refresh_wifi_rows( void )
         selected_index = 0U;
 }
 
+static void select_bssid( const uint8_t a_bssid[ 6 ] )
+{
+    if( NULL == a_bssid )
+        return;
+
+    for( size_t index = 0U; index < wifi_count; ++index )
+    {
+        if( 0 == memcmp( wifi_rows[ index ].bssid, a_bssid, sizeof( wifi_rows[ index ].bssid ) ) )
+        {
+            selected_index = index;
+            return;
+        }
+    }
+}
+
 static void draw_status_dot( int a_x, int a_y, uint16_t a_color )
 {
     display_fill_rect( a_x, a_y, 8, 8, a_color );
@@ -139,6 +164,87 @@ static void draw_wifi_list( void )
         ui_draw_text( 64, 112, "LOOKING FOR ACCESS POINTS", HOTSPOTTER_COLOR_MUTED, 1U );
 }
 
+static void begin_credential_editor( const characterization_ap_view_t *a_ap )
+{
+    if( NULL == a_ap )
+        return;
+
+    credential_ap = *a_ap;
+    memset( credential_password, 0, sizeof( credential_password ) );
+    credential_password_length = 0U;
+    credential_result = ESP_OK;
+    credential_editor_open = true;
+}
+
+static void close_credential_editor( void )
+{
+    memset( credential_password, 0, sizeof( credential_password ) );
+    credential_password_length = 0U;
+    credential_editor_open = false;
+}
+
+static void credential_backspace( void )
+{
+    if( 0U == credential_password_length )
+        return;
+
+    --credential_password_length;
+    credential_password[ credential_password_length ] = '\0';
+}
+
+static void save_credentials( void )
+{
+    hotspotter_network_profile_t profile;
+    credential_result = profile_service_save(
+        credential_ap.ssid, credential_ap.auth_mode, credential_password, &profile );
+    if( ESP_OK != credential_result )
+        return;
+
+    characterization_service_profiles_changed();
+    refresh_wifi_rows();
+    select_bssid( credential_ap.bssid );
+    close_credential_editor();
+    last_characterization_request = ESP_OK;
+}
+
+static void draw_credential_editor( void )
+{
+    display_clear( HOTSPOTTER_COLOR_BACKGROUND );
+    draw_header( "ADD NETWORK" );
+
+    char line[ 64 ];
+    snprintf( line, sizeof( line ), "SSID: %.44s", credential_ap.ssid );
+    ui_draw_text( 12, 52, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    snprintf( line, sizeof( line ), "SECURITY: %s", credential_ap.security_label );
+    ui_draw_text( 12, 74, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+
+    ui_draw_text( 12, 104, "PASSWORD", HOTSPOTTER_COLOR_MUTED, 1U );
+    display_fill_rect( 12, 120, 296, 36, HOTSPOTTER_COLOR_SURFACE_ALT );
+
+    char masked[ PASSWORD_MASK_MAX + 1U ];
+    size_t visible = credential_password_length < PASSWORD_MASK_MAX ? credential_password_length
+                                                                   : PASSWORD_MASK_MAX;
+    memset( masked, '*', visible );
+    masked[ visible ] = '\0';
+    ui_draw_text( 20, 133, masked, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    if( ESP_OK != credential_result )
+    {
+        snprintf( line, sizeof( line ), "SAVE FAILED: %s", esp_err_to_name( credential_result ) );
+        ui_draw_text( 12, 164, line, HOTSPOTTER_COLOR_STATUS_RED, 1U );
+    }
+    else
+        ui_draw_text( 12, 164, "Type on the T-Deck keyboard", HOTSPOTTER_COLOR_MUTED, 1U );
+
+    const ui_button_t cancel = { 10, 190, 86, 36, "CANCEL", true };
+    const ui_button_t erase = { 105, 190, 100, 36, "BACKSPACE", 0U < credential_password_length };
+    const ui_button_t save = { 214, 190, 96, 36, "SAVE", true };
+    ui_button_draw( &cancel );
+    ui_button_draw( &erase );
+    ui_button_draw( &save );
+}
+
 static void draw_wifi_detail( void )
 {
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
@@ -173,18 +279,23 @@ static void draw_wifi_detail( void )
     snprintf( line, sizeof( line ), "SECURITY: %s", ap->security_label );
     ui_draw_text( 10, 126, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
 
-    if( ESP_ERR_NOT_SUPPORTED == last_characterization_request )
+    if( ap->user_added )
+        ui_draw_text( 10, 148, "USER NETWORK", HOTSPOTTER_COLOR_BRAND_GREEN, 1U );
+    else if( ESP_ERR_NOT_SUPPORTED == last_characterization_request )
         ui_draw_text(
-            10, 150, "Characterization engine pending implementation", HOTSPOTTER_COLOR_MUTED, 1U );
-    else if( ESP_ERR_INVALID_STATE == last_characterization_request )
-        ui_draw_text(
-            10, 150, "Credentials required before characterization", HOTSPOTTER_COLOR_MUTED, 1U );
+            10, 148, "Characterization engine pending implementation", HOTSPOTTER_COLOR_MUTED, 1U );
 
     const ui_button_t back = { 10, 188, 90, 38, "BACK", true };
-    const ui_button_t recharacterize = {
-        112, 188, 198, 38, ap->eligible ? "RECHARACTERIZE" : "ADD CREDENTIALS", ap->eligible };
+    const bool can_add_credentials =
+        !ap->eligible && WIFI_AUTH_OPEN != ap->auth_mode && '\0' != ap->ssid[ 0 ];
+    const ui_button_t action = { 112,
+                                 188,
+                                 198,
+                                 38,
+                                 ap->eligible ? "RECHARACTERIZE" : "ADD CREDENTIALS",
+                                 ap->eligible || can_add_credentials };
     ui_button_draw( &back );
-    ui_button_draw( &recharacterize );
+    ui_button_draw( &action );
 }
 
 static void draw_ble( void )
@@ -297,7 +408,9 @@ static void draw_system( void )
 static void render( void )
 {
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
-    if( detail_open )
+    if( credential_editor_open )
+        draw_credential_editor();
+    else if( detail_open )
         draw_wifi_detail();
     else if( UI_TAB_WIFI == active_tab )
         draw_wifi_list();
@@ -311,24 +424,54 @@ static void render( void )
     (void)display_present();
 }
 
+static void handle_credential_tap( uint16_t a_x, uint16_t a_y )
+{
+    const ui_button_t cancel = { 10, 190, 86, 36, "CANCEL", true };
+    const ui_button_t erase = { 105, 190, 100, 36, "BACKSPACE", 0U < credential_password_length };
+    const ui_button_t save = { 214, 190, 96, 36, "SAVE", true };
+
+    if( ui_button_hit( &cancel, a_x, a_y ) )
+        close_credential_editor();
+    else if( ui_button_hit( &erase, a_x, a_y ) )
+        credential_backspace();
+    else if( ui_button_hit( &save, a_x, a_y ) )
+        save_credentials();
+}
+
 static void handle_tap( uint16_t a_x, uint16_t a_y )
 {
+    if( credential_editor_open )
+    {
+        handle_credential_tap( a_x, a_y );
+        return;
+    }
+
     if( detail_open )
     {
         const ui_button_t back = { 10, 188, 90, 38, "BACK", true };
         const characterization_ap_view_t *ap =
             selected_index < wifi_count ? &wifi_rows[ selected_index ] : NULL;
-        const ui_button_t recharacterize = {
-            112, 188, 198, 38, "RECHARACTERIZE", NULL != ap && ap->eligible };
+        const bool can_add_credentials = NULL != ap && !ap->eligible &&
+                                         WIFI_AUTH_OPEN != ap->auth_mode && '\0' != ap->ssid[ 0 ];
+        const ui_button_t action = { 112,
+                                     188,
+                                     198,
+                                     38,
+                                     NULL != ap && ap->eligible ? "RECHARACTERIZE"
+                                                                : "ADD CREDENTIALS",
+                                     NULL != ap && ( ap->eligible || can_add_credentials ) };
 
         if( ui_button_hit( &back, a_x, a_y ) )
         {
             detail_open = false;
             last_characterization_request = ESP_OK;
         }
-        else if( NULL != ap && ui_button_hit( &recharacterize, a_x, a_y ) )
+        else if( NULL != ap && ui_button_hit( &action, a_x, a_y ) )
         {
-            last_characterization_request = characterization_service_request( ap->bssid );
+            if( ap->eligible )
+                last_characterization_request = characterization_service_request( ap->bssid );
+            else
+                begin_credential_editor( ap );
         }
         return;
     }
@@ -362,12 +505,51 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     }
 }
 
+static void handle_input_event( const input_event_t *a_event )
+{
+    if( NULL == a_event || !credential_editor_open )
+        return;
+
+    if( INPUT_BACK == a_event->type )
+    {
+        close_credential_editor();
+        return;
+    }
+
+    if( INPUT_CHARACTER != a_event->type )
+        return;
+
+    const int32_t value = a_event->value;
+    if( 8 == value || 127 == value )
+    {
+        credential_backspace();
+        return;
+    }
+    if( 10 == value || 13 == value )
+    {
+        save_credentials();
+        return;
+    }
+    if( 27 == value )
+    {
+        close_credential_editor();
+        return;
+    }
+    if( value < 32 || value > 126 ||
+        credential_password_length >= HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH )
+        return;
+
+    credential_password[ credential_password_length++ ] = (char)value;
+    credential_password[ credential_password_length ] = '\0';
+}
+
 esp_err_t hotspotter_ui_init( void )
 {
     active_tab = UI_TAB_WIFI;
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_CHARACTERIZATION, true );
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE, false );
     detail_open = false;
+    credential_editor_open = false;
     selected_index = 0U;
     last_characterization_request = ESP_OK;
     (void)ble_scan_start();
@@ -379,6 +561,10 @@ esp_err_t hotspotter_ui_init( void )
 void hotspotter_ui_poll( void )
 {
     refresh_wifi_rows();
+
+    input_event_t input_event;
+    while( input_get( &input_event ) )
+        handle_input_event( &input_event );
 
     gesture_t gesture;
     while( gesture_get( &gesture ) )

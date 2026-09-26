@@ -7,10 +7,8 @@
 
 #include "characterization_history.h"
 
-#include "services/gps/gps.h"
 #include "services/storage/storage.h"
 #include "services/storage/storage_internal.h"
-#include "services/time/time_service.h"
 #include "esp_log.h"
 #include "sqlite3.h"
 
@@ -182,12 +180,6 @@ static esp_err_t establish_schema( void )
     if( 1 == version )
         return migrate_v1_to_v2();
     return ESP_OK;
-}
-
-static int64_t current_epoch( void )
-{
-    time_t epoch = 0;
-    return time_service_get( &epoch ) ? (int64_t)epoch : 0LL;
 }
 
 static esp_err_t ensure_database_open( void )
@@ -654,7 +646,11 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
                                            wifi_auth_mode_t a_auth_mode,
                                            uint8_t a_status,
                                            int8_t a_rssi_dbm,
-                                           const characterization_network_config_t *a_network )
+                                           const characterization_network_config_t *a_network,
+                                           int64_t a_validated_at,
+                                           bool a_location_valid,
+                                           double a_latitude_deg,
+                                           double a_longitude_deg )
 {
     if( NULL == a_bssid || NULL == a_ssid || '\0' == a_ssid[ 0 ] || NULL == a_network )
         return ESP_ERR_INVALID_ARG;
@@ -667,7 +663,7 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
     if( !storage_io_acquire( STORAGE_WAIT_FOREVER ) )
         return ESP_ERR_NO_MEM;
 
-    const int64_t epoch = current_epoch();
+    const int64_t epoch = a_validated_at;
     result = execute_sql( "BEGIN IMMEDIATE;" );
     if( ESP_OK == result )
         result = upsert_access_point( a_bssid, epoch, a_rssi_dbm );
@@ -707,9 +703,8 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
     if( ESP_OK == result )
         result = update_characterization( epoch_id, a_status, a_rssi_dbm, epoch );
 
-    gps_snapshot_t gps;
-    if( ESP_OK == result && gps_snapshot_get( &gps ) && gps.location_valid )
-        result = update_geography( a_bssid, gps.latitude_deg, gps.longitude_deg );
+    if( ESP_OK == result && a_location_valid )
+        result = update_geography( a_bssid, a_latitude_deg, a_longitude_deg );
 
     if( ESP_OK == result )
         result = execute_sql( "COMMIT;" );

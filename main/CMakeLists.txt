@@ -48,7 +48,6 @@ idf_component_register(
         esp_timer
         esp_wifi
         fatfs
-        json
         nvs_flash
         sdmmc
 )

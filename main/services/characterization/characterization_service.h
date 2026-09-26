@@ -49,9 +49,25 @@ esp_err_t characterization_service_init( void );
 /** @brief Advance passive observation/model work owned by the service. */
 void characterization_service_poll( void );
 
-/** @brief Copy the current semantic AP view, already ordered for presentation. */
-size_t characterization_service_access_points( characterization_ap_view_t *a_results,
-                                               size_t a_capacity );
+/** @brief Number of currently visible AP views. */
+size_t characterization_service_access_point_count( void );
+
+/**
+ * @brief Borrow one currently visible AP view in presentation order.
+ *
+ * The pointer is service-owned and valid until the next characterization
+ * service poll or explicit model mutation.
+ */
+const characterization_ap_view_t *characterization_service_access_point_at( size_t a_index );
+
+/**
+ * @brief Borrow the currently visible AP view matching one BSSID.
+ *
+ * The pointer is service-owned and valid until the next characterization
+ * service poll or explicit model mutation.
+ */
+const characterization_ap_view_t *
+characterization_service_access_point_find( const uint8_t a_bssid[ 6 ] );
 
 /** @brief Re-resolve profile/credential metadata after profile storage changes. */
 void characterization_service_profiles_changed( void );

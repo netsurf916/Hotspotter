@@ -253,11 +253,7 @@ static void draw_updates( void )
     else if( UPDATE_STATE_WAITING_FOR_NETWORK == update.state )
     {
         ui_draw_text( 18, 128, "Selecting best characterized network", HOTSPOTTER_COLOR_MUTED, 1U );
-        ui_draw_text( 18,
-                      145,
-                      "User-added networks are preferred",
-                      HOTSPOTTER_COLOR_MUTED,
-                      1U );
+        ui_draw_text( 18, 145, "User-added networks are preferred", HOTSPOTTER_COLOR_MUTED, 1U );
     }
 
     const bool active = UPDATE_STATE_WAITING_FOR_NETWORK == update.state ||
@@ -341,8 +337,8 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     if( tab < UI_TAB_COUNT )
     {
         active_tab = (ui_tab_t)tab;
-        connectivity_service_set_visible(
-            CONNECTIVITY_CLIENT_CHARACTERIZATION, UI_TAB_WIFI == active_tab );
+        connectivity_service_set_visible( CONNECTIVITY_CLIENT_CHARACTERIZATION,
+                                          UI_TAB_WIFI == active_tab );
         connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE,
                                           UI_TAB_UPDATES == active_tab );
         return;

@@ -111,8 +111,8 @@ static void select_status_target( const characterization_ap_view_t *a_target )
         reset_association_attempt();
 }
 
-static esp_err_t
-resolve_password( const characterization_ap_view_t *a_target, const char **a_password )
+static esp_err_t resolve_password( const characterization_ap_view_t *a_target,
+                                   const char **a_password )
 {
     if( NULL == a_target || NULL == a_password )
         return ESP_ERR_INVALID_ARG;
@@ -245,8 +245,8 @@ esp_err_t connectivity_service_request( connectivity_client_t a_client )
     return ESP_OK;
 }
 
-esp_err_t
-connectivity_service_request_target( connectivity_client_t a_client, const uint8_t a_bssid[ 6 ] )
+esp_err_t connectivity_service_request_target( connectivity_client_t a_client,
+                                               const uint8_t a_bssid[ 6 ] )
 {
     if( CONNECTIVITY_CLIENT_CHARACTERIZATION != a_client || NULL == a_bssid )
         return ESP_ERR_INVALID_ARG;

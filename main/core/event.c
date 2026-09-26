@@ -43,6 +43,10 @@ const char *event_type_name( event_type_t type )
             return "gps_fix_lost";
         case EVENT_BATTERY_CHANGED:
             return "battery_changed";
+        case EVENT_INPUT:
+            return "input";
+        case EVENT_GESTURE:
+            return "gesture";
         case EVENT_NETWORK_CONNECTED:
             return "network_connected";
         case EVENT_NETWORK_DISCONNECTED:
@@ -152,17 +156,33 @@ void event_unsubscribe( event_handler_t handler, void *context )
     portEXIT_CRITICAL( &lock );
 }
 
-void event_emit( event_type_t type, uint16_t source, int32_t value )
+void event_emit_values(
+    event_type_t type, uint16_t source, int32_t value, int32_t value2, int32_t value3 )
 {
     if( type >= EVENT_TYPE_COUNT )
         return;
+
     observer_t snapshot[ EVENT_OBSERVER_MAX ];
     portENTER_CRITICAL( &lock );
     for( size_t i = 0; i < EVENT_OBSERVER_MAX; ++i )
         snapshot[ i ] = observers[ i ];
     portEXIT_CRITICAL( &lock );
-    event_t event = { type, source, value, esp_timer_get_time() };
+
+    event_t event = {
+        .type = type,
+        .source = source,
+        .value = value,
+        .value2 = value2,
+        .value3 = value3,
+        .monotonic_us = esp_timer_get_time(),
+    };
+
     for( size_t i = 0; i < EVENT_OBSERVER_MAX; ++i )
         if( snapshot[ i ].handler )
             snapshot[ i ].handler( &event, snapshot[ i ].context );
+}
+
+void event_emit( event_type_t type, uint16_t source, int32_t value )
+{
+    event_emit_values( type, source, value, 0, 0 );
 }

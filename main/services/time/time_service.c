@@ -1,6 +1,8 @@
 #include "time_service.h"
 
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/time.h>
 
 #define TIME_REASONABLE_EPOCH 1577836800LL
@@ -49,4 +51,24 @@ esp_err_t time_service_offer( time_t utc_epoch, time_source_t new_source )
 time_t time_service_now( void )
 {
     return time( NULL );
+}
+
+bool time_service_get( time_t *a_epoch )
+{
+    if( NULL == a_epoch || !time_service_valid() )
+        return false;
+    *a_epoch = time_service_now();
+    return true;
+}
+
+bool time_service_format_iso8601_utc( time_t a_epoch, char *a_buffer, size_t a_capacity )
+{
+    if( NULL == a_buffer || 0U == a_capacity )
+        return false;
+
+    struct tm utc;
+    if( NULL == gmtime_r( &a_epoch, &utc ) )
+        return false;
+
+    return 0U != strftime( a_buffer, a_capacity, "%Y-%m-%dT%H:%M:%SZ", &utc );
 }

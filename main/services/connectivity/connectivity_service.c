@@ -11,6 +11,7 @@
 #include "services/profile/profile_service.h"
 #include "services/wireless/wifi_service.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static connectivity_status_t status;
@@ -18,6 +19,10 @@ static bool update_requested;
 static bool characterization_requested;
 static bool update_visible;
 static bool characterization_visible;
+static bool characterization_target_valid;
+static connectivity_target_t characterization_target;
+static bool association_started;
+static uint8_t association_bssid[ 6 ];
 
 static int client_priority( connectivity_client_t a_client )
 {
@@ -78,15 +83,8 @@ select_internet_candidate( characterization_ap_view_t *a_views, size_t a_count )
     for( size_t index = 0U; index < a_count; ++index )
     {
         const characterization_ap_view_t *candidate = &a_views[ index ];
-
-        /*
-         * OTA and other internet consumers require a validated green result.
-         * Yellow explicitly means unrestricted outbound connectivity is not
-         * established and therefore is not suitable for update traffic.
-         */
         if( !candidate->characterized || CHARACTERIZATION_STATUS_GREEN != candidate->status )
             continue;
-
         if( better_candidate( candidate, selected ) )
             selected = candidate;
     }
@@ -94,25 +92,102 @@ select_internet_candidate( characterization_ap_view_t *a_views, size_t a_count )
     return selected;
 }
 
-esp_err_t connectivity_service_init( void )
+static void reset_association_attempt( void )
 {
-    memset( &status, 0, sizeof( status ) );
-    status.state = CONNECTIVITY_IDLE;
-    return ESP_OK;
+    association_started = false;
+    memset( association_bssid, 0, sizeof( association_bssid ) );
 }
 
-void connectivity_service_poll( void )
+static void select_status_target( const connectivity_target_t *a_target )
 {
-    connectivity_client_t client = requested_client();
-    if( CONNECTIVITY_CLIENT_NONE == client )
+    if( NULL == a_target )
+        return;
+
+    const bool changed =
+        0 != memcmp( status.bssid, a_target->bssid, sizeof( status.bssid ) );
+    memcpy( status.bssid, a_target->bssid, sizeof( status.bssid ) );
+    status.rssi_dbm = a_target->rssi_dbm;
+    status.user_added = a_target->user_added;
+    if( changed )
+        reset_association_attempt();
+}
+
+static esp_err_t resolve_password( const connectivity_target_t *a_target,
+                                   hotspotter_network_profile_t *a_profile,
+                                   const char **a_password )
+{
+    if( NULL == a_target || NULL == a_profile || NULL == a_password )
+        return ESP_ERR_INVALID_ARG;
+
+    *a_password = "";
+    if( '\0' == a_target->profile_id[ 0 ] )
+        return ESP_OK;
+
+    const esp_err_t result = profile_service_get( a_target->profile_id, a_profile );
+    if( ESP_OK == result )
+        *a_password = a_profile->password;
+    return result;
+}
+
+static void drive_target_connection( connectivity_client_t a_client,
+                                     const connectivity_target_t *a_target,
+                                     const hotspotter_wifi_status_t *a_wifi )
+{
+    status.client = a_client;
+    select_status_target( a_target );
+
+    if( HOTSPOTTER_WIFI_CONNECTED == a_wifi->state &&
+        0 == memcmp( a_wifi->bssid, a_target->bssid, sizeof( a_wifi->bssid ) ) )
     {
-        status.client = CONNECTIVITY_CLIENT_NONE;
-        status.state = CONNECTIVITY_IDLE;
+        status.state = CONNECTIVITY_CONNECTED;
+        status.error = ESP_OK;
         return;
     }
 
-    hotspotter_wifi_status_t wifi;
-    wifi_service_status( &wifi );
+    if( HOTSPOTTER_WIFI_CONNECTED == a_wifi->state )
+    {
+        reset_association_attempt();
+        status.state = CONNECTIVITY_CONNECTING;
+        status.error = wifi_service_disconnect();
+        return;
+    }
+
+    if( HOTSPOTTER_WIFI_CONNECTING == a_wifi->state || HOTSPOTTER_WIFI_SCANNING == a_wifi->state )
+    {
+        status.state = CONNECTIVITY_CONNECTING;
+        status.error = ESP_OK;
+        return;
+    }
+
+    if( association_started )
+    {
+        status.state = CONNECTIVITY_FAILED;
+        status.error = ESP_FAIL;
+        return;
+    }
+
+    hotspotter_network_profile_t profile;
+    const char *password = "";
+    const esp_err_t profile_result = resolve_password( a_target, &profile, &password );
+    if( ESP_OK != profile_result )
+    {
+        status.state = CONNECTIVITY_FAILED;
+        status.error = profile_result;
+        return;
+    }
+
+    association_started = true;
+    memcpy( association_bssid, a_target->bssid, sizeof( association_bssid ) );
+    status.state = CONNECTIVITY_CONNECTING;
+    status.error = wifi_service_connect( a_target->ssid, a_target->bssid, password );
+    if( ESP_OK != status.error )
+        status.state = CONNECTIVITY_FAILED;
+}
+
+static bool build_update_target( connectivity_target_t *a_target )
+{
+    if( NULL == a_target )
+        return false;
 
     characterization_ap_view_t views[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
     size_t count =
@@ -121,79 +196,93 @@ void connectivity_service_poll( void )
         count = HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS;
 
     const characterization_ap_view_t *candidate = select_internet_candidate( views, count );
-    status.client = client;
-
     if( NULL == candidate )
-    {
-        status.state = CONNECTIVITY_UNAVAILABLE;
-        status.error = ESP_ERR_NOT_FOUND;
-        memset( status.bssid, 0, sizeof( status.bssid ) );
-        status.rssi_dbm = 0;
-        status.user_added = false;
-        return;
-    }
+        return false;
 
-    memcpy( status.bssid, candidate->bssid, sizeof( status.bssid ) );
-    status.rssi_dbm = candidate->rssi_dbm;
-    status.user_added = candidate->user_added;
+    memset( a_target, 0, sizeof( *a_target ) );
+    snprintf( a_target->ssid, sizeof( a_target->ssid ), "%s", candidate->ssid );
+    memcpy( a_target->bssid, candidate->bssid, sizeof( a_target->bssid ) );
+    snprintf( a_target->profile_id, sizeof( a_target->profile_id ), "%s", candidate->profile_id );
+    a_target->rssi_dbm = candidate->rssi_dbm;
+    a_target->user_added = candidate->user_added;
+    return true;
+}
 
-    if( HOTSPOTTER_WIFI_CONNECTED == wifi.state &&
-        0 == memcmp( wifi.bssid, candidate->bssid, sizeof( wifi.bssid ) ) )
+esp_err_t connectivity_service_init( void )
+{
+    memset( &status, 0, sizeof( status ) );
+    memset( &characterization_target, 0, sizeof( characterization_target ) );
+    status.state = CONNECTIVITY_IDLE;
+    reset_association_attempt();
+    return ESP_OK;
+}
+
+void connectivity_service_poll( void )
+{
+    const connectivity_client_t client = requested_client();
+    if( CONNECTIVITY_CLIENT_NONE == client )
     {
-        status.state = CONNECTIVITY_CONNECTED;
+        status.client = CONNECTIVITY_CLIENT_NONE;
+        status.state = CONNECTIVITY_IDLE;
         status.error = ESP_OK;
+        reset_association_attempt();
         return;
     }
 
-    if( HOTSPOTTER_WIFI_CONNECTED == wifi.state )
-    {
-        status.state = CONNECTIVITY_CONNECTING;
-        status.error = wifi_service_disconnect();
-        return;
-    }
+    hotspotter_wifi_status_t wifi;
+    wifi_service_status( &wifi );
 
-    if( HOTSPOTTER_WIFI_CONNECTING == wifi.state || HOTSPOTTER_WIFI_SCANNING == wifi.state )
-    {
-        status.state = CONNECTIVITY_CONNECTING;
-        status.error = ESP_OK;
-        return;
-    }
+    connectivity_target_t target;
+    memset( &target, 0, sizeof( target ) );
 
-    const char *password = "";
-    hotspotter_network_profile_t profile;
-    if( candidate->user_added )
+    if( CONNECTIVITY_CLIENT_CHARACTERIZATION == client )
     {
-        const esp_err_t profile_result = profile_service_get( candidate->profile_id, &profile );
-        if( ESP_OK != profile_result )
+        if( !characterization_target_valid )
         {
-            status.state = CONNECTIVITY_FAILED;
-            status.error = profile_result;
+            status.client = client;
+            status.state = CONNECTIVITY_UNAVAILABLE;
+            status.error = ESP_ERR_NOT_FOUND;
             return;
         }
-        password = profile.password;
+        target = characterization_target;
+    }
+    else if( !build_update_target( &target ) )
+    {
+        status.client = client;
+        status.state = CONNECTIVITY_UNAVAILABLE;
+        status.error = ESP_ERR_NOT_FOUND;
+        reset_association_attempt();
+        return;
     }
 
-    status.state = CONNECTIVITY_CONNECTING;
-    status.error = wifi_service_connect( candidate->ssid, candidate->bssid, password );
-    if( ESP_OK != status.error )
-        status.state = CONNECTIVITY_FAILED;
+    drive_target_connection( client, &target, &wifi );
 }
 
 esp_err_t connectivity_service_request( connectivity_client_t a_client )
 {
-    switch( a_client )
-    {
-        case CONNECTIVITY_CLIENT_UPDATE:
-            update_requested = true;
-            break;
-        case CONNECTIVITY_CLIENT_CHARACTERIZATION:
-            characterization_requested = true;
-            break;
-        case CONNECTIVITY_CLIENT_NONE:
-        default:
-            return ESP_ERR_INVALID_ARG;
-    }
+    if( CONNECTIVITY_CLIENT_UPDATE == a_client )
+        update_requested = true;
+    else if( CONNECTIVITY_CLIENT_CHARACTERIZATION == a_client )
+        characterization_requested = true;
+    else
+        return ESP_ERR_INVALID_ARG;
 
+    reset_association_attempt();
+    connectivity_service_poll();
+    return ESP_OK;
+}
+
+esp_err_t connectivity_service_request_target( connectivity_client_t a_client,
+                                               const connectivity_target_t *a_target )
+{
+    if( CONNECTIVITY_CLIENT_CHARACTERIZATION != a_client || NULL == a_target ||
+        '\0' == a_target->ssid[ 0 ] )
+        return ESP_ERR_INVALID_ARG;
+
+    characterization_target = *a_target;
+    characterization_target_valid = true;
+    characterization_requested = true;
+    reset_association_attempt();
     connectivity_service_poll();
     return ESP_OK;
 }
@@ -213,8 +302,13 @@ void connectivity_service_release( connectivity_client_t a_client )
     if( CONNECTIVITY_CLIENT_UPDATE == a_client )
         update_requested = false;
     else if( CONNECTIVITY_CLIENT_CHARACTERIZATION == a_client )
+    {
         characterization_requested = false;
+        characterization_target_valid = false;
+        memset( &characterization_target, 0, sizeof( characterization_target ) );
+    }
 
+    reset_association_attempt();
     connectivity_service_poll();
 }
 

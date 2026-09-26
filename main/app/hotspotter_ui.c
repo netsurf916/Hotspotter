@@ -102,8 +102,8 @@ static void load_wifi_settings( void )
 
     ui_wifi_settings_record_t record;
     size_t length = 0U;
-    if( ESP_OK == system_store_read(
-                      UI_WIFI_SETTINGS_STORE_KEY, &record, sizeof( record ), &length ) &&
+    if( ESP_OK ==
+            system_store_read( UI_WIFI_SETTINGS_STORE_KEY, &record, sizeof( record ), &length ) &&
         sizeof( record ) == length && UI_WIFI_SETTINGS_VERSION == record.version &&
         0U < record.settings.retention_seconds && 0U < record.settings.retention_distance_m )
         wifi_settings = record.settings;
@@ -138,19 +138,16 @@ static bool wifi_view_retained( const characterization_ap_view_t *a_ap )
         ( gps.latitude_deg - a_ap->last_observed_latitude_deg ) * METERS_PER_DEGREE_LATITUDE;
     const double average_latitude_rad =
         ( gps.latitude_deg + a_ap->last_observed_latitude_deg ) * 0.5 * DEG_TO_RAD;
-    const double longitude_delta_m =
-        ( gps.longitude_deg - a_ap->last_observed_longitude_deg ) *
-        METERS_PER_DEGREE_LATITUDE * cos( average_latitude_rad );
+    const double longitude_delta_m = ( gps.longitude_deg - a_ap->last_observed_longitude_deg ) *
+                                     METERS_PER_DEGREE_LATITUDE * cos( average_latitude_rad );
     const double distance_squared =
         latitude_delta_m * latitude_delta_m + longitude_delta_m * longitude_delta_m;
     const double limit = (double)wifi_settings.retention_distance_m;
     return distance_squared <= limit * limit;
 }
 
-static uint16_t step_setting( uint16_t a_value,
-                              const uint16_t *a_options,
-                              size_t a_count,
-                              int a_direction )
+static uint16_t
+step_setting( uint16_t a_value, const uint16_t *a_options, size_t a_count, int a_direction )
 {
     if( NULL == a_options || 0U == a_count || 0 == a_direction )
         return a_value;

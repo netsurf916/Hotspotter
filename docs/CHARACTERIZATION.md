@@ -28,7 +28,7 @@ A visible secured network without credentials is passively observed only.
 
 Each AP is independently tracked as not observed, observed in the current session, temporarily missed but inside the grace window, or departed/prior session ended.
 
-One missing scan must not cause departure. Departure requires absence for a configurable grace interval, with GPS movement available as supporting evidence.
+The current baseline tolerates two consecutive missed completed scans and ends the observation session on the third miss. Queue membership still requires visibility in the latest completed scan, so stale automatic work expires immediately without treating a short scan gap as a departure. GPS movement may refine or accelerate departure later.
 
 ## First characterization
 
@@ -36,9 +36,9 @@ When an eligible AP is observed and no successful characterization exists, it is
 
 ### Red/uncharacterized retries
 
-A red/uncharacterized eligible AP may continue to receive automatic attempts while visible, but attempts must use conservative backoff and a global traffic budget.
+The executable baseline allows one automatic attempt per eligible BSSID per observation session. Conservative same-session retry/backoff and a global traffic budget remain planned.
 
-A materially better RF condition, new credentials/profile material, or a new observation session may reset or shorten backoff.
+A materially better RF condition, new credentials/profile material, or a new observation session may eventually reset or shorten that backoff policy.
 
 ## Successful characterization
 
@@ -82,7 +82,7 @@ Selecting/tapping a previously characterized AP sends an explicit request to the
 
 The user action authorizes the normal characterization sequence for that AP; separate approval is not required for DNS/TLS/NTP within that run.
 
-Manual recharacterization bypasses the no-periodic-refresh rule but still respects single-flight/global concurrency and credential eligibility.
+Manual recharacterization bypasses the no-periodic-refresh rule but still respects single-flight/global concurrency and credential eligibility. It does not preempt an in-flight characterization; instead it is retained as the next characterization request ahead of automatic background work.
 
 ## Failed recharacterization
 
@@ -147,16 +147,19 @@ At minimum:
 - passive scans continuously feed eligible, uncharacterized visible BSSIDs into the characterization queue;
 - queued BSSIDs are removed when they are no longer present in the latest completed scan;
 - only one characterization owns the Wi-Fi station workflow at a time;
-- automatic red/uncharacterized retries are rate-limited;
+- the baseline performs at most one automatic attempt per BSSID per observation session;
+- future same-session retries must be rate-limited;
 - dense environments must not cause an association storm;
 - passive scanning gets opportunities between characterization jobs so stale queued BSSIDs can expire;
-- manual requests receive priority over automatic background attempts.
+- retained manual requests run before the next automatic background attempt.
 
 Exact budgets are tuning items.
 
 ## Persistence semantics
 
 Persistent characterization is historical knowledge, not proof that the network is currently usable.
+
+Durable SD history is intentionally selective. A BSSID should enter the persistent history database only after producing meaningful green or yellow characterization. Passive-only/red observations remain transient unless a durable record already exists. Once a BSSID has durable history, later failed attempts or material configuration changes extend that history without erasing the last validated green/yellow result.
 
 Persist at least last validated result/evidence summary, validation timestamp, latest attempt outcome, first/last seen, success/failure counts, observation-session diagnostics, and geographic aggregates.
 

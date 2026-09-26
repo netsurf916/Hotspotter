@@ -430,8 +430,7 @@ static void refresh_wifi_count( void )
             continue;
         }
 
-        if( wifi_rows[ group ].visible_bssid_count < UINT8_MAX )
-            ++wifi_rows[ group ].visible_bssid_count;
+        ++wifi_rows[ group ].visible_bssid_count;
 
         const characterization_ap_view_t *representative =
             characterization_service_known_access_point_find(
@@ -762,7 +761,7 @@ static void draw_wifi_detail( void )
     snprintf( line, sizeof( line ), "SSID: %.44s", '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
     ui_draw_text( 10, 66, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
-    uint8_t visible_bssid_count = 1U;
+    size_t visible_bssid_count = 1U;
     for( size_t row = 0U; row < wifi_count; ++row )
     {
         if( !wifi_rows[ row ].hidden &&
@@ -777,7 +776,7 @@ static void draw_wifi_detail( void )
         snprintf( line,
                   sizeof( line ),
                   "PREFERRED BSSID (%u APs): %02X:%02X:%02X:%02X:%02X:%02X",
-                  visible_bssid_count,
+                  (unsigned)visible_bssid_count,
                   ap->bssid[ 0 ],
                   ap->bssid[ 1 ],
                   ap->bssid[ 2 ],

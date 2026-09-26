@@ -42,9 +42,8 @@ static void capture_scan_results( void )
     }
 
     uint16_t count = HOTSPOTTER_WIFI_SCAN_MAX_RESULTS;
-    memset( scan_record_scratch,
-            0,
-            HOTSPOTTER_WIFI_SCAN_MAX_RESULTS * sizeof( *scan_record_scratch ) );
+    memset(
+        scan_record_scratch, 0, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS * sizeof( *scan_record_scratch ) );
 
     if( ESP_OK != esp_wifi_scan_get_ap_records( &count, scan_record_scratch ) )
     {
@@ -122,8 +121,8 @@ esp_err_t wifi_service_init( void )
         return ESP_OK;
     }
 
-    scan_record_scratch =
-        memory_calloc( MEMORY_OWNER_WIFI, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS, sizeof( *scan_record_scratch ) );
+    scan_record_scratch = memory_calloc(
+        MEMORY_OWNER_WIFI, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS, sizeof( *scan_record_scratch ) );
     if( NULL == scan_record_scratch )
         return ESP_ERR_NO_MEM;
 

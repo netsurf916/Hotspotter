@@ -102,10 +102,8 @@ void battery_refresh( void )
     next.percentage = estimate_soc( next.voltage_mv );
     next.available = true;
     next.fresh = true;
-    bool percentage_changed = !cached.available || cached.percentage != next.percentage;
     cached = next;
     last_poll_us = esp_timer_get_time();
-    if( percentage_changed )
 }
 
 void battery_poll( void )

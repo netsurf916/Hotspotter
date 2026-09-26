@@ -64,8 +64,7 @@ static void load_policy( void )
 
     display_idle_record_t record;
     size_t length = 0U;
-    if( ESP_OK == system_store_read(
-                      DISPLAY_IDLE_STORE_KEY, &record, sizeof( record ), &length ) &&
+    if( ESP_OK == system_store_read( DISPLAY_IDLE_STORE_KEY, &record, sizeof( record ), &length ) &&
         sizeof( record ) == length && DISPLAY_IDLE_POLICY_VERSION == record.version &&
         policy_valid( &record.policy ) )
         policy = record.policy;
@@ -159,8 +158,8 @@ esp_err_t display_idle_request_off( void )
     const esp_err_t result = display_enter_low_power();
     if( ESP_OK != result )
     {
-        display_set_brightness(
-            DISPLAY_IDLE_DIMMED == previous ? dim_brightness() : policy.brightness_percent );
+        display_set_brightness( DISPLAY_IDLE_DIMMED == previous ? dim_brightness()
+                                                                : policy.brightness_percent );
         return result;
     }
 
@@ -196,7 +195,8 @@ esp_err_t display_idle_set_policy( const display_idle_policy_t *a_policy )
         .version = DISPLAY_IDLE_POLICY_VERSION,
         .policy = *a_policy,
     };
-    const esp_err_t result = system_store_write( DISPLAY_IDLE_STORE_KEY, &record, sizeof( record ) );
+    const esp_err_t result =
+        system_store_write( DISPLAY_IDLE_STORE_KEY, &record, sizeof( record ) );
     if( ESP_OK != result )
         return result;
 

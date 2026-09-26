@@ -17,7 +17,8 @@ typedef struct
     bool has_name;
     uint16_t company_id;
 } hotspotter_ble_observation_t;
-typedef void ( *hotspotter_ble_observation_fn )( const hotspotter_ble_observation_t *a_observation );
+typedef void ( *hotspotter_ble_observation_fn )(
+    const hotspotter_ble_observation_t *a_observation );
 esp_err_t ble_scan_init( hotspotter_ble_observation_fn a_callback );
 esp_err_t ble_scan_start( void );
 esp_err_t ble_scan_stop( void );

@@ -50,6 +50,8 @@
 #define UI_WIFI_DEFAULT_RETENTION_DISTANCE_M 150U
 #define DEG_TO_RAD 0.017453292519943295
 #define METERS_PER_DEGREE_LATITUDE 111320.0
+#define EARTH_RADIUS_M 6371000.0
+#define RAD_TO_DEG 57.29577951308232
 #define SCROLLBAR_X 296
 #define SCROLLBAR_WIDTH 22
 #define SCROLLBAR_BUTTON_HEIGHT 22
@@ -935,6 +937,61 @@ static void draw_wifi_detail( void )
     ui_button_draw( &action );
 }
 
+static bool hotspot_distance_and_direction( const gps_snapshot_t *a_gps,
+                                            const characterization_history_entry_t *a_entry,
+                                            double *a_distance_m,
+                                            const char **a_direction )
+{
+    static const char *const directions[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+
+    if( NULL == a_gps || NULL == a_entry || NULL == a_distance_m || NULL == a_direction ||
+        !a_gps->location_valid || !a_entry->location_valid )
+        return false;
+
+    const double latitude1 = a_gps->latitude_deg * DEG_TO_RAD;
+    const double latitude2 = a_entry->centroid_latitude_deg * DEG_TO_RAD;
+    const double delta_latitude =
+        ( a_entry->centroid_latitude_deg - a_gps->latitude_deg ) * DEG_TO_RAD;
+    const double delta_longitude =
+        ( a_entry->centroid_longitude_deg - a_gps->longitude_deg ) * DEG_TO_RAD;
+
+    const double sin_half_latitude = sin( delta_latitude * 0.5 );
+    const double sin_half_longitude = sin( delta_longitude * 0.5 );
+    const double haversine = sin_half_latitude * sin_half_latitude +
+                             cos( latitude1 ) * cos( latitude2 ) * sin_half_longitude *
+                                 sin_half_longitude;
+    const double arc = 2.0 * atan2( sqrt( haversine ), sqrt( 1.0 - haversine ) );
+    *a_distance_m = EARTH_RADIUS_M * arc;
+
+    double bearing =
+        atan2( sin( delta_longitude ) * cos( latitude2 ),
+               cos( latitude1 ) * sin( latitude2 ) -
+                   sin( latitude1 ) * cos( latitude2 ) * cos( delta_longitude ) ) *
+        RAD_TO_DEG;
+    if( bearing < 0.0 )
+        bearing += 360.0;
+
+    const unsigned direction_index = (unsigned)( ( bearing + 22.5 ) / 45.0 ) % 8U;
+    *a_direction = directions[ direction_index ];
+    return true;
+}
+
+static void format_hotspot_distance( char *a_buffer,
+                                     size_t a_capacity,
+                                     double a_distance_m,
+                                     const char *a_direction )
+{
+    if( NULL == a_buffer || 0U == a_capacity || NULL == a_direction )
+        return;
+
+    if( a_distance_m < 1000.0 )
+        snprintf( a_buffer, a_capacity, "%.0fm %s", a_distance_m, a_direction );
+    else if( a_distance_m < 10000.0 )
+        snprintf( a_buffer, a_capacity, "%.1fkm %s", a_distance_m / 1000.0, a_direction );
+    else
+        snprintf( a_buffer, a_capacity, "%.0fkm %s", a_distance_m / 1000.0, a_direction );
+}
+
 static void draw_hotspots( void )
 {
     draw_header( "HOTSPOTTER" );
@@ -951,6 +1008,9 @@ static void draw_hotspots( void )
         ui_draw_text( 72, 118, "NO KNOWN HOTSPOTS", HOTSPOTTER_COLOR_MUTED, 1U );
         return;
     }
+
+    gps_snapshot_t gps = { 0 };
+    const bool current_location_valid = gps_snapshot_get( &gps ) && gps.location_valid;
 
     const size_t visible = hotspot_count - hotspot_scroll_offset < HOTSPOT_VISIBLE_ROWS
                                ? hotspot_count - hotspot_scroll_offset
@@ -975,11 +1035,20 @@ static void draw_hotspots( void )
                       1U );
 
         char line[ 34 ];
-        snprintf( line, sizeof( line ), "%.26s", entry->ssid );
+        snprintf( line, sizeof( line ), "%.20s", entry->ssid );
         ui_draw_text( 66, y + 8, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
+        double distance_m = 0.0;
+        const char *direction = NULL;
+        if( current_location_valid &&
+            hotspot_distance_and_direction( &gps, entry, &distance_m, &direction ) )
+        {
+            format_hotspot_distance( line, sizeof( line ), distance_m, direction );
+            ui_draw_text( 198, y + 8, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+        }
+
         snprintf( line, sizeof( line ), "%lux", (unsigned long)entry->success_count );
-        ui_draw_text( 258, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 268, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
 
     draw_vertical_scrollbar(
@@ -1033,6 +1102,22 @@ static void draw_hotspot_detail( void )
         snprintf( line, sizeof( line ), "VALIDATED: unknown" );
     ui_draw_text( 12, 130, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
+    gps_snapshot_t gps = { 0 };
+    double distance_m = 0.0;
+    const char *direction = NULL;
+    if( gps_snapshot_get( &gps ) && gps.location_valid &&
+        hotspot_distance_and_direction( &gps, entry, &distance_m, &direction ) )
+    {
+        char distance[ 24 ];
+        format_hotspot_distance( distance, sizeof( distance ), distance_m, direction );
+        snprintf( line, sizeof( line ), "DISTANCE: %s", distance );
+        ui_draw_text( 12, 152, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+    }
+    else if( entry->location_valid )
+        ui_draw_text( 12, 152, "DISTANCE: current GPS unavailable", HOTSPOTTER_COLOR_MUTED, 1U );
+    else
+        ui_draw_text( 12, 152, "DISTANCE: no GPS history", HOTSPOTTER_COLOR_MUTED, 1U );
+
     if( entry->location_valid )
     {
         snprintf( line,
@@ -1040,10 +1125,8 @@ static void draw_hotspot_detail( void )
                   "CENTER: %.5f, %.5f",
                   entry->centroid_latitude_deg,
                   entry->centroid_longitude_deg );
-        ui_draw_text( 12, 152, line, HOTSPOTTER_COLOR_TEXT, 1U );
+        ui_draw_text( 12, 170, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
-    else
-        ui_draw_text( 12, 152, "CENTER: no GPS history", HOTSPOTTER_COLOR_MUTED, 1U );
 
     const ui_button_t back = { 18, 190, 116, 36, "BACK", true };
     ui_button_draw( &back );

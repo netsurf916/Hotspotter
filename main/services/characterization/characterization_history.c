@@ -210,12 +210,19 @@ static esp_err_t ensure_database_open( void )
 
     esp_err_t result = ESP_OK;
     if( 0 != mkdir( HISTORY_DIRECTORY, 0755 ) && EEXIST != errno )
+    {
+        ESP_LOGE( TAG, "failed to create %s: errno=%d", HISTORY_DIRECTORY, errno );
         result = ESP_FAIL;
+    }
 
     if( ESP_OK == result && !sqlite_initialized )
     {
-        if( SQLITE_OK != sqlite3_initialize() )
+        const int sqlite_result_code = sqlite3_initialize();
+        if( SQLITE_OK != sqlite_result_code )
+        {
+            ESP_LOGE( TAG, "sqlite3_initialize failed: %d", sqlite_result_code );
             result = ESP_FAIL;
+        }
         else
             sqlite_initialized = true;
     }
@@ -253,6 +260,9 @@ static esp_err_t ensure_database_open( void )
         (void)sqlite3_close( database );
         database = NULL;
     }
+
+    if( ESP_OK != result )
+        ESP_LOGE( TAG, "history database initialization failed: %s", esp_err_to_name( result ) );
 
     available = ESP_OK == result;
     storage_io_release();

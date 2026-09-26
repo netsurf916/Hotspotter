@@ -11,6 +11,8 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Add canonical clang-format 18 configuration and format checker.
 - [x] Add GitHub Actions formatting/build CI baseline; ESP-IDF build activates once the firmware skeleton exists.
 - [x] Add initial T-Deck Plus BSP/platform services based on CaMo abstractions; hardware validation remains.
+- [x] Align reusable platform responsibilities with RFScout: semantic events, managed PSRAM, SD I/O arbitration/logging, display idle policy, shared time/SNTP, storage, input, GPS, wireless, and OTA.
+- [x] Document intentional RFScout exclusions where app orchestration, unsupported hardware semantics, or Hotspotter privacy policy make direct parity inappropriate.
 
 ## Phase 1 - passive observation
 

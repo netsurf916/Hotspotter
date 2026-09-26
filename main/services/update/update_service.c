@@ -35,7 +35,8 @@ esp_err_t update_service_init( void )
 
     const hotspotter_firmware_identity_t *identity = firmware_identity();
     if( NULL != identity && NULL != identity->version )
-        snprintf( status.current_version, sizeof( status.current_version ), "%s", identity->version );
+        snprintf(
+            status.current_version, sizeof( status.current_version ), "%s", identity->version );
 
     return ESP_OK;
 }
@@ -95,8 +96,7 @@ void update_service_poll( void )
     if( UPDATE_STATE_CHECKING != status.state )
         return;
 
-    if( OTA_ACQUISITION_FETCHING == acquisition.state ||
-        OTA_ACQUISITION_IDLE == acquisition.state )
+    if( OTA_ACQUISITION_FETCHING == acquisition.state || OTA_ACQUISITION_IDLE == acquisition.state )
         return;
 
     if( OTA_ACQUISITION_FAILED == acquisition.state )
@@ -120,8 +120,7 @@ void update_service_poll( void )
 
         ota_catalog_selection_t selection;
         memset( &selection, 0, sizeof( selection ) );
-        result = ota_catalog_select(
-            catalog, catalog_length, firmware_identity(), &selection );
+        result = ota_catalog_select( catalog, catalog_length, firmware_identity(), &selection );
         if( ESP_OK != result )
         {
             set_failed( result );

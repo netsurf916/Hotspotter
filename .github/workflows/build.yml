@@ -23,6 +23,8 @@ jobs:
   formatting:
     name: Formatting
     runs-on: ubuntu-24.04
+    outputs:
+      firmware_present: ${{ steps.firmware.outputs.present }}
 
     steps:
       - uses: actions/checkout@v6
@@ -37,11 +39,21 @@ jobs:
       - name: Check complete C formatting
         run: python3 tools/check_format.py --all
 
+      - name: Detect firmware skeleton
+        id: firmware
+        shell: bash
+        run: |
+          if [[ -f CMakeLists.txt && -f main/CMakeLists.txt ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     needs: formatting
     if: >-
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-      && hashFiles('CMakeLists.txt', 'main/CMakeLists.txt') != ''
+      needs.formatting.outputs.firmware_present == 'true'
+      && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     name: ESP-IDF Build
     runs-on: ubuntu-latest
     container: espressif/idf:release-v6.1

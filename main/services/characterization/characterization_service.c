@@ -1,12 +1,14 @@
 /**
     characterization_service.c : Hotspotter characterization service
-    Description: Adapts Wi-Fi observations into semantic AP state; active probing is added here.
+    Description: Owns persistent semantic AP state and active characterization orchestration.
     Copyright 2026 Daniel Wilson
     SPDX-License-Identifier: MIT
 */
 
 #include "characterization_service.h"
 
+#include "services/connectivity/connectivity_probe.h"
+#include "services/connectivity/connectivity_service.h"
 #include "services/profile/profile_service.h"
 #include "services/wireless/wifi_service.h"
 #include "esp_timer.h"
@@ -21,6 +23,10 @@ static size_t view_count;
 static uint32_t scan_generation;
 static int64_t last_scan_request_us;
 static bool initialized;
+
+static bool active_request;
+static uint8_t active_bssid[ 6 ];
+static bool probe_started;
 
 static const char *security_label( wifi_auth_mode_t a_mode )
 {
@@ -47,6 +53,28 @@ static const char *security_label( wifi_auth_mode_t a_mode )
 static bool is_open( wifi_auth_mode_t a_mode )
 {
     return WIFI_AUTH_OPEN == a_mode;
+}
+
+static characterization_ap_view_t *find_view( const uint8_t a_bssid[ 6 ] )
+{
+    if( NULL == a_bssid )
+        return NULL;
+
+    for( size_t index = 0U; index < view_count; ++index )
+        if( 0 == memcmp( views[ index ].bssid, a_bssid, sizeof( views[ index ].bssid ) ) )
+            return &views[ index ];
+    return NULL;
+}
+
+static const characterization_ap_view_t *find_previous_view(
+    const characterization_ap_view_t *a_previous,
+    size_t a_count,
+    const uint8_t a_bssid[ 6 ] )
+{
+    for( size_t index = 0U; index < a_count; ++index )
+        if( 0 == memcmp( a_previous[ index ].bssid, a_bssid, sizeof( a_previous[ index ].bssid ) ) )
+            return &a_previous[ index ];
+    return NULL;
 }
 
 static int compare_views( const characterization_ap_view_t *a_left,
@@ -91,6 +119,19 @@ static void apply_profile_metadata( characterization_ap_view_t *a_view )
         snprintf( a_view->profile_id, sizeof( a_view->profile_id ), "%s", profile.id );
 }
 
+static void inherit_validated_state( characterization_ap_view_t *a_view,
+                                     const characterization_ap_view_t *a_previous )
+{
+    if( NULL == a_view || NULL == a_previous )
+        return;
+
+    a_view->status = a_previous->status;
+    a_view->characterized = a_previous->characterized;
+    a_view->captive_portal = a_previous->captive_portal;
+    a_view->characterization_pending = a_previous->characterization_pending;
+    a_view->last_validated_age_seconds = a_previous->last_validated_age_seconds;
+}
+
 static void refresh_observations( void )
 {
     hotspotter_wifi_status_t status;
@@ -99,6 +140,10 @@ static void refresh_observations( void )
         return;
 
     scan_generation = status.scan_generation;
+
+    characterization_ap_view_t previous[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
+    const size_t previous_count = view_count;
+    memcpy( previous, views, sizeof( previous ) );
 
     hotspotter_wifi_ap_t observations[ HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ];
     size_t count = wifi_service_scan_results( observations, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS );
@@ -110,25 +155,106 @@ static void refresh_observations( void )
     {
         const hotspotter_wifi_ap_t *observation = &observations[ index ];
         characterization_ap_view_t *view = &views[ index ];
-        memset( view, 0, sizeof( *view ) );
+        const characterization_ap_view_t *old =
+            find_previous_view( previous, previous_count, observation->bssid );
 
+        memset( view, 0, sizeof( *view ) );
         memcpy( view->ssid, observation->ssid, HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH );
         memcpy( view->bssid, observation->bssid, sizeof( view->bssid ) );
         view->rssi_dbm = observation->rssi_dbm;
         view->channel = observation->channel;
         view->auth_mode = observation->auth_mode;
         view->security_label = security_label( observation->auth_mode );
+        inherit_validated_state( view, old );
         apply_profile_metadata( view );
-
-        /*
-         * Until persistence/probes land, the service deliberately exposes
-         * uncharacterized eligible APs as red. UI code never derives this.
-         */
-        view->status = CHARACTERIZATION_STATUS_RED;
-        view->characterized = false;
     }
 
     sort_views();
+}
+
+static void finish_active_request( characterization_ap_view_t *a_view )
+{
+    if( NULL != a_view )
+        a_view->characterization_pending = false;
+
+    connectivity_service_release( CONNECTIVITY_CLIENT_CHARACTERIZATION );
+    if( !connectivity_probe_active() )
+        (void)connectivity_probe_reset();
+
+    active_request = false;
+    probe_started = false;
+    memset( active_bssid, 0, sizeof( active_bssid ) );
+    sort_views();
+}
+
+static void poll_active_request( void )
+{
+    if( !active_request )
+        return;
+
+    characterization_ap_view_t *view = find_view( active_bssid );
+    if( NULL == view )
+    {
+        finish_active_request( NULL );
+        return;
+    }
+
+    connectivity_status_t connectivity;
+    connectivity_service_status( &connectivity );
+
+    if( CONNECTIVITY_CLIENT_CHARACTERIZATION != connectivity.client )
+        return;
+
+    if( CONNECTIVITY_FAILED == connectivity.state || CONNECTIVITY_UNAVAILABLE == connectivity.state )
+    {
+        /*
+         * Association failure is attempt evidence only. Preserve any prior
+         * validated green/yellow state and simply end this attempt.
+         */
+        finish_active_request( view );
+        return;
+    }
+
+    if( CONNECTIVITY_CONNECTED != connectivity.state )
+        return;
+
+    if( !probe_started )
+    {
+        (void)connectivity_probe_reset();
+        if( ESP_OK != connectivity_probe_start() )
+        {
+            finish_active_request( view );
+            return;
+        }
+        probe_started = true;
+        return;
+    }
+
+    connectivity_probe_status_t probe;
+    connectivity_probe_status( &probe );
+    if( CONNECTIVITY_PROBE_RUNNING == probe.state || CONNECTIVITY_PROBE_IDLE == probe.state )
+        return;
+
+    if( CONNECTIVITY_PROBE_SUCCEEDED == probe.state )
+    {
+        view->status = CHARACTERIZATION_STATUS_GREEN;
+        view->characterized = true;
+        view->captive_portal = false;
+        view->last_validated_age_seconds = 0U;
+    }
+    else if( CONNECTIVITY_PROBE_FAILED == probe.state )
+    {
+        /*
+         * Association + DHCP succeeded, but verified normal HTTPS did not.
+         * This is a meaningful restricted/limited characterization.
+         */
+        view->status = CHARACTERIZATION_STATUS_YELLOW;
+        view->characterized = true;
+        view->captive_portal = false;
+        view->last_validated_age_seconds = 0U;
+    }
+
+    finish_active_request( view );
 }
 
 esp_err_t characterization_service_init( void )
@@ -136,6 +262,9 @@ esp_err_t characterization_service_init( void )
     memset( views, 0, sizeof( views ) );
     view_count = 0U;
     scan_generation = UINT32_MAX;
+    active_request = false;
+    probe_started = false;
+    memset( active_bssid, 0, sizeof( active_bssid ) );
     initialized = true;
 
     const esp_err_t result = wifi_service_passive_scan_start();
@@ -150,9 +279,11 @@ void characterization_service_poll( void )
         return;
 
     refresh_observations();
+    poll_active_request();
 
     const int64_t now = esp_timer_get_time();
-    if( !wifi_service_scan_active() && now - last_scan_request_us >= PASSIVE_SCAN_INTERVAL_US )
+    if( !active_request && !wifi_service_scan_active() &&
+        now - last_scan_request_us >= PASSIVE_SCAN_INTERVAL_US )
     {
         if( ESP_OK == wifi_service_passive_scan_start() )
             last_scan_request_us = now;
@@ -179,25 +310,36 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
 {
     if( !initialized || NULL == a_bssid )
         return ESP_ERR_INVALID_ARG;
-    for( size_t index = 0U; index < view_count; ++index )
-    {
-        if( 0 == memcmp( views[ index ].bssid, a_bssid, sizeof( views[ index ].bssid ) ) )
-        {
-            if( !views[ index ].eligible )
-                return ESP_ERR_INVALID_STATE;
+    if( active_request )
+        return ESP_ERR_INVALID_STATE;
 
-            /*
-             * The request enters the service here. Association/probe execution
-             * will be implemented behind this boundary, never in the UI.
-             */
-            return ESP_ERR_NOT_SUPPORTED;
-        }
-    }
+    characterization_ap_view_t *view = find_view( a_bssid );
+    if( NULL == view )
+        return ESP_ERR_NOT_FOUND;
+    if( !view->eligible )
+        return ESP_ERR_INVALID_STATE;
 
-    return ESP_ERR_NOT_FOUND;
+    connectivity_target_t target;
+    memset( &target, 0, sizeof( target ) );
+    snprintf( target.ssid, sizeof( target.ssid ), "%s", view->ssid );
+    memcpy( target.bssid, view->bssid, sizeof( target.bssid ) );
+    snprintf( target.profile_id, sizeof( target.profile_id ), "%s", view->profile_id );
+    target.rssi_dbm = view->rssi_dbm;
+    target.user_added = view->user_added;
+
+    const esp_err_t result =
+        connectivity_service_request_target( CONNECTIVITY_CLIENT_CHARACTERIZATION, &target );
+    if( ESP_OK != result )
+        return result;
+
+    active_request = true;
+    probe_started = false;
+    memcpy( active_bssid, view->bssid, sizeof( active_bssid ) );
+    view->characterization_pending = true;
+    return ESP_OK;
 }
 
 bool characterization_service_busy( void )
 {
-    return false;
+    return active_request;
 }

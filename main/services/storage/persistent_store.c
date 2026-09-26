@@ -52,12 +52,8 @@ static esp_err_t hash_key( const char *a_key, char a_hex[ PERSISTENT_HASH_HEX_LE
 
     uint8_t digest[ PERSISTENT_HASH_BYTES ];
     size_t digest_length = 0U;
-    const psa_status_t result = psa_hash_compute( PSA_ALG_SHA_256,
-                                                  (const uint8_t *)a_key,
-                                                  length,
-                                                  digest,
-                                                  sizeof( digest ),
-                                                  &digest_length );
+    const psa_status_t result = psa_hash_compute(
+        PSA_ALG_SHA_256, (const uint8_t *)a_key, length, digest, sizeof( digest ), &digest_length );
     if( PSA_SUCCESS != result || sizeof( digest ) != digest_length )
         return ESP_FAIL;
 
@@ -202,8 +198,7 @@ esp_err_t system_store_write( const char *a_key, const void *a_data, size_t a_le
     return ESP_OK;
 }
 
-esp_err_t
-system_store_read( const char *a_key, void *a_data, size_t a_capacity, size_t *a_length )
+esp_err_t system_store_read( const char *a_key, void *a_data, size_t a_capacity, size_t *a_length )
 {
     if( !available )
         return ESP_ERR_INVALID_STATE;

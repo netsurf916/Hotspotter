@@ -103,8 +103,7 @@ static void select_status_target( const connectivity_target_t *a_target )
     if( NULL == a_target )
         return;
 
-    const bool changed =
-        0 != memcmp( status.bssid, a_target->bssid, sizeof( status.bssid ) );
+    const bool changed = 0 != memcmp( status.bssid, a_target->bssid, sizeof( status.bssid ) );
     memcpy( status.bssid, a_target->bssid, sizeof( status.bssid ) );
     status.rssi_dbm = a_target->rssi_dbm;
     status.user_added = a_target->user_added;

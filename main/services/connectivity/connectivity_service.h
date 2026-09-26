@@ -12,9 +12,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define CONNECTIVITY_SSID_MAX_LENGTH 32U
-#define CONNECTIVITY_PROFILE_ID_MAX_LENGTH 31U
-
 typedef enum
 {
     CONNECTIVITY_CLIENT_NONE = 0,
@@ -31,15 +28,6 @@ typedef enum
     CONNECTIVITY_UNAVAILABLE,
     CONNECTIVITY_FAILED
 } connectivity_state_t;
-
-typedef struct
-{
-    char ssid[ CONNECTIVITY_SSID_MAX_LENGTH + 1U ];
-    uint8_t bssid[ 6 ];
-    char profile_id[ CONNECTIVITY_PROFILE_ID_MAX_LENGTH + 1U ];
-    int8_t rssi_dbm;
-    bool user_added;
-} connectivity_target_t;
 
 typedef struct
 {
@@ -60,9 +48,14 @@ void connectivity_service_poll( void );
 /** Request broker-selected internet-capable connectivity. */
 esp_err_t connectivity_service_request( connectivity_client_t a_client );
 
-/** Request connectivity to a specific eligible target, used by characterization. */
-esp_err_t connectivity_service_request_target( connectivity_client_t a_client,
-                                               const connectivity_target_t *a_target );
+/**
+ * Request connectivity to one currently visible BSSID.
+ *
+ * The broker retains only the stable BSSID identity and resolves current
+ * characterization/profile state when servicing the request.
+ */
+esp_err_t
+connectivity_service_request_target( connectivity_client_t a_client, const uint8_t a_bssid[ 6 ] );
 
 /** Mark whether a consumer is currently visible/foreground. */
 void connectivity_service_set_visible( connectivity_client_t a_client, bool a_visible );
@@ -70,7 +63,7 @@ void connectivity_service_set_visible( connectivity_client_t a_client, bool a_vi
 /** Release a client's connectivity request. */
 void connectivity_service_release( connectivity_client_t a_client );
 
-/** Return current broker status. */
+/** Return current broker status through caller-owned small storage. */
 void connectivity_service_status( connectivity_status_t *a_status );
 
 /** True when the named client currently owns the selected connection. */

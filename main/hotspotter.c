@@ -13,6 +13,14 @@
 
 void app_main( void )
 {
+    esp_err_t result = nvs_flash_init();
+    if( ESP_ERR_NVS_NO_FREE_PAGES == result || ESP_ERR_NVS_NEW_VERSION_FOUND == result )
+    {
+        ESP_ERROR_CHECK( nvs_flash_erase() );
+        result = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK( result );
+
     ESP_ERROR_CHECK( platform_init() );
     ESP_ERROR_CHECK( hotspotter_ui_init() );
 

@@ -139,8 +139,18 @@ static void draw_wifi_list( void )
 
         draw_status_dot( 8, y + 10, status_color( ap->status ) );
 
-        char name[ 21 ];
-        snprintf( name, sizeof( name ), "%.20s", '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
+        char name[ 25 ];
+        if( ap->visible_bssid_count > 1U )
+            snprintf( name,
+                      sizeof( name ),
+                      "%.17s x%u",
+                      '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>",
+                      ap->visible_bssid_count );
+        else
+            snprintf( name,
+                      sizeof( name ),
+                      "%.20s",
+                      '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
         ui_draw_text( 22, y + 9, name, HOTSPOTTER_COLOR_TEXT, 1U );
 
         char rssi[ 15 ];
@@ -264,15 +274,27 @@ static void draw_wifi_detail( void )
     snprintf( line, sizeof( line ), "SSID: %.44s", '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
     ui_draw_text( 10, 66, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
-    snprintf( line,
-              sizeof( line ),
-              "BSSID: %02X:%02X:%02X:%02X:%02X:%02X",
-              ap->bssid[ 0 ],
-              ap->bssid[ 1 ],
-              ap->bssid[ 2 ],
-              ap->bssid[ 3 ],
-              ap->bssid[ 4 ],
-              ap->bssid[ 5 ] );
+    if( ap->visible_bssid_count > 1U )
+        snprintf( line,
+                  sizeof( line ),
+                  "PREFERRED BSSID (%u APs): %02X:%02X:%02X:%02X:%02X:%02X",
+                  ap->visible_bssid_count,
+                  ap->bssid[ 0 ],
+                  ap->bssid[ 1 ],
+                  ap->bssid[ 2 ],
+                  ap->bssid[ 3 ],
+                  ap->bssid[ 4 ],
+                  ap->bssid[ 5 ] );
+    else
+        snprintf( line,
+                  sizeof( line ),
+                  "BSSID: %02X:%02X:%02X:%02X:%02X:%02X",
+                  ap->bssid[ 0 ],
+                  ap->bssid[ 1 ],
+                  ap->bssid[ 2 ],
+                  ap->bssid[ 3 ],
+                  ap->bssid[ 4 ],
+                  ap->bssid[ 5 ] );
     ui_draw_text( 10, 86, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     snprintf( line, sizeof( line ), "SIGNAL: %d dBm   CHANNEL: %u", ap->rssi_dbm, ap->channel );

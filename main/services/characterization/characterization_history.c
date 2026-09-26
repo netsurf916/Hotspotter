@@ -751,10 +751,8 @@ esp_err_t characterization_history_list( characterization_history_entry_t *a_ent
         memset( entry, 0, sizeof( *entry ) );
 
         const unsigned char *ssid = sqlite3_column_text( statement, 0 );
-        snprintf( entry->ssid,
-                  sizeof( entry->ssid ),
-                  "%s",
-                  NULL != ssid ? (const char *)ssid : "" );
+        snprintf(
+            entry->ssid, sizeof( entry->ssid ), "%s", NULL != ssid ? (const char *)ssid : "" );
 
         const void *bssid = sqlite3_column_blob( statement, 1 );
         const int bssid_length = sqlite3_column_bytes( statement, 1 );

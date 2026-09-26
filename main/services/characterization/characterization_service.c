@@ -333,10 +333,12 @@ static void poll_active_request( void )
     if( !active_request )
         return;
 
-    characterization_ap_view_t *view = find_present_view( active_bssid );
+    characterization_entry_t *entry = find_entry( active_bssid );
+    characterization_ap_view_t *view =
+        NULL != entry && entry->present ? &entry->view : NULL;
     if( NULL == view )
     {
-        finish_active_request( NULL );
+        finish_active_request( NULL != entry ? &entry->view : NULL );
         return;
     }
 
@@ -396,7 +398,6 @@ static void poll_active_request( void )
         view->status = CHARACTERIZATION_STATUS_GREEN;
         view->characterized = true;
         view->captive_portal = false;
-        view->last_validated_age_seconds = 0U;
     }
     else if( CONNECTIVITY_PROBE_FAILED == probe.state )
     {

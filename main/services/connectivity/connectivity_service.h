@@ -53,6 +53,14 @@ void connectivity_service_poll( void );
  */
 esp_err_t connectivity_service_request( connectivity_client_t a_client );
 
+/**
+ * Mark whether a consumer is currently visible/foreground.
+ *
+ * Visibility is the primary arbitration boost when multiple clients request
+ * the station radio, replacing the foreground-app semantic used by CaMo.
+ */
+void connectivity_service_set_visible( connectivity_client_t a_client, bool a_visible );
+
 /** Release a client's connectivity request. */
 void connectivity_service_release( connectivity_client_t a_client );
 

@@ -3,6 +3,7 @@
 
 #include "bsp/spi.h"
 #include "bsp/tdeck.h"
+#include "core/event.h"
 #include "driver/sdspi_host.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -85,6 +86,7 @@ static esp_err_t storage_mount( bool log_failure )
     media_lost = false;
     mount_failure_logged = false;
     last_media_check_us = esp_timer_get_time();
+    event_emit( EVENT_STORAGE_MOUNTED, EVENT_SOURCE_STORAGE, ESP_OK );
     return ESP_OK;
 }
 
@@ -141,7 +143,10 @@ esp_err_t storage_probe_card( void )
 
     esp_err_t err = sdmmc_get_status( card );
     if( err != ESP_OK )
+    {
         media_lost = true;
+        event_emit( EVENT_STORAGE_LOST, EVENT_SOURCE_STORAGE, (int32_t)err );
+    }
     storage_io_release();
     return err;
 }

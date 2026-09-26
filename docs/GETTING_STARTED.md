@@ -1,8 +1,6 @@
 # Getting started
 
-Hotspotter targets the **LILYGO T-Deck Plus / ESP32-S3** and is expected to use ESP-IDF 6.x.
-
-The repository begins documentation-first. Build/flash commands below describe the intended toolchain and should be updated when the first firmware skeleton pins an exact ESP-IDF release.
+Hotspotter targets the **LILYGO T-Deck Plus / ESP32-S3** and uses ESP-IDF 6.1 for CI/release builds.
 
 Before changing source, read:
 
@@ -21,7 +19,7 @@ sudo dnf install \
 
 ## ESP-IDF
 
-Until Hotspotter pins an exact release, use a current ESP-IDF 6.x installation suitable for ESP32-S3.
+Use ESP-IDF 6.1 to match CI and release builds.
 
 ~~~sh
 mkdir -p ~/esp
@@ -44,7 +42,7 @@ git clone https://github.com/netsurf916/Hotspotter.git
 cd Hotspotter
 ~~~
 
-Once the firmware skeleton exists, the expected flow is:
+The normal local flow is:
 
 ~~~sh
 idf.py set-target esp32s3

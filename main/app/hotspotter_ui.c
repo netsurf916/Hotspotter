@@ -231,8 +231,7 @@ static const characterization_ap_view_t *selected_access_point( void )
     const characterization_ap_view_t *selected = NULL;
     for( size_t index = 0U; index < characterization_service_access_point_count(); ++index )
     {
-        const characterization_ap_view_t *ap =
-            characterization_service_access_point_at( index );
+        const characterization_ap_view_t *ap = characterization_service_access_point_at( index );
         if( NULL == ap || ap->auth_mode != selected_auth_mode ||
             0 != strcmp( ap->ssid, selected_ssid ) )
             continue;
@@ -307,10 +306,8 @@ static void draw_wifi_list( void )
         if( list_row->hidden )
         {
             char hidden[ 25 ];
-            snprintf( hidden,
-                      sizeof( hidden ),
-                      "<hidden> x%u",
-                      (unsigned)list_row->visible_bssid_count );
+            snprintf(
+                hidden, sizeof( hidden ), "<hidden> x%u", (unsigned)list_row->visible_bssid_count );
             ui_draw_text( 22, y + 9, hidden, HOTSPOTTER_COLOR_MUTED, 1U );
             ui_draw_text( 250, y + 9, "PASSIVE", HOTSPOTTER_COLOR_MUTED, 1U );
             continue;
@@ -524,9 +521,7 @@ static void draw_wifi_detail( void )
     for( size_t row = 0U; row < wifi_count; ++row )
     {
         if( !wifi_rows[ row ].hidden &&
-            0 == memcmp( wifi_rows[ row ].representative_bssid,
-                         ap->bssid,
-                         sizeof( ap->bssid ) ) )
+            0 == memcmp( wifi_rows[ row ].representative_bssid, ap->bssid, sizeof( ap->bssid ) ) )
         {
             visible_bssid_count = wifi_rows[ row ].visible_bssid_count;
             break;

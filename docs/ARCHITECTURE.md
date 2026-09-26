@@ -57,7 +57,7 @@ BSSID is a strong practical identifier but not a cryptographic identity; it can 
 
 A **network** groups facts meaningful above one radio, such as SSID, security mode, relationships among BSSIDs, historical usability, and association with a user profile.
 
-The initial live grouping rule is deliberately conservative: currently visible APs with the same non-hidden SSID and advertised security mode are presented as one logical network. Hidden SSIDs remain distinct. The preferred BSSID for a grouped row is the best-characterized member, then the strongest RSSI. Per-BSSID observations and characterization remain independently retained underneath the group; later evidence may refine or split relationships rather than treating the initial broadcast grouping as permanent identity.
+The initial live grouping rule is deliberately conservative: currently visible APs with the same non-hidden SSID and advertised security mode are presented as one logical network. Hidden SSIDs remain distinct. The preferred BSSID for a grouped row is the best-characterized member, then the strongest RSSI. Per-BSSID observations and characterization remain independently retained underneath the group; later evidence may refine or split relationships rather than treating the initial broadcast grouping as permanent identity. The Wi-Fi list is scrollable, and presentation selection tracks the logical network as well as the current representative BSSID so a representative change does not strand the detail UI. If the selected network disappears entirely, detail/credential views are dismissed back to the list rather than retaining a dead record.
 
 ### Network profile
 

@@ -21,7 +21,7 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Import keyboard input and retained trackball/select path from CaMo.
 - [x] Import GPS/NMEA + UTC time foundation from CaMo; fix-accuracy enrichment remains.
 - [x] Add passive Wi-Fi scan service retaining SSID/BSSID/RSSI/channel/security.
-- [ ] Complete in-memory AP/network model keyed primarily by BSSID; current service enumeration remains per-BSSID and SSID/security grouping is UI-only.
+- [x] Growable PSRAM-backed in-memory AP model keyed by BSSID; service enumeration remains per-BSSID and SSID/security grouping is UI-only.
 - [x] Add initial tabbed touch UI, grouped network list/AP detail view, project theme, and textual security badges.
 - [x] Baseline observation-session tracking with a two-missed-scan grace window; GPS-assisted departure refinement remains.
 
@@ -65,7 +65,7 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Select and CI-validate pinned embedded SQLite component on ESP-IDF 6.1; hardware validation remains.
 - [x] SD-hosted database with versioned schema and v1-to-v2 migration.
 - [x] Characterization-owned persistence adapter keeping SQL below domain logic.
-- [ ] Batched transactional dirty-state flush.
+- [x] Deferred transactional dirty-state flush: failed/unavailable history writes are queued in growable PSRAM and retried in order when SQLite becomes available.
 - [x] Rehydrate matching historical green/yellow characterization for observed APs, including after late SD insertion.
 - [x] Persist only meaningful green/yellow BSSID history; keep passive-only/red noise transient.
 - [ ] AP/network relationship schema.

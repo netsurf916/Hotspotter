@@ -1,6 +1,7 @@
 #include "battery.h"
 
 #include "bsp/tdeck.h"
+#include "core/event.h"
 #include "driver/gpio.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
@@ -102,7 +103,19 @@ void battery_refresh( void )
     next.percentage = estimate_soc( next.voltage_mv );
     next.available = true;
     next.fresh = true;
+
+    const bool changed = !cached.available || next.percentage != cached.percentage ||
+                         ( next.voltage_mv > cached.voltage_mv
+                               ? next.voltage_mv - cached.voltage_mv
+                               : cached.voltage_mv - next.voltage_mv ) >= 50U;
     cached = next;
+    if( changed )
+        event_emit_values( EVENT_BATTERY_CHANGED,
+                           EVENT_SOURCE_BATTERY,
+                           (int32_t)next.percentage,
+                           (int32_t)next.voltage_mv,
+                           0 );
+
     last_poll_us = esp_timer_get_time();
 }
 

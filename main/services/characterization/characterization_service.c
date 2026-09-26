@@ -7,9 +7,11 @@
 
 #include "characterization_service.h"
 
+#include "services/profile/profile_service.h"
 #include "services/wireless/wifi_service.h"
 #include "esp_timer.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #define PASSIVE_SCAN_INTERVAL_US 5000000LL
@@ -98,7 +100,15 @@ static void refresh_observations( void )
         view->rssi_dbm = observation->rssi_dbm;
         view->channel = observation->channel;
         view->security_label = security_label( observation->auth_mode );
-        view->eligible = is_open( observation->auth_mode );
+
+        hotspotter_network_profile_t profile;
+        const bool has_profile =
+            ESP_OK == profile_service_find( observation->ssid, observation->auth_mode, &profile );
+        view->eligible = is_open( observation->auth_mode ) || has_profile;
+        view->known = has_profile;
+        view->user_added = has_profile && profile.user_added;
+        if( has_profile )
+            snprintf( view->profile_id, sizeof( view->profile_id ), "%s", profile.id );
 
         /*
          * Until persistence/probes land, the service deliberately exposes

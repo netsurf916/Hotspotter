@@ -12,6 +12,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define CONNECTIVITY_SSID_MAX_LENGTH 32U
+#define CONNECTIVITY_PROFILE_ID_MAX_LENGTH 31U
+
 typedef enum
 {
     CONNECTIVITY_CLIENT_NONE = 0,
@@ -31,6 +34,15 @@ typedef enum
 
 typedef struct
 {
+    char ssid[ CONNECTIVITY_SSID_MAX_LENGTH + 1U ];
+    uint8_t bssid[ 6 ];
+    char profile_id[ CONNECTIVITY_PROFILE_ID_MAX_LENGTH + 1U ];
+    int8_t rssi_dbm;
+    bool user_added;
+} connectivity_target_t;
+
+typedef struct
+{
     connectivity_client_t client;
     connectivity_state_t state;
     uint8_t bssid[ 6 ];
@@ -45,20 +57,14 @@ esp_err_t connectivity_service_init( void );
 /** Advance broker state and react to Wi-Fi/characterization changes. */
 void connectivity_service_poll( void );
 
-/**
- * Request internet-capable connectivity.
- *
- * Requests are arbitrated by service policy rather than by the caller. Update
- * requests are currently higher priority than background characterization.
- */
+/** Request broker-selected internet-capable connectivity. */
 esp_err_t connectivity_service_request( connectivity_client_t a_client );
 
-/**
- * Mark whether a consumer is currently visible/foreground.
- *
- * Visibility is the primary arbitration boost when multiple clients request
- * the station radio, replacing the foreground-app semantic used by CaMo.
- */
+/** Request connectivity to a specific eligible target, used by characterization. */
+esp_err_t connectivity_service_request_target( connectivity_client_t a_client,
+                                               const connectivity_target_t *a_target );
+
+/** Mark whether a consumer is currently visible/foreground. */
 void connectivity_service_set_visible( connectivity_client_t a_client, bool a_visible );
 
 /** Release a client's connectivity request. */
@@ -67,5 +73,5 @@ void connectivity_service_release( connectivity_client_t a_client );
 /** Return current broker status. */
 void connectivity_service_status( connectivity_status_t *a_status );
 
-/** True when the named client currently owns an internet-capable connection. */
+/** True when the named client currently owns the selected connection. */
 bool connectivity_service_ready_for( connectivity_client_t a_client );

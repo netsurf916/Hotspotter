@@ -105,6 +105,7 @@ Touch is a primary interaction. Selecting a previously characterized AP explicit
 | Development | [Getting started](docs/GETTING_STARTED.md) | Toolchain and contributor ramp-up |
 | Development policy | [Coding style](docs/CODING_STYLE.md) | Source, formatting, module-boundary, memory, and documentation conventions |
 | Planning | [Roadmap](docs/ROADMAP.md) | Authoritative future implementation plan and unresolved design work |
+| Operations | [Firmware releases](docs/operations/RELEASING.md) | Candidate bundles, browser flashing, GitHub Releases, Pages catalogs, and OTA publication |
 | Contribution | [Contributing](CONTRIBUTING.md) | Change checklist and contributor expectations |
 
 ## Platform direction
@@ -120,8 +121,13 @@ Hotspotter targets the **LILYGO T-Deck Plus** and ESP32-S3. It intentionally bor
 - PSRAM for retained/growable application state; and
 - explicit lifecycle/ownership for asynchronous work.
 
-Hotspotter is expected to use ESP-IDF.
+Hotspotter uses ESP-IDF 6.1 for CI/release builds.
 
 ## License
 
 MIT
+
+## Firmware delivery
+
+Hotspotter uses the same release lifecycle pattern as RFScout: successful main/PR builds produce short-lived candidate bundles, GitHub Releases provide durable versioned bundles, GitHub Pages hosts the browser flasher, and the same Pages inventory generates the on-device OTA catalog. Clean installs use a combined image from offset 0; OTA uses the application-only image and the A/B partition layout with ESP-IDF rollback enabled.
+

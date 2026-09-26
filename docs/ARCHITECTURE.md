@@ -277,7 +277,7 @@ GitHub Pages publishes the static browser flasher plus a bounded OTA catalog der
 - IDF target: esp32s3; and
 - partition layout: ab-v1.
 
-The embedded updater separates catalog selection, HTTPS acquisition, and image installation. The installer streams into the inactive OTA partition, verifies the downloaded SHA-256, validates ESP-IDF application metadata/project identity, re-reads flash and verifies the stored image hash, then marks the verified slot as the next boot target.
+The embedded updater separates catalog selection, HTTPS acquisition, and image installation. The normal check path considers only newer published non-prerelease releases using semantic-version ordering. The explicit build browser exposes every compatible entry retained in the Pages OTA catalog, including current main, open PR candidates, prepared drafts, prereleases, and published releases; exact-build installation does not pretend candidate identifiers participate in SemVer ordering. The installer streams into the inactive OTA partition, verifies the downloaded SHA-256, validates ESP-IDF application metadata/project identity, re-reads flash and verifies the stored image hash, marks the verified slot as the next boot target, and reboots. Leaving the Updates tab before commit cancels acquisition/install and leaves the current slot bootable.
 
 ESP-IDF rollback is enabled. A newly booted OTA image remains pending until mandatory startup checks succeed and Hotspotter calls the OTA confirmation hook. As additional T-Deck services become mandatory, that confirmation point must remain after those checks so rollback preserves its intended safety property.
 

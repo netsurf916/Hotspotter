@@ -819,8 +819,7 @@ static void draw_hotspots( void )
                            y,
                            308,
                            HOTSPOT_ROW_HEIGHT - 2,
-                           0U == row % 2U ? HOTSPOT_COLOR_SURFACE
-                                          : HOTSPOT_COLOR_SURFACE_ALT );
+                           0U == row % 2U ? HOTSPOT_COLOR_SURFACE : HOTSPOT_COLOR_SURFACE_ALT );
 
         ui_draw_text( 12,
                       y + 8,
@@ -870,18 +869,15 @@ static void draw_hotspot_detail( void )
               "STATUS: %s   SUCCESSES: %lu",
               CHARACTERIZATION_STATUS_GREEN == entry->status ? "GREEN" : "YELLOW",
               (unsigned long)entry->success_count );
-    ui_draw_text( 12,
-                  86,
-                  line,
-                  status_color( (characterization_status_t)entry->status ),
-                  1U );
+    ui_draw_text( 12, 86, line, status_color( (characterization_status_t)entry->status ), 1U );
 
     snprintf( line, sizeof( line ), "LAST RSSI: %d dBm", entry->rssi_last );
     ui_draw_text( 12, 108, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     char timestamp[ 32 ];
-    if( 0 < entry->validated_at &&
-        time_service_format_iso8601_utc( (time_t)entry->validated_at, timestamp, sizeof( timestamp ) ) )
+    if( 0 < entry->validated_at && time_service_format_iso8601_utc( (time_t)entry->validated_at,
+                                                                    timestamp,
+                                                                    sizeof( timestamp ) ) )
         snprintf( line, sizeof( line ), "VALIDATED: %.24s", timestamp );
     else
         snprintf( line, sizeof( line ), "VALIDATED: unknown" );

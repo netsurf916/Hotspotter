@@ -9,6 +9,7 @@
 
 #include "services/connectivity/connectivity_probe.h"
 #include "services/connectivity/connectivity_service.h"
+#include "services/memory/memory.h"
 #include "services/profile/profile_service.h"
 #include "services/wireless/wifi_service.h"
 #include "esp_timer.h"
@@ -19,6 +20,8 @@
 #define PASSIVE_SCAN_INTERVAL_US 5000000LL
 
 static characterization_ap_view_t views[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
+static characterization_ap_view_t *previous_views;
+static hotspotter_wifi_ap_t *scan_observations;
 static size_t view_count;
 static uint32_t scan_generation;
 static int64_t last_scan_request_us;
@@ -140,22 +143,26 @@ static void refresh_observations( void )
 
     scan_generation = status.scan_generation;
 
-    characterization_ap_view_t previous[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
-    const size_t previous_count = view_count;
-    memcpy( previous, views, sizeof( previous ) );
+    if( NULL == previous_views || NULL == scan_observations )
+        return;
 
-    hotspotter_wifi_ap_t observations[ HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ];
-    size_t count = wifi_service_scan_results( observations, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS );
+    const size_t previous_count = view_count;
+    memcpy( previous_views,
+            views,
+            HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS * sizeof( *previous_views ) );
+
+    size_t count =
+        wifi_service_scan_results( scan_observations, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS );
     view_count = count < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS
                      ? count
                      : HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS;
 
     for( size_t index = 0U; index < view_count; ++index )
     {
-        const hotspotter_wifi_ap_t *observation = &observations[ index ];
+        const hotspotter_wifi_ap_t *observation = &scan_observations[ index ];
         characterization_ap_view_t *view = &views[ index ];
         const characterization_ap_view_t *old =
-            find_previous_view( previous, previous_count, observation->bssid );
+            find_previous_view( previous_views, previous_count, observation->bssid );
 
         memset( view, 0, sizeof( *view ) );
         memcpy( view->ssid, observation->ssid, HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH );
@@ -274,6 +281,19 @@ static void poll_active_request( void )
 
 esp_err_t characterization_service_init( void )
 {
+    previous_views = memory_calloc( MEMORY_OWNER_CHARACTERIZATION,
+                                    HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS,
+                                    sizeof( *previous_views ) );
+    scan_observations = memory_calloc(
+        MEMORY_OWNER_CHARACTERIZATION, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS, sizeof( *scan_observations ) );
+    if( NULL == previous_views || NULL == scan_observations )
+    {
+        (void)memory_release_owner( MEMORY_OWNER_CHARACTERIZATION );
+        previous_views = NULL;
+        scan_observations = NULL;
+        return ESP_ERR_NO_MEM;
+    }
+
     memset( views, 0, sizeof( views ) );
     view_count = 0U;
     scan_generation = UINT32_MAX;

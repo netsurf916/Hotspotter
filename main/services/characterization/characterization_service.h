@@ -41,6 +41,11 @@ typedef struct
     bool captive_portal;
     bool characterization_queued;
     bool characterization_pending;
+    bool currently_observed;
+    int64_t last_observed_us;
+    bool last_observed_location_valid;
+    double last_observed_latitude_deg;
+    double last_observed_longitude_deg;
 } characterization_ap_view_t;
 
 /** @brief Initialize the characterization service and its observation state. */
@@ -72,6 +77,17 @@ const characterization_ap_view_t *characterization_service_access_point_at( size
  */
 const characterization_ap_view_t *
 characterization_service_access_point_find( const uint8_t a_bssid[ 6 ] );
+
+/** @brief Number of retained BSSID-specific AP views, including recently absent entries. */
+size_t characterization_service_known_access_point_count( void );
+
+/** @brief Borrow one retained BSSID-specific AP view, including recently absent entries. */
+const characterization_ap_view_t *
+characterization_service_known_access_point_at( size_t a_index );
+
+/** @brief Borrow any retained AP view matching one BSSID, even when not currently observed. */
+const characterization_ap_view_t *
+characterization_service_known_access_point_find( const uint8_t a_bssid[ 6 ] );
 
 /** @brief Re-resolve profile/credential metadata after profile storage changes. */
 void characterization_service_profiles_changed( void );

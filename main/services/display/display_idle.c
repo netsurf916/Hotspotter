@@ -32,6 +32,7 @@ static int64_t last_activity_us;
 static int64_t attention_until_us;
 static bool attention_restore_pending;
 static bool inhibited;
+static uint32_t last_touch_sequence;
 static display_idle_policy_t policy;
 
 static uint8_t dim_brightness( void )
@@ -82,7 +83,15 @@ static bool user_activity_pending( void )
         return true;
 
     touch_sample_t sample;
-    return touch_sample_get( &sample ) && sample.pressed;
+    if( !touch_sample_get( &sample ) )
+        return false;
+
+    if( sample.sequence != last_touch_sequence )
+    {
+        last_touch_sequence = sample.sequence;
+        return true;
+    }
+    return sample.pressed;
 }
 
 static esp_err_t wake_display( bool a_user_activity )
@@ -113,6 +122,7 @@ esp_err_t display_idle_init( void )
     attention_until_us = 0;
     attention_restore_pending = false;
     inhibited = false;
+    last_touch_sequence = 0U;
     last_activity_us = esp_timer_get_time();
     display_set_brightness( policy.brightness_percent );
     return ESP_OK;

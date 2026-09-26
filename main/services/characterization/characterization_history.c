@@ -189,6 +189,12 @@ static esp_err_t ensure_database_open( void )
     if( ESP_OK == result )
         result = establish_schema();
 
+    if( ESP_OK != result && NULL != database )
+    {
+        (void)sqlite3_close( database );
+        database = NULL;
+    }
+
     available = ESP_OK == result;
     storage_io_release();
 

@@ -13,6 +13,7 @@
 #include "services/input/gesture.h"
 #include "services/power/battery.h"
 #include "services/storage/storage.h"
+#include "services/update/update_service.h"
 #include "services/wireless/ble_scan.h"
 #include "ui/button.h"
 #include "ui/tabs.h"
@@ -33,11 +34,12 @@ typedef enum
 {
     UI_TAB_WIFI = 0,
     UI_TAB_BLE,
+    UI_TAB_UPDATES,
     UI_TAB_SYSTEM,
     UI_TAB_COUNT
 } ui_tab_t;
 
-static const char *const tab_labels[] = { "WI-FI", "BLE", "SYSTEM" };
+static const char *const tab_labels[] = { "WI-FI", "BLE", "UPDATES", "SYSTEM" };
 static ui_tab_t active_tab;
 static bool detail_open;
 static size_t selected_index;
@@ -199,6 +201,71 @@ static void draw_ble( void )
     ui_draw_text( 18, 151, "service, independent of Wi-Fi status.", HOTSPOTTER_COLOR_MUTED, 1U );
 }
 
+static const char *update_state_text( update_state_t a_state )
+{
+    switch( a_state )
+    {
+        case UPDATE_STATE_WAITING_FOR_NETWORK:
+            return "WAITING FOR NETWORK";
+        case UPDATE_STATE_CHECKING:
+            return "CHECKING";
+        case UPDATE_STATE_CURRENT:
+            return "UP TO DATE";
+        case UPDATE_STATE_AVAILABLE:
+            return "UPDATE AVAILABLE";
+        case UPDATE_STATE_DOWNLOADING:
+            return "DOWNLOADING";
+        case UPDATE_STATE_READY_TO_REBOOT:
+            return "READY TO REBOOT";
+        case UPDATE_STATE_FAILED:
+            return "UPDATE CHECK FAILED";
+        case UPDATE_STATE_IDLE:
+        default:
+            return "IDLE";
+    }
+}
+
+static void draw_updates( void )
+{
+    draw_header( "HOTSPOTTER" );
+    ui_tabs_draw( tab_labels, UI_TAB_COUNT, active_tab );
+
+    update_status_t update;
+    update_service_status( &update );
+
+    char line[ 64 ];
+    snprintf( line, sizeof( line ), "CURRENT: %.30s", update.current_version );
+    ui_draw_text( 18, 82, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    ui_draw_text( 18,
+                  106,
+                  update_state_text( update.state ),
+                  UPDATE_STATE_AVAILABLE == update.state ? HOTSPOTTER_COLOR_BRAND_YELLOW
+                                                         : HOTSPOTTER_COLOR_BRAND_GREEN,
+                  1U );
+
+    if( UPDATE_STATE_AVAILABLE == update.state )
+    {
+        snprintf( line, sizeof( line ), "AVAILABLE: %.28s", update.available_version );
+        ui_draw_text( 18, 128, line, HOTSPOTTER_COLOR_TEXT, 1U );
+    }
+    else if( UPDATE_STATE_WAITING_FOR_NETWORK == update.state )
+    {
+        ui_draw_text( 18, 128, "Selecting best characterized network", HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 18,
+                      145,
+                      "User-added networks are preferred",
+                      HOTSPOTTER_COLOR_MUTED,
+                      1U );
+    }
+
+    const bool active = UPDATE_STATE_WAITING_FOR_NETWORK == update.state ||
+                        UPDATE_STATE_CHECKING == update.state ||
+                        UPDATE_STATE_DOWNLOADING == update.state;
+    const ui_button_t check = { 18, 184, 284, 40, "CHECK FOR UPDATES", !active };
+    ui_button_draw( &check );
+}
+
 static void draw_system( void )
 {
     draw_header( "HOTSPOTTER" );
@@ -239,6 +306,8 @@ static void render( void )
         draw_wifi_list();
     else if( UI_TAB_BLE == active_tab )
         draw_ble();
+    else if( UI_TAB_UPDATES == active_tab )
+        draw_updates();
     else
         draw_system();
 
@@ -283,6 +352,12 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             detail_open = true;
             last_characterization_request = ESP_OK;
         }
+    }
+    else if( UI_TAB_UPDATES == active_tab )
+    {
+        const ui_button_t check = { 18, 184, 284, 40, "CHECK FOR UPDATES", true };
+        if( ui_button_hit( &check, a_x, a_y ) )
+            (void)update_service_check();
     }
 }
 

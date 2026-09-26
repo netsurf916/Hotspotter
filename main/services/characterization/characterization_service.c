@@ -163,9 +163,8 @@ static void update_observation( characterization_entry_t *a_entry,
     const bool identity_changed =
         !a_new_entry &&
         ( a_observation->auth_mode != view->auth_mode ||
-          0 != strncmp( view->ssid,
-                        a_observation->ssid,
-                        HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH ) );
+          0 != strncmp(
+                   view->ssid, a_observation->ssid, HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH ) );
     if( a_new_entry )
     {
         memset( view, 0, sizeof( *view ) );

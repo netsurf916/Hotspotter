@@ -94,6 +94,8 @@ static size_t hotspot_count;
 static size_t hotspot_scroll_offset;
 static bool hotspot_detail_open;
 static size_t hotspot_selected_index;
+static uint8_t hotspot_selected_bssid[ 6 ];
+static bool hotspot_selected_bssid_valid;
 static int64_t hotspot_last_refresh_us;
 static bool settings_open;
 static ui_wifi_settings_t wifi_settings;
@@ -202,12 +204,31 @@ static void refresh_hotspots( bool a_force )
     else
         hotspot_count = 0U;
 
+    if( hotspot_detail_open && hotspot_selected_bssid_valid )
+    {
+        bool found = false;
+        for( size_t index = 0U; index < hotspot_count; ++index )
+        {
+            if( 0 == memcmp( hotspot_rows[ index ].bssid,
+                             hotspot_selected_bssid,
+                             sizeof( hotspot_selected_bssid ) ) )
+            {
+                hotspot_selected_index = index;
+                found = true;
+                break;
+            }
+        }
+        if( !found )
+        {
+            hotspot_detail_open = false;
+            hotspot_selected_bssid_valid = false;
+        }
+    }
+
     const size_t max_offset =
         hotspot_count > HOTSPOT_VISIBLE_ROWS ? hotspot_count - HOTSPOT_VISIBLE_ROWS : 0U;
     if( hotspot_scroll_offset > max_offset )
         hotspot_scroll_offset = max_offset;
-    if( hotspot_detail_open && hotspot_selected_index >= hotspot_count )
-        hotspot_detail_open = false;
 }
 
 static void scroll_hotspots( int a_direction )
@@ -1353,13 +1374,17 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         const ui_button_t back = { 18, 190, 116, 36, "BACK", true };
         if( ui_button_hit( &back, a_x, a_y ) )
             hotspot_detail_open = false;
+        hotspot_selected_bssid_valid = false;
         return;
     }
 
     if( hotspot_detail_open )
     {
         if( INPUT_BACK == a_event->type )
+        {
             hotspot_detail_open = false;
+            hotspot_selected_bssid_valid = false;
+        }
         return;
     }
 
@@ -1512,6 +1537,10 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         if( row < HOTSPOT_VISIBLE_ROWS && index < hotspot_count )
         {
             hotspot_selected_index = index;
+            memcpy( hotspot_selected_bssid,
+                    hotspot_rows[ index ].bssid,
+                    sizeof( hotspot_selected_bssid ) );
+            hotspot_selected_bssid_valid = true;
             hotspot_detail_open = true;
         }
     }
@@ -1657,6 +1686,8 @@ esp_err_t hotspotter_ui_init( void )
     detail_open = false;
     hotspot_detail_open = false;
     hotspot_selected_index = 0U;
+    memset( hotspot_selected_bssid, 0, sizeof( hotspot_selected_bssid ) );
+    hotspot_selected_bssid_valid = false;
     hotspot_scroll_offset = 0U;
     hotspot_count = 0U;
     hotspot_last_refresh_us = 0LL;

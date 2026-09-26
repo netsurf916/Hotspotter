@@ -195,7 +195,9 @@ static void update_observation( characterization_entry_t *a_entry,
     view->security_label = security_label( a_observation->auth_mode );
     apply_profile_metadata( view );
 
-    if( !a_entry->history_checked && characterization_history_is_available() )
+    if( !a_entry->history_checked && view->characterized )
+        a_entry->history_checked = true;
+    else if( !a_entry->history_checked && characterization_history_is_available() )
     {
         characterization_history_snapshot_t historical;
         const esp_err_t history_result =
@@ -519,8 +521,8 @@ void characterization_service_poll( void )
     if( !active_request && !wifi_service_scan_active() &&
         now - last_scan_request_us >= PASSIVE_SCAN_INTERVAL_US )
     {
-        if( ESP_OK == wifi_service_passive_scan_start() )
-            last_scan_request_us = now;
+        last_scan_request_us = now;
+        (void)wifi_service_passive_scan_start();
         return;
     }
 

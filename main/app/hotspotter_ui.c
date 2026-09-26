@@ -50,6 +50,11 @@
 #define UI_WIFI_DEFAULT_RETENTION_DISTANCE_M 150U
 #define DEG_TO_RAD 0.017453292519943295
 #define METERS_PER_DEGREE_LATITUDE 111320.0
+#define SCROLLBAR_X 296
+#define SCROLLBAR_WIDTH 22
+#define SCROLLBAR_BUTTON_HEIGHT 22
+#define SCROLLBAR_TRACK_WIDTH 10
+#define SCROLLBAR_MIN_THUMB_HEIGHT 12
 
 typedef enum
 {
@@ -569,6 +574,79 @@ static void draw_status_dot( int a_x, int a_y, uint16_t a_color )
     display_fill_rect( a_x, a_y, 8, 8, a_color );
 }
 
+static void draw_vertical_scrollbar( size_t a_total,
+                                     size_t a_visible,
+                                     size_t a_offset,
+                                     int a_top,
+                                     int a_bottom )
+{
+    if( a_total <= a_visible || 0U == a_visible || a_bottom <= a_top )
+        return;
+
+    const ui_button_t up = {
+        SCROLLBAR_X, a_top, SCROLLBAR_WIDTH, SCROLLBAR_BUTTON_HEIGHT, "^", true
+    };
+    const ui_button_t down = { SCROLLBAR_X,
+                               a_bottom - SCROLLBAR_BUTTON_HEIGHT,
+                               SCROLLBAR_WIDTH,
+                               SCROLLBAR_BUTTON_HEIGHT,
+                               "v",
+                               true };
+    ui_button_draw( &up );
+    ui_button_draw( &down );
+
+    const int track_top = a_top + SCROLLBAR_BUTTON_HEIGHT + 2;
+    const int track_bottom = a_bottom - SCROLLBAR_BUTTON_HEIGHT - 2;
+    const int track_height = track_bottom - track_top;
+    if( track_height <= 0 )
+        return;
+
+    const int track_x = SCROLLBAR_X + ( SCROLLBAR_WIDTH - SCROLLBAR_TRACK_WIDTH ) / 2;
+    display_fill_rect(
+        track_x, track_top, SCROLLBAR_TRACK_WIDTH, track_height, HOTSPOTTER_COLOR_SURFACE_ALT );
+
+    int thumb_height = (int)( (size_t)track_height * a_visible / a_total );
+    if( thumb_height < SCROLLBAR_MIN_THUMB_HEIGHT )
+        thumb_height = SCROLLBAR_MIN_THUMB_HEIGHT;
+    if( thumb_height > track_height )
+        thumb_height = track_height;
+
+    const size_t max_offset = a_total - a_visible;
+    const int travel = track_height - thumb_height;
+    const int thumb_y =
+        track_top + ( 0U == max_offset ? 0 : (int)( (size_t)travel * a_offset / max_offset ) );
+
+    display_fill_rect(
+        track_x, thumb_y, SCROLLBAR_TRACK_WIDTH, thumb_height, HOTSPOTTER_COLOR_BRAND_GREEN );
+}
+
+static int vertical_scrollbar_hit( size_t a_total,
+                                   size_t a_visible,
+                                   int a_top,
+                                   int a_bottom,
+                                   uint16_t a_x,
+                                   uint16_t a_y )
+{
+    if( a_total <= a_visible || 0U == a_visible )
+        return 0;
+
+    const ui_button_t up = {
+        SCROLLBAR_X, a_top, SCROLLBAR_WIDTH, SCROLLBAR_BUTTON_HEIGHT, "^", true
+    };
+    const ui_button_t down = { SCROLLBAR_X,
+                               a_bottom - SCROLLBAR_BUTTON_HEIGHT,
+                               SCROLLBAR_WIDTH,
+                               SCROLLBAR_BUTTON_HEIGHT,
+                               "v",
+                               true };
+
+    if( ui_button_hit( &up, a_x, a_y ) )
+        return -1;
+    if( ui_button_hit( &down, a_x, a_y ) )
+        return 1;
+    return 0;
+}
+
 static void draw_wifi_list( void )
 {
     draw_header( "HOTSPOTTER" );
@@ -581,7 +659,7 @@ static void draw_wifi_list( void )
         int y = TAB_BOTTOM + (int)( row * ROW_HEIGHT );
         display_fill_rect( 0,
                            y,
-                           DISPLAY_WIDTH,
+                           SCROLLBAR_X - 2,
                            ROW_HEIGHT - 1,
                            0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
                                           : HOTSPOTTER_COLOR_SURFACE_ALT );
@@ -631,18 +709,9 @@ static void draw_wifi_list( void )
 
     if( 0U == wifi_count )
         ui_draw_text( 64, 112, "LOOKING FOR ACCESS POINTS", HOTSPOTTER_COLOR_MUTED, 1U );
-    else if( wifi_count > VISIBLE_ROWS )
-    {
-        char range[ 24 ];
-        const size_t end = wifi_scroll_offset + visible;
-        snprintf( range,
-                  sizeof( range ),
-                  "%u-%u/%u",
-                  (unsigned)( wifi_scroll_offset + 1U ),
-                  (unsigned)end,
-                  (unsigned)wifi_count );
-        ui_draw_text( 270, 12, range, HOTSPOTTER_COLOR_MUTED, 1U );
-    }
+    else
+        draw_vertical_scrollbar(
+            wifi_count, VISIBLE_ROWS, wifi_scroll_offset, TAB_BOTTOM, DISPLAY_HEIGHT );
 }
 
 static void begin_credential_editor( const characterization_ap_view_t *a_ap )
@@ -904,7 +973,7 @@ static void draw_hotspots( void )
 
         display_fill_rect( 6,
                            y,
-                           308,
+                           SCROLLBAR_X - 10,
                            HOTSPOT_ROW_HEIGHT - 2,
                            0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
                                           : HOTSPOTTER_COLOR_SURFACE_ALT );
@@ -920,8 +989,11 @@ static void draw_hotspots( void )
         ui_draw_text( 66, y + 8, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
         snprintf( line, sizeof( line ), "%lux", (unsigned long)entry->success_count );
-        ui_draw_text( 278, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 258, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
+
+    draw_vertical_scrollbar(
+        hotspot_count, HOTSPOT_VISIBLE_ROWS, hotspot_scroll_offset, TAB_BOTTOM, DISPLAY_HEIGHT );
 }
 
 static void draw_hotspot_detail( void )
@@ -1131,7 +1203,7 @@ static void draw_update_builds( void )
         const int y = 54 + (int)( row * UPDATE_ROW_HEIGHT );
         display_fill_rect( 8,
                            y,
-                           304,
+                           SCROLLBAR_X - 12,
                            UPDATE_ROW_HEIGHT - 2,
                            0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
                                           : HOTSPOTTER_COLOR_SURFACE_ALT );
@@ -1149,16 +1221,7 @@ static void draw_update_builds( void )
     const ui_button_t back = { 12, 204, 82, 28, "BACK", true };
     ui_button_draw( &back );
 
-    if( count > UPDATE_VISIBLE_ROWS )
-    {
-        snprintf( line,
-                  sizeof( line ),
-                  "%u-%u/%u",
-                  (unsigned)( update_build_scroll_offset + 1U ),
-                  (unsigned)( update_build_scroll_offset + visible ),
-                  (unsigned)count );
-        ui_draw_text( 244, 213, line, HOTSPOTTER_COLOR_MUTED, 1U );
-    }
+    draw_vertical_scrollbar( count, UPDATE_VISIBLE_ROWS, update_build_scroll_offset, 54, 198 );
 }
 
 static void draw_update_build_detail( void )
@@ -1476,6 +1539,19 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             return;
         }
 
+        const size_t count = update_service_build_count();
+        const int scroll =
+            vertical_scrollbar_hit( count, UPDATE_VISIBLE_ROWS, 54, 198, a_x, a_y );
+        if( 0 != scroll )
+        {
+            const size_t max_offset = count > UPDATE_VISIBLE_ROWS ? count - UPDATE_VISIBLE_ROWS : 0U;
+            if( scroll < 0 && update_build_scroll_offset > 0U )
+                --update_build_scroll_offset;
+            else if( scroll > 0 && update_build_scroll_offset < max_offset )
+                ++update_build_scroll_offset;
+            return;
+        }
+
         if( a_y >= 54 && a_y < 54 + UPDATE_VISIBLE_ROWS * UPDATE_ROW_HEIGHT )
         {
             const size_t row = ( a_y - 54 ) / UPDATE_ROW_HEIGHT;
@@ -1573,6 +1649,14 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 
     if( UI_TAB_WIFI == active_tab && a_y >= TAB_BOTTOM )
     {
+        const int scroll =
+            vertical_scrollbar_hit( wifi_count, VISIBLE_ROWS, TAB_BOTTOM, DISPLAY_HEIGHT, a_x, a_y );
+        if( 0 != scroll )
+        {
+            scroll_wifi_list( scroll );
+            return;
+        }
+
         size_t row = ( a_y - TAB_BOTTOM ) / ROW_HEIGHT;
         if( row < VISIBLE_ROWS && wifi_scroll_offset + row < wifi_count )
         {
@@ -1591,6 +1675,14 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     }
     else if( UI_TAB_HOTSPOTS == active_tab && a_y >= TAB_BOTTOM )
     {
+        const int scroll = vertical_scrollbar_hit(
+            hotspot_count, HOTSPOT_VISIBLE_ROWS, TAB_BOTTOM, DISPLAY_HEIGHT, a_x, a_y );
+        if( 0 != scroll )
+        {
+            scroll_hotspots( scroll );
+            return;
+        }
+
         const size_t row = ( a_y - TAB_BOTTOM ) / HOTSPOT_ROW_HEIGHT;
         const size_t index = hotspot_scroll_offset + row;
         if( row < HOTSPOT_VISIBLE_ROWS && index < hotspot_count )

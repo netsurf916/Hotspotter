@@ -47,7 +47,16 @@ typedef struct
 
 esp_err_t wifi_service_init( void );
 esp_err_t wifi_service_passive_scan_start( void );
-size_t wifi_service_scan_results( hotspotter_wifi_ap_t *a_results, size_t a_capacity );
+/** Number of APs in the most recently completed scan. */
+size_t wifi_service_scan_count( void );
+
+/**
+ * Borrow one AP record from the most recently completed scan.
+ *
+ * The pointer is owned by wifi_service and remains valid until the next
+ * completed scan or service reinitialization.
+ */
+const hotspotter_wifi_ap_t *wifi_service_scan_at( size_t a_index );
 esp_err_t
 wifi_service_connect( const char *a_ssid, const uint8_t a_bssid[ 6 ], const char *a_password );
 esp_err_t wifi_service_disconnect( void );

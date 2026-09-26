@@ -135,7 +135,8 @@ static const characterization_ap_view_t *selected_access_point( void )
     if( !selected_bssid_valid )
         return NULL;
 
-    const characterization_ap_view_t *ap = selected_access_point();
+    const characterization_ap_view_t *ap =
+        characterization_service_access_point_find( selected_bssid );
     if( NULL != ap )
         return ap;
 

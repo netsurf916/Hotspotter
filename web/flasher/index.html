@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>Hotspotter Web Flasher</title>
+    <link rel="stylesheet" href="style.css">
+    <script
+      type="module"
+      src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"
+    ></script>
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header class="brand-header">
+        <img class="brand-logo" src="logo.png" alt="Hotspotter logo">
+        <div>
+          <p class="eyebrow">Hotspotter</p>
+          <h1>Web Flasher</h1>
+          <p class="lede">
+            Install a published Hotspotter release or the firmware candidate produced by the
+            most recent eligible build.
+          </p>
+        </div>
+      </header>
+
+      <section class="panel" aria-labelledby="firmware-heading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Step 1</p>
+            <h2 id="firmware-heading">Choose firmware</h2>
+          </div>
+          <span id="catalog-status" class="status">Loading builds…</span>
+        </div>
+
+        <label for="build-select">Firmware build</label>
+        <select id="build-select" disabled>
+          <option>Loading available builds…</option>
+        </select>
+
+        <div id="build-details" class="build-details" hidden>
+          <div>
+            <span>Type</span>
+            <strong id="build-kind"></strong>
+          </div>
+          <div>
+            <span>Version</span>
+            <strong id="build-version"></strong>
+          </div>
+          <div id="build-source-row" hidden>
+            <span>Source</span>
+            <a id="build-source" target="_blank" rel="noreferrer">Workflow run</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="flash-heading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Step 2</p>
+            <h2 id="flash-heading">Connect and flash</h2>
+          </div>
+        </div>
+
+        <p>
+          Connect a supported LILYGO T-Deck Plus over USB, then start the installer.
+          Hotspotter validates the supported hardware profile at startup. Chrome or Edge on a desktop operating
+          system is recommended because Web Serial support is required.
+        </p>
+
+        <div class="install-row">
+          <esp-web-install-button id="installer">
+            <button slot="activate" class="install-button" disabled>Install Hotspotter</button>
+            <span slot="unsupported" class="warning">
+              This browser does not support Web Serial. Use a current Chromium-based browser.
+            </span>
+            <span slot="not-allowed" class="warning">
+              Web flashing requires a secure HTTPS connection.
+            </span>
+          </esp-web-install-button>
+        </div>
+
+        <aside class="warning-box">
+          <strong>Clean-install behavior</strong>
+          <p>
+            The combined image is flashed from offset 0 and can replace internal NVS and
+            other internal-flash state. It does not erase or modify the removable SD card.
+          </p>
+        </aside>
+      </section>
+
+      <footer>
+        <p>
+          Candidate builds are short-lived CI artifacts. Published releases remain the
+          durable, recommended builds.
+        </p>
+      </footer>
+    </main>
+  </body>
+</html>

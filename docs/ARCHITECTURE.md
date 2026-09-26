@@ -163,6 +163,8 @@ Natural flush points include characterization completion, observation-session en
 
 ## Platform/foundation boundary
 
+Platform modules should remain product-general. Hotspotter may reuse CaMo platform/runtime abstractions when they provide a durable capability boundary, but product-specific behavior belongs above those services. Do not copy unrelated CaMo application features merely to satisfy implementation convenience, and do not collapse a useful platform abstraction into Hotspotter-specific code just to reduce file count.
+
 Hotspotter should reuse the clean layering established by CaMo where it fits.
 
 Proposed responsibilities:

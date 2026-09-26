@@ -39,6 +39,7 @@ typedef struct
     bool user_added;
     char profile_id[ 32 ];
     bool captive_portal;
+    bool characterization_queued;
     bool characterization_pending;
     uint32_t last_validated_age_seconds;
 } characterization_ap_view_t;

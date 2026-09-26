@@ -1,0 +1,52 @@
+#include "time_service.h"
+
+#include <stdlib.h>
+#include <sys/time.h>
+
+#define TIME_REASONABLE_EPOCH 1577836800LL
+
+static time_source_t source;
+
+esp_err_t time_service_set_timezone( const char *posix )
+{
+    if( !posix || !posix[ 0 ] )
+        return ESP_ERR_INVALID_ARG;
+    if( setenv( "TZ", posix, 1 ) != 0 )
+        return ESP_FAIL;
+    tzset();
+    return ESP_OK;
+}
+
+esp_err_t time_service_init( void )
+{
+    source = time( NULL ) >= (time_t)TIME_REASONABLE_EPOCH ? TIME_SOURCE_MANUAL : TIME_SOURCE_NONE;
+    return time_service_set_timezone( "UTC0" );
+}
+
+bool time_service_valid( void )
+{
+    return time( NULL ) >= (time_t)TIME_REASONABLE_EPOCH;
+}
+
+time_source_t time_service_source( void )
+{
+    return source;
+}
+
+esp_err_t time_service_offer( time_t utc_epoch, time_source_t new_source )
+{
+    if( utc_epoch < (time_t)TIME_REASONABLE_EPOCH || new_source == TIME_SOURCE_NONE )
+        return ESP_ERR_INVALID_ARG;
+    if( source != TIME_SOURCE_NONE && new_source > source )
+        return ESP_OK;
+    struct timeval tv = { .tv_sec = utc_epoch, .tv_usec = 0 };
+    if( settimeofday( &tv, NULL ) != 0 )
+        return ESP_FAIL;
+    source = new_source;
+    return ESP_OK;
+}
+
+time_t time_service_now( void )
+{
+    return time( NULL );
+}

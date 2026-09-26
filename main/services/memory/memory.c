@@ -79,7 +79,8 @@ void *memory_calloc( memory_owner_t a_owner, size_t a_count, size_t a_size )
     void *pointer = heap_caps_calloc( a_count, a_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT );
     memory_allocation_t *allocation = NULL;
     if( NULL != pointer )
-        allocation = heap_caps_calloc( 1U, sizeof( *allocation ), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT );
+        allocation =
+            heap_caps_calloc( 1U, sizeof( *allocation ), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT );
 
     xSemaphoreTake( lock, portMAX_DELAY );
     memory_owner_stats_t *stats = owner_stats( a_owner, true );

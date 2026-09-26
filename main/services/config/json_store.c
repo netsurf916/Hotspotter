@@ -24,8 +24,7 @@ esp_err_t json_store_read( const char *a_scope, const char *a_key, cJSON **a_doc
         return ESP_ERR_NO_MEM;
 
     size_t length = 0U;
-    esp_err_t result =
-        config_store_read( a_scope, a_key, buffer, JSON_STORE_MAX_BYTES, &length );
+    esp_err_t result = config_store_read( a_scope, a_key, buffer, JSON_STORE_MAX_BYTES, &length );
     if( ESP_OK != result )
     {
         free( buffer );

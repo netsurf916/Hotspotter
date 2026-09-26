@@ -759,6 +759,164 @@ static void draw_updates( void )
     ui_button_draw( &check );
 }
 
+static void draw_setting_row( int a_y, const char *a_label, const char *a_value )
+{
+    ui_draw_text( 14, a_y + 8, a_label, HOTSPOTTER_COLOR_TEXT, 1U );
+    ui_draw_text( 132, a_y + 8, a_value, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+    const ui_button_t minus = { 226, a_y, 36, 26, "-", true };
+    const ui_button_t plus = { 272, a_y, 36, 26, "+", true };
+    ui_button_draw( &minus );
+    ui_button_draw( &plus );
+}
+
+static void draw_settings( void )
+{
+    draw_header( "SETTINGS" );
+
+    display_idle_policy_t display_policy;
+    display_idle_get_policy( &display_policy );
+
+    char value[ 20 ];
+    snprintf( value, sizeof( value ), "%u%%", display_policy.brightness_percent );
+    draw_setting_row( 40, "BRIGHTNESS", value );
+
+    if( 0U == display_policy.dim_timeout_seconds )
+        snprintf( value, sizeof( value ), "OFF" );
+    else
+        snprintf( value, sizeof( value ), "%us", display_policy.dim_timeout_seconds );
+    draw_setting_row( 70, "DIM AFTER", value );
+
+    if( 0U == display_policy.off_timeout_seconds )
+        snprintf( value, sizeof( value ), "OFF" );
+    else
+        snprintf( value, sizeof( value ), "%us", display_policy.off_timeout_seconds );
+    draw_setting_row( 100, "SCREEN OFF", value );
+
+    snprintf( value, sizeof( value ), "%us", wifi_settings.retention_seconds );
+    draw_setting_row( 130, "LIST AGE", value );
+
+    snprintf( value, sizeof( value ), "%um", wifi_settings.retention_distance_m );
+    draw_setting_row( 160, "LIST DIST", value );
+
+    const ui_button_t back = { 14, 202, 82, 30, "BACK", true };
+    ui_button_draw( &back );
+}
+
+static bool setting_button_hit( int a_y, bool a_plus, uint16_t a_x, uint16_t a_touch_y )
+{
+    const ui_button_t button = { a_plus ? 272 : 226, a_y, 36, 26, a_plus ? "+" : "-", true };
+    return ui_button_hit( &button, a_x, a_touch_y );
+}
+
+static void adjust_display_setting( size_t a_row, int a_direction )
+{
+    static const uint16_t dim_options[] = { 0U, 15U, 30U, 60U, 120U, 300U };
+    static const uint16_t off_options[] = { 0U, 30U, 60U, 120U, 300U, 600U };
+
+    display_idle_policy_t policy;
+    display_idle_get_policy( &policy );
+
+    if( 0U == a_row )
+    {
+        int brightness = (int)policy.brightness_percent + a_direction * 10;
+        if( brightness < 10 )
+            brightness = 10;
+        if( brightness > 100 )
+            brightness = 100;
+        policy.brightness_percent = (uint8_t)brightness;
+    }
+    else if( 1U == a_row )
+    {
+        uint16_t candidate = policy.dim_timeout_seconds;
+        for( size_t attempt = 0U; attempt < sizeof( dim_options ) / sizeof( dim_options[ 0 ] );
+             ++attempt )
+        {
+            candidate = step_setting( candidate,
+                                      dim_options,
+                                      sizeof( dim_options ) / sizeof( dim_options[ 0 ] ),
+                                      a_direction );
+            if( 0U == candidate || 0U == policy.off_timeout_seconds ||
+                candidate < policy.off_timeout_seconds )
+                break;
+        }
+        policy.dim_timeout_seconds = candidate;
+    }
+    else if( 2U == a_row )
+    {
+        uint16_t candidate = policy.off_timeout_seconds;
+        for( size_t attempt = 0U; attempt < sizeof( off_options ) / sizeof( off_options[ 0 ] );
+             ++attempt )
+        {
+            candidate = step_setting( candidate,
+                                      off_options,
+                                      sizeof( off_options ) / sizeof( off_options[ 0 ] ),
+                                      a_direction );
+            if( 0U == candidate || 0U == policy.dim_timeout_seconds ||
+                policy.dim_timeout_seconds < candidate )
+                break;
+        }
+        policy.off_timeout_seconds = candidate;
+    }
+
+    (void)display_idle_set_policy( &policy );
+}
+
+static void adjust_wifi_setting( size_t a_row, int a_direction )
+{
+    static const uint16_t age_options[] = { 30U, 60U, 90U, 120U, 300U, 600U };
+    static const uint16_t distance_options[] = { 50U, 100U, 150U, 250U, 500U, 1000U };
+
+    if( 3U == a_row )
+        wifi_settings.retention_seconds =
+            step_setting( wifi_settings.retention_seconds,
+                          age_options,
+                          sizeof( age_options ) / sizeof( age_options[ 0 ] ),
+                          a_direction );
+    else if( 4U == a_row )
+        wifi_settings.retention_distance_m =
+            step_setting( wifi_settings.retention_distance_m,
+                          distance_options,
+                          sizeof( distance_options ) / sizeof( distance_options[ 0 ] ),
+                          a_direction );
+    else
+        return;
+
+    save_wifi_settings();
+    refresh_wifi_count();
+    close_stale_wifi_views();
+}
+
+static void handle_settings_tap( uint16_t a_x, uint16_t a_y )
+{
+    const ui_button_t back = { 14, 202, 82, 30, "BACK", true };
+    if( ui_button_hit( &back, a_x, a_y ) )
+    {
+        settings_open = false;
+        return;
+    }
+
+    static const int row_y[] = { 40, 70, 100, 130, 160 };
+    for( size_t row = 0U; row < sizeof( row_y ) / sizeof( row_y[ 0 ] ); ++row )
+    {
+        if( setting_button_hit( row_y[ row ], false, a_x, a_y ) )
+        {
+            if( row < 3U )
+                adjust_display_setting( row, -1 );
+            else
+                adjust_wifi_setting( row, -1 );
+            return;
+        }
+        if( setting_button_hit( row_y[ row ], true, a_x, a_y ) )
+        {
+            if( row < 3U )
+                adjust_display_setting( row, 1 );
+            else
+                adjust_wifi_setting( row, 1 );
+            return;
+        }
+    }
+}
+
 static void draw_system( void )
 {
     draw_header( "HOTSPOTTER" );
@@ -788,12 +946,17 @@ static void draw_system( void )
                   storage_is_available() ? HOTSPOTTER_COLOR_STATUS_GREEN
                                          : HOTSPOTTER_COLOR_STATUS_YELLOW,
                   1U );
+
+    const ui_button_t settings = { 18, 184, 284, 40, "SETTINGS", true };
+    ui_button_draw( &settings );
 }
 
 static void render( void )
 {
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
-    if( credential_editor_open )
+    if( settings_open )
+        draw_settings();
+    else if( credential_editor_open )
         draw_credential_editor();
     else if( credential_view_open )
         draw_credential_view();
@@ -825,6 +988,12 @@ static void handle_credential_tap( uint16_t a_x, uint16_t a_y )
 
 static void handle_tap( uint16_t a_x, uint16_t a_y )
 {
+    if( settings_open )
+    {
+        handle_settings_tap( a_x, a_y );
+        return;
+    }
+
     if( credential_view_open )
     {
         const ui_button_t close = { 92, 194, 136, 34, "CLOSE", true };
@@ -914,12 +1083,25 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         if( ui_button_hit( &check, a_x, a_y ) )
             (void)update_service_check();
     }
+    else if( UI_TAB_SYSTEM == active_tab )
+    {
+        const ui_button_t settings = { 18, 184, 284, 40, "SETTINGS", true };
+        if( ui_button_hit( &settings, a_x, a_y ) )
+            settings_open = true;
+    }
 }
 
 static void handle_input_event( const input_event_t *a_event )
 {
     if( NULL == a_event )
         return;
+
+    if( settings_open )
+    {
+        if( INPUT_BACK == a_event->type )
+            settings_open = false;
+        return;
+    }
 
     if( !credential_editor_open )
     {
@@ -972,6 +1154,7 @@ esp_err_t hotspotter_ui_init( void )
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_CHARACTERIZATION, true );
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE, false );
     detail_open = false;
+    settings_open = false;
     credential_editor_open = false;
     credential_view_open = false;
     memset( selected_bssid, 0, sizeof( selected_bssid ) );
@@ -979,6 +1162,7 @@ esp_err_t hotspotter_ui_init( void )
     memset( selected_ssid, 0, sizeof( selected_ssid ) );
     selected_auth_mode = WIFI_AUTH_OPEN;
     wifi_scroll_offset = 0U;
+    load_wifi_settings();
     refresh_wifi_count();
     render();
     return ESP_OK;
@@ -998,8 +1182,8 @@ void hotspotter_ui_poll( void )
     {
         if( GESTURE_TAP == gesture.type )
             handle_tap( gesture.end_x, gesture.end_y );
-        else if( !detail_open && !credential_editor_open && !credential_view_open &&
-                 UI_TAB_WIFI == active_tab )
+        else if( !settings_open && !detail_open && !credential_editor_open &&
+                 !credential_view_open && UI_TAB_WIFI == active_tab )
         {
             if( GESTURE_SWIPE_UP == gesture.type )
                 scroll_wifi_list( 1 );

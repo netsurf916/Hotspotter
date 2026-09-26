@@ -1,0 +1,217 @@
+# Hotspotter architecture
+
+This document defines the accepted architectural baseline for Hotspotter. The repository begins documentation-first, so these are contracts to preserve as implementation starts.
+
+The [README](../README.md) is the product anchor. Detailed characterization behavior belongs in [CHARACTERIZATION.md](CHARACTERIZATION.md). Future work and unresolved implementation choices belong in [ROADMAP.md](ROADMAP.md).
+
+## Central design paradigm
+
+The **characterization engine** is the product-domain center of Hotspotter.
+
+Everything else either:
+
+1. supplies observations/evidence;
+2. supplies user policy or identity material;
+3. executes actions requested by characterization policy;
+4. persists/restores engine knowledge; or
+5. presents a curated view of engine state.
+
+The engine must not become a god object. Wi-Fi drivers, credential storage, GPS, SQLite, UI rendering, and transport/probe implementations remain independent modules with explicit contracts.
+
+~~~text
+Wi-Fi scan ─┐
+GPS ────────┼──> observations ──> characterization engine ──> model/view state
+probe results┘                         │
+                                      ├──> characterization commands
+profiles/credentials/policy ──────────┘
+                                      │
+history store <───────────────────────┘
+~~~
+
+## Observations and commands
+
+Hotspotter distinguishes facts that happened from work the product requests.
+
+Representative **observations** include AP seen/departed, RSSI/security metadata, GPS fixes, association/DHCP/DNS/TLS results, captive-portal detection, and completed characterization attempts.
+
+Representative **commands** include scan, characterize, associate with an available profile, run a minimal probe set, persist history, and update/forget a profile.
+
+Commands do not imply that the engine itself owns their implementation.
+
+## AP, network, and profile abstractions
+
+### Access point
+
+An **AP** is the BSSID-specific radio entity observed over the air. It owns or references:
+
+- BSSID;
+- current RSSI/channel/security observations;
+- observation-session state;
+- geographic bounds/centroid;
+- last-seen metadata; and
+- AP-specific characterization/history.
+
+BSSID is a strong practical identifier but not a cryptographic identity; it can be duplicated or spoofed.
+
+### Logical network
+
+A **network** groups facts meaningful above one radio, such as SSID, security mode, relationships among BSSIDs, historical usability, and association with a user profile.
+
+### Network profile
+
+A **profile** represents configured/user-supplied knowledge, not observed evidence. It may contain match criteria, a credential reference, known/trusted marker, expected TLS identity, probe policy, and a user label.
+
+Credentials stay behind a credential/profile service. Characterization references profiles rather than owning secrets.
+
+## Characterization state versus attempts
+
+The engine keeps a successful characterization separate from later attempt outcomes.
+
+~~~text
+characterization.status = GREEN
+characterization.validated_at = previous visit
+
+latest_attempt.result = CONNECT_FAILED
+latest_attempt.at = now
+~~~
+
+A failed recharacterization attempt is evidence; it does not automatically erase prior green/yellow knowledge.
+
+## Eligibility
+
+An AP is eligible for active characterization when:
+
+- the network is open; or
+- an applicable profile supplies credentials.
+
+Unknown secured networks are observed passively but are not actively joined.
+
+Credential entry creates/updates a profile and can immediately make an observed AP eligible.
+
+## Observation-session model
+
+Characterization freshness is primarily tied to **observation continuity**, not elapsed time.
+
+Each BSSID has an observation session:
+
+1. first visibility starts the session;
+2. scan/GPS observations update current state;
+3. short scan gaps do not end the session;
+4. absence beyond a configured grace threshold ends it;
+5. meaningful GPS movement may accelerate departure determination; and
+6. reappearance starts a new session.
+
+For green/yellow APs, remaining continuously observable does not cause periodic active retesting.
+
+Reappearance after an ended session permits a new characterization attempt because the device has left and returned to the AP's observable environment.
+
+Red/uncharacterized eligible APs may retry conservatively while visible because no successful characterization exists yet.
+
+## Probe architecture
+
+Characterization should be layered and traffic-conscious.
+
+A probe runner may expose:
+
+- **association** — authentication/association + DHCP;
+- **basic viability** — DNS plus one minimal outbound HTTPS/TCP validation;
+- **restriction detection** — captive portal/redirect/restricted-path checks;
+- **identity/time** — configured TLS identity checks and GPS/NTP comparison; and
+- **policy-specific** — explicit optional endpoints.
+
+The engine chooses which level is needed. Probe implementations should be single-flight and should not create unrelated background chatter.
+
+Hotspotter must not enumerate hosts, scan subnets, probe unrelated LAN services, or otherwise behave like a reconnaissance tool.
+
+## Status derivation
+
+Green/yellow/red is derived domain state, not UI state.
+
+- **Green**: join succeeded and required outbound viability checks passed.
+- **Yellow**: useful connectivity exists, but unrestricted outbound viability was not confirmed.
+- **Red**: no usable characterization has yet been established for the AP.
+
+Security type, known/profile state, captive-portal knowledge, freshness, and recent attempt errors remain separate attributes/badges.
+
+## Persistence model
+
+Persistent history should use a real embedded datastore rather than flat text. SQLite on SD is the current leading design.
+
+The persistence layer is an adapter beneath the domain model. Characterization code should not contain SQL or depend directly on SQLite row layout.
+
+Expected logical entities include networks, access points, profiles/credential references, characterization summaries, attempt summaries, and geographic aggregates.
+
+### Geographic aggregation
+
+For every valid GPS observation while an AP is visible, maintain:
+
+- minimum/maximum latitude;
+- minimum/maximum longitude;
+- running centroid/mean;
+- observation count; and
+- optional representative/best RSSI information later.
+
+The bounds grow with observations, avoiding indefinite storage of every GPS point.
+
+Reported GPS accuracy may be used to expand a fix before updating bounds. Longitude wrapping near +/-180 degrees must be handled explicitly if geographic indexing is implemented.
+
+### Write behavior
+
+The live working set belongs in RAM/PSRAM. Database writes should be batched/transactional rather than performed for every scan.
+
+Natural flush points include characterization completion, observation-session end, profile change, periodic dirty-state checkpoint, and orderly shutdown.
+
+## Platform/foundation boundary
+
+Hotspotter should reuse the clean layering established by CaMo where it fits.
+
+Proposed responsibilities:
+
+- **bsp/** — fixed T-Deck Plus wiring, board controllers, physical facts;
+- **services/** — semantic capabilities such as Wi-Fi scan/station connection, GPS, storage, display, touch/gestures, keyboard/trackball, and time;
+- **core/** — product-agnostic events, logging, scheduling, and common data structures;
+- **app/** / **ui/** — reusable lifecycle/input/presentation support if useful;
+- **product/domain** — characterization engine, observation/session policy, network/profile model, persistence adapters, and Hotspotter UI.
+
+Domain/application code does not configure GPIO, SPI, I2C, UART, display/touch controllers, or Wi-Fi internals directly. Services expose semantic operations rather than ESP-IDF peripheral handles.
+
+## T-Deck Plus platform direction
+
+Hotspotter initially targets one board: **LILYGO T-Deck Plus / ESP32-S3**.
+
+There is no current need for RFScout-style runtime board fingerprinting. Fixed physical facts remain isolated behind the BSP so alternate hardware can be added later without contaminating domain logic.
+
+Expected reusable capabilities include the 320x240 display, GT911 touch, keyboard, retained trackball/select path, GPS/NMEA UTC, Wi-Fi scanning/station association, SD storage, internal configuration storage, battery/power telemetry, and external PSRAM.
+
+## Memory policy
+
+Large/growable observation/model buffers belong in PSRAM. Internal RAM remains preferred for task stacks, driver/RTOS state, latency-sensitive state, DMA/peripheral-constrained buffers, and small fixed metadata.
+
+Avoid large automatic stack objects. Public APIs make ownership/lifetime explicit.
+
+## UI boundary
+
+The UI is a projection of characterization/model state. It may sort/filter visible APs, prioritize useful results, show badges/freshness/attempt state, request manual recharacterization, and request profile editing.
+
+It must not independently decide status colors, characterize networks, or manipulate credentials/SQL.
+
+Touch is primary. Keyboard remains supported where useful; trackball plumbing should not be discarded merely because the initial product does not depend on it.
+
+## Security and privacy
+
+- Never log credentials, tokens, or secret profile material.
+- Secrets do not belong in AP/history tables.
+- Persistent history is location-sensitive data.
+- Prefer aggregate geographic history to indefinite raw GPS traces.
+- Probes target configured, known-purpose endpoints and generate minimum necessary traffic.
+- TLS expectations should prefer durable identity material such as SPKI/public-key fingerprints where appropriate.
+
+## Documentation ownership
+
+- README.md: product intent/current accepted behavior and map.
+- docs/ARCHITECTURE.md: shared boundaries/invariants.
+- docs/CHARACTERIZATION.md: characterization behavior/policy.
+- docs/ROADMAP.md: future implementation, priorities, open questions.
+- docs/GETTING_STARTED.md: contributor ramp-up.
+- docs/CODING_STYLE.md: source/interface/documentation conventions.
+- CONTRIBUTING.md: contributor checklist.

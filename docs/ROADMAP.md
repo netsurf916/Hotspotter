@@ -40,6 +40,10 @@ README/Architecture/Characterization describe the accepted baseline.
 
 ## Phase 3 - profiles and identity
 
+- [x] Add connectivity arbitration service with foreground-visibility priority.
+- [x] Prefer user-added networks when selecting an internet connection.
+- [x] Add initial Updates tab and RFScout-derived catalog check orchestration.
+
 - [ ] Network profile abstraction.
 - [ ] Secure credential storage/reference mechanism.
 - [ ] Credential entry UI for actively observed APs.

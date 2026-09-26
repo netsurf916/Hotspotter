@@ -239,8 +239,7 @@ static void refresh_hotspots( bool a_force )
     while( true )
     {
         size_t count = 0U;
-        if( ESP_OK !=
-            characterization_history_list( hotspot_rows, hotspot_row_capacity, &count ) )
+        if( ESP_OK != characterization_history_list( hotspot_rows, hotspot_row_capacity, &count ) )
         {
             hotspot_count = 0U;
             break;
@@ -574,18 +573,14 @@ static void draw_status_dot( int a_x, int a_y, uint16_t a_color )
     display_fill_rect( a_x, a_y, 8, 8, a_color );
 }
 
-static void draw_vertical_scrollbar( size_t a_total,
-                                     size_t a_visible,
-                                     size_t a_offset,
-                                     int a_top,
-                                     int a_bottom )
+static void draw_vertical_scrollbar(
+    size_t a_total, size_t a_visible, size_t a_offset, int a_top, int a_bottom )
 {
     if( a_total <= a_visible || 0U == a_visible || a_bottom <= a_top )
         return;
 
     const ui_button_t up = {
-        SCROLLBAR_X, a_top, SCROLLBAR_WIDTH, SCROLLBAR_BUTTON_HEIGHT, "^", true
-    };
+        SCROLLBAR_X, a_top, SCROLLBAR_WIDTH, SCROLLBAR_BUTTON_HEIGHT, "^", true };
     const ui_button_t down = { SCROLLBAR_X,
                                a_bottom - SCROLLBAR_BUTTON_HEIGHT,
                                SCROLLBAR_WIDTH,
@@ -620,12 +615,8 @@ static void draw_vertical_scrollbar( size_t a_total,
         track_x, thumb_y, SCROLLBAR_TRACK_WIDTH, thumb_height, HOTSPOTTER_COLOR_BRAND_GREEN );
 }
 
-static int vertical_scrollbar_hit( size_t a_total,
-                                   size_t a_visible,
-                                   int a_top,
-                                   int a_bottom,
-                                   uint16_t a_x,
-                                   uint16_t a_y )
+static int vertical_scrollbar_hit(
+    size_t a_total, size_t a_visible, int a_top, int a_bottom, uint16_t a_x, uint16_t a_y )
 {
     if( a_total <= a_visible || 0U == a_visible )
         return 0;
@@ -1540,11 +1531,11 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         }
 
         const size_t count = update_service_build_count();
-        const int scroll =
-            vertical_scrollbar_hit( count, UPDATE_VISIBLE_ROWS, 54, 198, a_x, a_y );
+        const int scroll = vertical_scrollbar_hit( count, UPDATE_VISIBLE_ROWS, 54, 198, a_x, a_y );
         if( 0 != scroll )
         {
-            const size_t max_offset = count > UPDATE_VISIBLE_ROWS ? count - UPDATE_VISIBLE_ROWS : 0U;
+            const size_t max_offset =
+                count > UPDATE_VISIBLE_ROWS ? count - UPDATE_VISIBLE_ROWS : 0U;
             if( scroll < 0 && update_build_scroll_offset > 0U )
                 --update_build_scroll_offset;
             else if( scroll > 0 && update_build_scroll_offset < max_offset )
@@ -1649,8 +1640,8 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 
     if( UI_TAB_WIFI == active_tab && a_y >= TAB_BOTTOM )
     {
-        const int scroll =
-            vertical_scrollbar_hit( wifi_count, VISIBLE_ROWS, TAB_BOTTOM, DISPLAY_HEIGHT, a_x, a_y );
+        const int scroll = vertical_scrollbar_hit(
+            wifi_count, VISIBLE_ROWS, TAB_BOTTOM, DISPLAY_HEIGHT, a_x, a_y );
         if( 0 != scroll )
         {
             scroll_wifi_list( scroll );

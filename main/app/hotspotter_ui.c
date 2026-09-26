@@ -10,12 +10,14 @@
 #include "services/characterization/characterization_service.h"
 #include "services/connectivity/connectivity_service.h"
 #include "services/display/display.h"
+#include "services/display/display_idle.h"
 #include "services/gps/gps.h"
 #include "services/input/gesture.h"
 #include "services/input/input.h"
 #include "services/power/battery.h"
 #include "services/profile/profile_service.h"
 #include "services/storage/storage.h"
+#include "services/storage/persistent_store.h"
 #include "services/update/update_service.h"
 #include "ui/button.h"
 #include "ui/tabs.h"
@@ -25,6 +27,7 @@
 #include "esp_err.h"
 #include "esp_timer.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -33,6 +36,12 @@
 #define ROW_HEIGHT 30
 #define VISIBLE_ROWS 6U
 #define PASSWORD_MASK_MAX 34U
+#define UI_WIFI_SETTINGS_STORE_KEY "ui/wifi"
+#define UI_WIFI_SETTINGS_VERSION 1U
+#define UI_WIFI_DEFAULT_RETENTION_SECONDS 90U
+#define UI_WIFI_DEFAULT_RETENTION_DISTANCE_M 150U
+#define DEG_TO_RAD 0.017453292519943295
+#define METERS_PER_DEGREE_LATITUDE 111320.0
 
 typedef enum
 {
@@ -49,6 +58,18 @@ typedef struct
     bool hidden;
 } wifi_list_row_t;
 
+typedef struct
+{
+    uint16_t retention_seconds;
+    uint16_t retention_distance_m;
+} ui_wifi_settings_t;
+
+typedef struct
+{
+    uint32_t version;
+    ui_wifi_settings_t settings;
+} ui_wifi_settings_record_t;
+
 static const char *const tab_labels[] = { "WI-FI", "UPDATES", "SYSTEM" };
 static ui_tab_t active_tab;
 static bool detail_open;
@@ -59,6 +80,8 @@ static wifi_auth_mode_t selected_auth_mode;
 static wifi_list_row_t wifi_rows[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
 static size_t wifi_count;
 static size_t wifi_scroll_offset;
+static bool settings_open;
+static ui_wifi_settings_t wifi_settings;
 
 static bool credential_editor_open;
 static bool credential_view_open;
@@ -69,6 +92,85 @@ static char credential_security_label[ 12 ];
 static char credential_password[ HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH + 1U ];
 static size_t credential_password_length;
 static esp_err_t credential_result = ESP_OK;
+
+static void load_wifi_settings( void )
+{
+    wifi_settings = ( ui_wifi_settings_t ){
+        .retention_seconds = UI_WIFI_DEFAULT_RETENTION_SECONDS,
+        .retention_distance_m = UI_WIFI_DEFAULT_RETENTION_DISTANCE_M,
+    };
+
+    ui_wifi_settings_record_t record;
+    size_t length = 0U;
+    if( ESP_OK == system_store_read(
+                      UI_WIFI_SETTINGS_STORE_KEY, &record, sizeof( record ), &length ) &&
+        sizeof( record ) == length && UI_WIFI_SETTINGS_VERSION == record.version &&
+        0U < record.settings.retention_seconds && 0U < record.settings.retention_distance_m )
+        wifi_settings = record.settings;
+}
+
+static void save_wifi_settings( void )
+{
+    const ui_wifi_settings_record_t record = {
+        .version = UI_WIFI_SETTINGS_VERSION,
+        .settings = wifi_settings,
+    };
+    (void)system_store_write( UI_WIFI_SETTINGS_STORE_KEY, &record, sizeof( record ) );
+}
+
+static bool wifi_view_retained( const characterization_ap_view_t *a_ap )
+{
+    if( NULL == a_ap )
+        return false;
+    if( a_ap->currently_observed )
+        return true;
+
+    const int64_t now = esp_timer_get_time();
+    if( a_ap->last_observed_us <= 0 ||
+        now - a_ap->last_observed_us > (int64_t)wifi_settings.retention_seconds * 1000000LL )
+        return false;
+
+    gps_snapshot_t gps;
+    if( !a_ap->last_observed_location_valid || !gps_snapshot_get( &gps ) || !gps.location_valid )
+        return true;
+
+    const double latitude_delta_m =
+        ( gps.latitude_deg - a_ap->last_observed_latitude_deg ) * METERS_PER_DEGREE_LATITUDE;
+    const double average_latitude_rad =
+        ( gps.latitude_deg + a_ap->last_observed_latitude_deg ) * 0.5 * DEG_TO_RAD;
+    const double longitude_delta_m =
+        ( gps.longitude_deg - a_ap->last_observed_longitude_deg ) *
+        METERS_PER_DEGREE_LATITUDE * cos( average_latitude_rad );
+    const double distance_squared =
+        latitude_delta_m * latitude_delta_m + longitude_delta_m * longitude_delta_m;
+    const double limit = (double)wifi_settings.retention_distance_m;
+    return distance_squared <= limit * limit;
+}
+
+static uint16_t step_setting( uint16_t a_value,
+                              const uint16_t *a_options,
+                              size_t a_count,
+                              int a_direction )
+{
+    if( NULL == a_options || 0U == a_count || 0 == a_direction )
+        return a_value;
+
+    size_t closest = 0U;
+    for( size_t index = 0U; index < a_count; ++index )
+    {
+        if( a_options[ index ] == a_value )
+        {
+            closest = index;
+            break;
+        }
+        if( a_options[ index ] < a_value )
+            closest = index;
+    }
+
+    if( a_direction < 0 )
+        return 0U == closest ? a_options[ 0 ] : a_options[ closest - 1U ];
+    return closest + 1U >= a_count ? a_options[ a_count - 1U ] : a_options[ closest + 1U ];
+}
 
 static uint16_t status_color( characterization_status_t a_status )
 {
@@ -116,6 +218,8 @@ static bool better_wifi_representative( const characterization_ap_view_t *a_cand
 {
     if( NULL == a_current )
         return true;
+    if( a_candidate->currently_observed != a_current->currently_observed )
+        return a_candidate->currently_observed;
     if( a_candidate->status != a_current->status )
         return a_candidate->status > a_current->status;
     return a_candidate->rssi_dbm > a_current->rssi_dbm;
@@ -126,11 +230,12 @@ static void refresh_wifi_count( void )
     wifi_count = 0U;
     memset( wifi_rows, 0, sizeof( wifi_rows ) );
 
-    const size_t ap_count = characterization_service_access_point_count();
+    const size_t ap_count = characterization_service_known_access_point_count();
     for( size_t index = 0U; index < ap_count; ++index )
     {
-        const characterization_ap_view_t *ap = characterization_service_access_point_at( index );
-        if( NULL == ap )
+        const characterization_ap_view_t *ap =
+            characterization_service_known_access_point_at( index );
+        if( NULL == ap || !wifi_view_retained( ap ) )
             continue;
 
         if( '\0' == ap->ssid[ 0 ] )
@@ -165,7 +270,8 @@ static void refresh_wifi_count( void )
                 continue;
 
             const characterization_ap_view_t *representative =
-                characterization_service_access_point_find( wifi_rows[ row ].representative_bssid );
+                characterization_service_known_access_point_find(
+                    wifi_rows[ row ].representative_bssid );
             if( NULL != representative && representative->auth_mode == ap->auth_mode &&
                 0 == strcmp( representative->ssid, ap->ssid ) )
             {
@@ -191,7 +297,8 @@ static void refresh_wifi_count( void )
             ++wifi_rows[ group ].visible_bssid_count;
 
         const characterization_ap_view_t *representative =
-            characterization_service_access_point_find( wifi_rows[ group ].representative_bssid );
+            characterization_service_known_access_point_find(
+                wifi_rows[ group ].representative_bssid );
         if( better_wifi_representative( ap, representative ) )
             memcpy( wifi_rows[ group ].representative_bssid,
                     ap->bssid,
@@ -228,10 +335,11 @@ static const characterization_ap_view_t *selected_access_point( void )
         return NULL;
 
     const characterization_ap_view_t *selected = NULL;
-    for( size_t index = 0U; index < characterization_service_access_point_count(); ++index )
+    for( size_t index = 0U; index < characterization_service_known_access_point_count(); ++index )
     {
-        const characterization_ap_view_t *ap = characterization_service_access_point_at( index );
-        if( NULL == ap || ap->auth_mode != selected_auth_mode ||
+        const characterization_ap_view_t *ap =
+            characterization_service_known_access_point_at( index );
+        if( NULL == ap || !wifi_view_retained( ap ) || ap->auth_mode != selected_auth_mode ||
             0 != strcmp( ap->ssid, selected_ssid ) )
             continue;
 
@@ -312,7 +420,7 @@ static void draw_wifi_list( void )
         }
 
         const characterization_ap_view_t *ap =
-            characterization_service_access_point_find( list_row->representative_bssid );
+            characterization_service_known_access_point_find( list_row->representative_bssid );
         if( NULL == ap )
             continue;
 
@@ -330,7 +438,10 @@ static void draw_wifi_list( void )
         ui_draw_text( 22, y + 9, name, HOTSPOTTER_COLOR_TEXT, 1U );
 
         char rssi[ 15 ];
-        snprintf( rssi, sizeof( rssi ), "%d dBm", ap->rssi_dbm );
+        if( ap->currently_observed )
+            snprintf( rssi, sizeof( rssi ), "%d dBm", ap->rssi_dbm );
+        else
+            snprintf( rssi, sizeof( rssi ), "RECENT" );
         ui_draw_text( 185, y + 9, rssi, HOTSPOTTER_COLOR_MUTED, 1U );
 
         ui_draw_text( 250,
@@ -465,7 +576,7 @@ static void draw_credential_view( void )
         return;
 
     const characterization_ap_view_t *ap =
-        characterization_service_access_point_find( selected_bssid );
+        characterization_service_known_access_point_find( selected_bssid );
     if( NULL == ap || '\0' == ap->profile_id[ 0 ] )
         return;
 
@@ -503,7 +614,7 @@ static void draw_wifi_detail( void )
         return;
 
     const characterization_ap_view_t *ap =
-        characterization_service_access_point_find( selected_bssid );
+        characterization_service_known_access_point_find( selected_bssid );
     if( NULL == ap )
         return;
     char line[ 64 ];
@@ -548,7 +659,12 @@ static void draw_wifi_detail( void )
                   ap->bssid[ 5 ] );
     ui_draw_text( 10, 86, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
-    snprintf( line, sizeof( line ), "SIGNAL: %d dBm   CHANNEL: %u", ap->rssi_dbm, ap->channel );
+    snprintf( line,
+              sizeof( line ),
+              ap->currently_observed ? "SIGNAL: %d dBm   CHANNEL: %u"
+                                     : "LAST SIGNAL: %d dBm   CHANNEL: %u",
+              ap->rssi_dbm,
+              ap->channel );
     ui_draw_text( 10, 106, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     snprintf( line, sizeof( line ), "SECURITY: %s", ap->security_label );
@@ -575,7 +691,7 @@ static void draw_wifi_detail( void )
         106,
         38,
         ap->characterization_pending ? "CHECKING" : "RECHECK",
-        !ap->characterization_pending && ap->eligible,
+        !ap->characterization_pending && ap->eligible && ap->currently_observed,
     };
     ui_button_draw( &back );
     ui_button_draw( &credentials );
@@ -784,7 +900,7 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
                 return;
 
             const characterization_ap_view_t *ap =
-                characterization_service_access_point_find( list_row->representative_bssid );
+                characterization_service_known_access_point_find( list_row->representative_bssid );
             if( NULL == ap )
                 return;
 

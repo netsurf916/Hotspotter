@@ -19,7 +19,6 @@ static size_t view_count;
 static uint32_t scan_generation;
 static int64_t last_scan_request_us;
 static bool initialized;
-static bool busy;
 
 static const char *security_label( wifi_auth_mode_t a_mode )
 {
@@ -117,7 +116,6 @@ esp_err_t characterization_service_init( void )
     memset( views, 0, sizeof( views ) );
     view_count = 0U;
     scan_generation = UINT32_MAX;
-    busy = false;
     initialized = true;
 
     const esp_err_t result = wifi_service_passive_scan_start();
@@ -154,22 +152,17 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
 {
     if( !initialized || NULL == a_bssid )
         return ESP_ERR_INVALID_ARG;
-    if( busy )
-        return ESP_ERR_INVALID_STATE;
-
     for( size_t index = 0U; index < view_count; ++index )
     {
         if( 0 == memcmp( views[ index ].bssid, a_bssid, sizeof( views[ index ].bssid ) ) )
         {
             if( !views[ index ].eligible )
-                return ESP_ERR_NOT_ALLOWED;
+                return ESP_ERR_INVALID_STATE;
 
             /*
              * The request enters the service here. Association/probe execution
              * will be implemented behind this boundary, never in the UI.
              */
-            views[ index ].characterization_pending = true;
-            busy = true;
             return ESP_ERR_NOT_SUPPORTED;
         }
     }
@@ -179,5 +172,5 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
 
 bool characterization_service_busy( void )
 {
-    return busy;
+    return false;
 }

@@ -1,0 +1,34 @@
+#pragma once
+
+#include "esp_err.h"
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef enum
+{
+    INPUT_NONE = 0,
+    INPUT_UP,
+    INPUT_DOWN,
+    INPUT_LEFT,
+    INPUT_RIGHT,
+    INPUT_SELECT,
+    INPUT_LONG_SELECT,
+    INPUT_BACK,
+    INPUT_CHARACTER,
+} input_type_t;
+
+typedef struct
+{
+    input_type_t type;
+    int32_t value;
+} input_event_t;
+
+esp_err_t input_init( void );
+void input_poll( void );
+bool input_get( input_event_t *event );
+bool input_activity_pending( void );
+void input_set_trackball_enabled( bool enabled );
+bool input_trackball_enabled( void );
+void input_primary_select_suspend( void );
+void input_primary_select_resume( void );
+bool input_primary_select_available( void );

@@ -46,7 +46,11 @@ README/Architecture/Characterization describe the accepted baseline.
 
 - [x] Add connectivity arbitration service with foreground-visibility priority.
 - [x] Prefer user-added networks when selecting an internet connection.
-- [x] Add initial Updates tab and RFScout-derived catalog check orchestration.
+- [x] Add Updates tab with RFScout-style stable release checks.
+- [x] Add explicit compatible build browsing/install for main, open PR candidates, drafts, prereleases, and releases.
+- [x] Stream OTA firmware into the inactive slot with SHA-256/image/readback validation, commit, and reboot.
+- [x] Confirm pending OTA images after mandatory startup checks so ESP-IDF rollback remains meaningful.
+- [ ] Hardware-validate OTA success, cancellation, interrupted transfer, verification failure, and rollback behavior.
 
 - [x] Network profile service with stable profile IDs and service-owned JSON schema.
 - [x] Credential storage in internal LittleFS with SD-facing stable profile references.

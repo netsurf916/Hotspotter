@@ -18,6 +18,7 @@ static size_t q_read, q_write;
 static bool trackball_enabled;
 static bool select_suspended;
 static bool select_down;
+static bool wake_suppress_select;
 static int64_t select_started_us;
 static int64_t last_dir_us[ 4 ];
 static int last_dir_level[ 4 ] = { 1, 1, 1, 1 };
@@ -82,6 +83,14 @@ void input_poll( void )
     if( select_suspended )
         return;
     bool down = !gpio_get_level( TDECK_TRACKBALL_SELECT_PIN );
+    if( wake_suppress_select )
+    {
+        if( !down )
+            wake_suppress_select = false;
+        select_down = false;
+        select_started_us = 0;
+        return;
+    }
     if( down && !select_down )
     {
         select_down = true;
@@ -107,6 +116,25 @@ bool input_get( input_event_t *event )
     *event = queue[ q_read ];
     q_read = ( q_read + 1U ) % QUEUE_CAPACITY;
     return true;
+}
+
+void input_consume_wake( void )
+{
+    q_read = q_write;
+
+    for( size_t i = 0U; i < 4U; ++i )
+    {
+        const int pins[ 4 ] = { TDECK_TRACKBALL_UP_PIN,
+                                TDECK_TRACKBALL_DOWN_PIN,
+                                TDECK_TRACKBALL_LEFT_PIN,
+                                TDECK_TRACKBALL_RIGHT_PIN };
+        last_dir_level[ i ] = gpio_get_level( pins[ i ] );
+    }
+
+    if( !gpio_get_level( TDECK_TRACKBALL_SELECT_PIN ) )
+        wake_suppress_select = true;
+    select_down = false;
+    select_started_us = 0;
 }
 
 bool input_activity_pending( void )

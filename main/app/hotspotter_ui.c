@@ -957,17 +957,16 @@ static bool hotspot_distance_and_direction( const gps_snapshot_t *a_gps,
 
     const double sin_half_latitude = sin( delta_latitude * 0.5 );
     const double sin_half_longitude = sin( delta_longitude * 0.5 );
-    const double haversine = sin_half_latitude * sin_half_latitude +
-                             cos( latitude1 ) * cos( latitude2 ) * sin_half_longitude *
-                                 sin_half_longitude;
+    const double haversine =
+        sin_half_latitude * sin_half_latitude +
+        cos( latitude1 ) * cos( latitude2 ) * sin_half_longitude * sin_half_longitude;
     const double arc = 2.0 * atan2( sqrt( haversine ), sqrt( 1.0 - haversine ) );
     *a_distance_m = EARTH_RADIUS_M * arc;
 
-    double bearing =
-        atan2( sin( delta_longitude ) * cos( latitude2 ),
-               cos( latitude1 ) * sin( latitude2 ) -
-                   sin( latitude1 ) * cos( latitude2 ) * cos( delta_longitude ) ) *
-        RAD_TO_DEG;
+    double bearing = atan2( sin( delta_longitude ) * cos( latitude2 ),
+                            cos( latitude1 ) * sin( latitude2 ) -
+                                sin( latitude1 ) * cos( latitude2 ) * cos( delta_longitude ) ) *
+                     RAD_TO_DEG;
     if( bearing < 0.0 )
         bearing += 360.0;
 

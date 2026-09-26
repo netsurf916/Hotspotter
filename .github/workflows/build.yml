@@ -1,0 +1,61 @@
+name: Build and formatting
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - ready_for_review
+      - synchronize
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hotspotter-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  formatting:
+    name: Formatting
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Install clang-format 18
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-format-18
+
+      - name: Check complete C formatting
+        run: python3 tools/check_format.py --all
+
+  build:
+    needs: formatting
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && hashFiles('CMakeLists.txt', 'main/CMakeLists.txt') != ''
+    name: ESP-IDF Build
+    runs-on: ubuntu-latest
+    container: espressif/idf:release-v6.1
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Build ESP32-S3 firmware
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          idf.py --version
+          idf.py set-target esp32s3
+          idf.py build

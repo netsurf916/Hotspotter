@@ -171,8 +171,7 @@ esp_err_t wifi_service_passive_scan_start( void )
 
     hotspotter_wifi_status_t snapshot;
     wifi_service_status( &snapshot );
-    if( HOTSPOTTER_WIFI_SCANNING == snapshot.state ||
-        HOTSPOTTER_WIFI_CONNECTING == snapshot.state )
+    if( HOTSPOTTER_WIFI_SCANNING == snapshot.state || HOTSPOTTER_WIFI_CONNECTING == snapshot.state )
     {
         return ESP_ERR_INVALID_STATE;
     }
@@ -208,9 +207,8 @@ size_t wifi_service_scan_results( hotspotter_wifi_ap_t *a_results, size_t a_capa
     return count;
 }
 
-esp_err_t wifi_service_connect( const char *a_ssid,
-                                const uint8_t a_bssid[ 6 ],
-                                const char *a_password )
+esp_err_t
+wifi_service_connect( const char *a_ssid, const uint8_t a_bssid[ 6 ], const char *a_password )
 {
     if( !initialized || NULL == a_ssid || '\0' == a_ssid[ 0 ] )
     {
@@ -221,8 +219,7 @@ esp_err_t wifi_service_connect( const char *a_ssid,
     const size_t ssid_length = strnlen( a_ssid, sizeof( config.sta.ssid ) + 1U );
     const char *password = NULL != a_password ? a_password : "";
     const size_t password_length = strnlen( password, sizeof( config.sta.password ) + 1U );
-    if( ssid_length > sizeof( config.sta.ssid ) ||
-        password_length > sizeof( config.sta.password ) )
+    if( ssid_length > sizeof( config.sta.ssid ) || password_length > sizeof( config.sta.password ) )
     {
         return ESP_ERR_INVALID_ARG;
     }

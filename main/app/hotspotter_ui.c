@@ -789,6 +789,120 @@ static void draw_wifi_detail( void )
     ui_button_draw( &action );
 }
 
+static void draw_hotspots( void )
+{
+    draw_header( "HOTSPOTTER" );
+    ui_tabs_draw( tab_labels, UI_TAB_COUNT, active_tab );
+
+    if( !characterization_history_is_available() )
+    {
+        ui_draw_text( 66, 118, "SD HISTORY UNAVAILABLE", HOTSPOTTER_COLOR_MUTED, 1U );
+        return;
+    }
+
+    if( 0U == hotspot_count )
+    {
+        ui_draw_text( 72, 118, "NO KNOWN HOTSPOTS", HOTSPOTTER_COLOR_MUTED, 1U );
+        return;
+    }
+
+    const size_t visible = hotspot_count - hotspot_scroll_offset < HOTSPOT_VISIBLE_ROWS
+                               ? hotspot_count - hotspot_scroll_offset
+                               : HOTSPOT_VISIBLE_ROWS;
+    for( size_t row = 0U; row < visible; ++row )
+    {
+        const size_t index = hotspot_scroll_offset + row;
+        const characterization_history_entry_t *entry = &hotspot_rows[ index ];
+        const int y = TAB_BOTTOM + (int)( row * HOTSPOT_ROW_HEIGHT );
+
+        display_fill_rect( 6,
+                           y,
+                           308,
+                           HOTSPOT_ROW_HEIGHT - 2,
+                           0U == row % 2U ? HOTSPOT_COLOR_SURFACE
+                                          : HOTSPOT_COLOR_SURFACE_ALT );
+
+        ui_draw_text( 12,
+                      y + 8,
+                      CHARACTERIZATION_STATUS_GREEN == entry->status ? "GREEN" : "YELLOW",
+                      status_color( (characterization_status_t)entry->status ),
+                      1U );
+
+        char line[ 34 ];
+        snprintf( line, sizeof( line ), "%.26s", entry->ssid );
+        ui_draw_text( 66, y + 8, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+        snprintf( line, sizeof( line ), "%lux", (unsigned long)entry->success_count );
+        ui_draw_text( 278, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
+    }
+}
+
+static void draw_hotspot_detail( void )
+{
+    display_clear( HOTSPOTTER_COLOR_BACKGROUND );
+    draw_header( "HOTSPOT" );
+
+    if( hotspot_selected_index >= hotspot_count )
+    {
+        hotspot_detail_open = false;
+        return;
+    }
+
+    const characterization_history_entry_t *entry = &hotspot_rows[ hotspot_selected_index ];
+    char line[ 80 ];
+
+    snprintf( line, sizeof( line ), "SSID: %.32s", entry->ssid );
+    ui_draw_text( 12, 42, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    snprintf( line,
+              sizeof( line ),
+              "BSSID: %02X:%02X:%02X:%02X:%02X:%02X",
+              entry->bssid[ 0 ],
+              entry->bssid[ 1 ],
+              entry->bssid[ 2 ],
+              entry->bssid[ 3 ],
+              entry->bssid[ 4 ],
+              entry->bssid[ 5 ] );
+    ui_draw_text( 12, 64, line, HOTSPOTTER_COLOR_MUTED, 1U );
+
+    snprintf( line,
+              sizeof( line ),
+              "STATUS: %s   SUCCESSES: %lu",
+              CHARACTERIZATION_STATUS_GREEN == entry->status ? "GREEN" : "YELLOW",
+              (unsigned long)entry->success_count );
+    ui_draw_text( 12,
+                  86,
+                  line,
+                  status_color( (characterization_status_t)entry->status ),
+                  1U );
+
+    snprintf( line, sizeof( line ), "LAST RSSI: %d dBm", entry->rssi_last );
+    ui_draw_text( 12, 108, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    char timestamp[ 32 ];
+    if( 0 < entry->validated_at &&
+        time_service_format_iso8601_utc( (time_t)entry->validated_at, timestamp, sizeof( timestamp ) ) )
+        snprintf( line, sizeof( line ), "VALIDATED: %.24s", timestamp );
+    else
+        snprintf( line, sizeof( line ), "VALIDATED: unknown" );
+    ui_draw_text( 12, 130, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    if( entry->location_valid )
+    {
+        snprintf( line,
+                  sizeof( line ),
+                  "CENTER: %.5f, %.5f",
+                  entry->centroid_latitude_deg,
+                  entry->centroid_longitude_deg );
+        ui_draw_text( 12, 152, line, HOTSPOTTER_COLOR_TEXT, 1U );
+    }
+    else
+        ui_draw_text( 12, 152, "CENTER: no GPS history", HOTSPOTTER_COLOR_MUTED, 1U );
+
+    const ui_button_t back = { 18, 190, 116, 36, "BACK", true };
+    ui_button_draw( &back );
+}
+
 static const char *update_state_text( update_state_t a_state )
 {
     switch( a_state )

@@ -40,6 +40,7 @@ typedef struct
     char profile_id[ 32 ];
     bool captive_portal;
     bool characterization_pending;
+    uint8_t visible_bssid_count;
     uint32_t last_validated_age_seconds;
 } characterization_ap_view_t;
 
@@ -49,11 +50,21 @@ esp_err_t characterization_service_init( void );
 /** @brief Advance passive observation/model work owned by the service. */
 void characterization_service_poll( void );
 
-/** @brief Number of currently visible AP views. */
+/**
+ * @brief Number of currently visible logical network groups.
+ *
+ * Non-hidden APs are initially grouped when SSID and advertised security mode
+ * match. Hidden SSIDs remain distinct.
+ */
 size_t characterization_service_access_point_count( void );
 
 /**
- * @brief Borrow one currently visible AP view in presentation order.
+ * @brief Borrow the preferred AP view for one visible logical network group.
+ *
+ * The preferred AP is the best characterized member, then strongest RSSI.
+ * visible_bssid_count reports how many currently visible BSSIDs are grouped
+ * beneath the returned row.
+ *
  *
  * The pointer is service-owned and valid until the next characterization
  * service poll or explicit model mutation.

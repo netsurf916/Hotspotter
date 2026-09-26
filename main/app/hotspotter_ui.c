@@ -89,6 +89,8 @@ static const char *status_text( const characterization_ap_view_t *a_ap )
 {
     if( a_ap->characterization_pending )
         return "CHECKING...";
+    if( a_ap->characterization_queued )
+        return "QUEUED";
     if( !a_ap->characterized )
         return a_ap->eligible ? "UNCHARACTERIZED" : "NO CREDENTIALS";
     switch( a_ap->status )

@@ -622,8 +622,7 @@ static int vertical_scrollbar_hit(
         return 0;
 
     const ui_button_t up = {
-        SCROLLBAR_X, a_top, SCROLLBAR_WIDTH, SCROLLBAR_BUTTON_HEIGHT, "^", true
-    };
+        SCROLLBAR_X, a_top, SCROLLBAR_WIDTH, SCROLLBAR_BUTTON_HEIGHT, "^", true };
     const ui_button_t down = { SCROLLBAR_X,
                                a_bottom - SCROLLBAR_BUTTON_HEIGHT,
                                SCROLLBAR_WIDTH,

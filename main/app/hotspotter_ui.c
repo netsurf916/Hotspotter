@@ -42,15 +42,27 @@ typedef enum
     UI_TAB_COUNT
 } ui_tab_t;
 
+typedef struct
+{
+    uint8_t representative_bssid[ 6 ];
+    uint8_t visible_bssid_count;
+    bool hidden;
+} wifi_list_row_t;
+
 static const char *const tab_labels[] = { "WI-FI", "UPDATES", "SYSTEM" };
 static ui_tab_t active_tab;
 static bool detail_open;
 static uint8_t selected_bssid[ 6 ];
 static bool selected_bssid_valid;
+static char selected_ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
+static wifi_auth_mode_t selected_auth_mode;
+static wifi_list_row_t wifi_rows[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
 static size_t wifi_count;
+static size_t wifi_scroll_offset;
 static esp_err_t last_characterization_request = ESP_OK;
 
 static bool credential_editor_open;
+static bool credential_view_open;
 static char credential_ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
 static uint8_t credential_bssid[ 6 ];
 static wifi_auth_mode_t credential_auth_mode;
@@ -77,6 +89,8 @@ static const char *status_text( const characterization_ap_view_t *a_ap )
 {
     if( a_ap->characterization_pending )
         return "CHECKING...";
+    if( a_ap->characterization_queued )
+        return "QUEUED";
     if( !a_ap->characterized )
         return a_ap->eligible ? "UNCHARACTERIZED" : "NO CREDENTIALS";
     switch( a_ap->status )
@@ -94,13 +108,100 @@ static const char *status_text( const characterization_ap_view_t *a_ap )
 static void draw_header( const char *a_title )
 {
     display_fill_rect( 0, 0, DISPLAY_WIDTH, HEADER_HEIGHT, HOTSPOTTER_COLOR_HEADER );
-    display_fill_rect( 0, HEADER_HEIGHT - 3, DISPLAY_WIDTH, 3, HOTSPOTTER_COLOR_BRAND_GREEN );
-    ui_draw_text( 8, 10, a_title, HOTSPOTTER_COLOR_TEXT, 1U );
+    display_fill_rect( 0, HEADER_HEIGHT - 1, DISPLAY_WIDTH, 1, HOTSPOTTER_COLOR_BORDER );
+    ui_draw_text( 8, 10, a_title, HOTSPOTTER_COLOR_BRAND_GREEN, 1U );
+}
+
+static bool better_wifi_representative( const characterization_ap_view_t *a_candidate,
+                                        const characterization_ap_view_t *a_current )
+{
+    if( NULL == a_current )
+        return true;
+    if( a_candidate->status != a_current->status )
+        return a_candidate->status > a_current->status;
+    return a_candidate->rssi_dbm > a_current->rssi_dbm;
 }
 
 static void refresh_wifi_count( void )
 {
-    wifi_count = characterization_service_access_point_count();
+    wifi_count = 0U;
+    memset( wifi_rows, 0, sizeof( wifi_rows ) );
+
+    const size_t ap_count = characterization_service_access_point_count();
+    for( size_t index = 0U; index < ap_count; ++index )
+    {
+        const characterization_ap_view_t *ap = characterization_service_access_point_at( index );
+        if( NULL == ap )
+            continue;
+
+        if( '\0' == ap->ssid[ 0 ] )
+        {
+            size_t hidden_row = wifi_count;
+            for( size_t row = 0U; row < wifi_count; ++row )
+            {
+                if( wifi_rows[ row ].hidden )
+                {
+                    hidden_row = row;
+                    break;
+                }
+            }
+
+            if( hidden_row == wifi_count )
+            {
+                if( wifi_count >= HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS )
+                    continue;
+                wifi_rows[ wifi_count ].hidden = true;
+                wifi_rows[ wifi_count ].visible_bssid_count = 1U;
+                ++wifi_count;
+            }
+            else if( wifi_rows[ hidden_row ].visible_bssid_count < UINT8_MAX )
+                ++wifi_rows[ hidden_row ].visible_bssid_count;
+            continue;
+        }
+
+        size_t group = wifi_count;
+        for( size_t row = 0U; row < wifi_count; ++row )
+        {
+            if( wifi_rows[ row ].hidden )
+                continue;
+
+            const characterization_ap_view_t *representative =
+                characterization_service_access_point_find( wifi_rows[ row ].representative_bssid );
+            if( NULL != representative && representative->auth_mode == ap->auth_mode &&
+                0 == strcmp( representative->ssid, ap->ssid ) )
+            {
+                group = row;
+                break;
+            }
+        }
+
+        if( group == wifi_count )
+        {
+            if( wifi_count >= HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS )
+                continue;
+
+            memcpy( wifi_rows[ wifi_count ].representative_bssid,
+                    ap->bssid,
+                    sizeof( wifi_rows[ wifi_count ].representative_bssid ) );
+            wifi_rows[ wifi_count ].visible_bssid_count = 1U;
+            ++wifi_count;
+            continue;
+        }
+
+        if( wifi_rows[ group ].visible_bssid_count < UINT8_MAX )
+            ++wifi_rows[ group ].visible_bssid_count;
+
+        const characterization_ap_view_t *representative =
+            characterization_service_access_point_find( wifi_rows[ group ].representative_bssid );
+        if( better_wifi_representative( ap, representative ) )
+            memcpy( wifi_rows[ group ].representative_bssid,
+                    ap->bssid,
+                    sizeof( wifi_rows[ group ].representative_bssid ) );
+    }
+
+    const size_t max_offset = wifi_count > VISIBLE_ROWS ? wifi_count - VISIBLE_ROWS : 0U;
+    if( wifi_scroll_offset > max_offset )
+        wifi_scroll_offset = max_offset;
 }
 
 static void select_bssid( const uint8_t a_bssid[ 6 ] )
@@ -110,6 +211,73 @@ static void select_bssid( const uint8_t a_bssid[ 6 ] )
 
     memcpy( selected_bssid, a_bssid, sizeof( selected_bssid ) );
     selected_bssid_valid = true;
+}
+
+static void select_network( const characterization_ap_view_t *a_ap )
+{
+    if( NULL == a_ap )
+        return;
+
+    select_bssid( a_ap->bssid );
+    snprintf( selected_ssid, sizeof( selected_ssid ), "%s", a_ap->ssid );
+    selected_auth_mode = a_ap->auth_mode;
+}
+
+static const characterization_ap_view_t *selected_access_point( void )
+{
+    if( !selected_bssid_valid || '\0' == selected_ssid[ 0 ] )
+        return NULL;
+
+    const characterization_ap_view_t *selected = NULL;
+    for( size_t index = 0U; index < characterization_service_access_point_count(); ++index )
+    {
+        const characterization_ap_view_t *ap = characterization_service_access_point_at( index );
+        if( NULL == ap || ap->auth_mode != selected_auth_mode ||
+            0 != strcmp( ap->ssid, selected_ssid ) )
+            continue;
+
+        if( better_wifi_representative( ap, selected ) )
+            selected = ap;
+    }
+
+    if( NULL != selected )
+        select_bssid( selected->bssid );
+    return selected;
+}
+
+static void close_stale_wifi_views( void )
+{
+    if( !( detail_open || credential_view_open ) )
+        return;
+
+    if( NULL != selected_access_point() )
+        return;
+
+    detail_open = false;
+    credential_view_open = false;
+    selected_bssid_valid = false;
+    memset( selected_bssid, 0, sizeof( selected_bssid ) );
+    memset( selected_ssid, 0, sizeof( selected_ssid ) );
+    last_characterization_request = ESP_OK;
+}
+
+static void scroll_wifi_list( int a_rows )
+{
+    if( 0 == a_rows || wifi_count <= VISIBLE_ROWS )
+        return;
+
+    const size_t max_offset = wifi_count - VISIBLE_ROWS;
+    if( a_rows < 0 )
+    {
+        const size_t amount = (size_t)( -a_rows );
+        wifi_scroll_offset = amount > wifi_scroll_offset ? 0U : wifi_scroll_offset - amount;
+    }
+    else
+    {
+        const size_t amount = (size_t)a_rows;
+        wifi_scroll_offset =
+            amount > max_offset - wifi_scroll_offset ? max_offset : wifi_scroll_offset + amount;
+    }
 }
 
 static void draw_status_dot( int a_x, int a_y, uint16_t a_color )
@@ -123,24 +291,44 @@ static void draw_wifi_list( void )
     ui_tabs_draw( tab_labels, UI_TAB_COUNT, active_tab );
 
     size_t visible = wifi_count < VISIBLE_ROWS ? wifi_count : VISIBLE_ROWS;
-    for( size_t index = 0U; index < visible; ++index )
+    for( size_t row = 0U; row < visible; ++row )
     {
-        int y = TAB_BOTTOM + (int)( index * ROW_HEIGHT );
+        const size_t index = wifi_scroll_offset + row;
+        int y = TAB_BOTTOM + (int)( row * ROW_HEIGHT );
         display_fill_rect( 0,
                            y,
                            DISPLAY_WIDTH,
                            ROW_HEIGHT - 1,
-                           0U == index % 2U ? HOTSPOTTER_COLOR_SURFACE
-                                            : HOTSPOTTER_COLOR_SURFACE_ALT );
+                           0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
+                                          : HOTSPOTTER_COLOR_SURFACE_ALT );
 
-        const characterization_ap_view_t *ap = characterization_service_access_point_at( index );
+        const wifi_list_row_t *list_row = &wifi_rows[ index ];
+        if( list_row->hidden )
+        {
+            char hidden[ 25 ];
+            snprintf(
+                hidden, sizeof( hidden ), "<hidden> x%u", (unsigned)list_row->visible_bssid_count );
+            ui_draw_text( 22, y + 9, hidden, HOTSPOTTER_COLOR_MUTED, 1U );
+            ui_draw_text( 250, y + 9, "PASSIVE", HOTSPOTTER_COLOR_MUTED, 1U );
+            continue;
+        }
+
+        const characterization_ap_view_t *ap =
+            characterization_service_access_point_find( list_row->representative_bssid );
         if( NULL == ap )
             continue;
 
         draw_status_dot( 8, y + 10, status_color( ap->status ) );
 
-        char name[ 21 ];
-        snprintf( name, sizeof( name ), "%.20s", '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
+        char name[ 25 ];
+        if( list_row->visible_bssid_count > 1U )
+            snprintf( name,
+                      sizeof( name ),
+                      "%.17s x%u",
+                      ap->ssid,
+                      (unsigned)list_row->visible_bssid_count );
+        else
+            snprintf( name, sizeof( name ), "%.20s", ap->ssid );
         ui_draw_text( 22, y + 9, name, HOTSPOTTER_COLOR_TEXT, 1U );
 
         char rssi[ 15 ];
@@ -156,6 +344,18 @@ static void draw_wifi_list( void )
 
     if( 0U == wifi_count )
         ui_draw_text( 64, 112, "LOOKING FOR ACCESS POINTS", HOTSPOTTER_COLOR_MUTED, 1U );
+    else if( wifi_count > VISIBLE_ROWS )
+    {
+        char range[ 24 ];
+        const size_t end = wifi_scroll_offset + visible;
+        snprintf( range,
+                  sizeof( range ),
+                  "%u-%u/%u",
+                  (unsigned)( wifi_scroll_offset + 1U ),
+                  (unsigned)end,
+                  (unsigned)wifi_count );
+        ui_draw_text( 270, 12, range, HOTSPOTTER_COLOR_MUTED, 1U );
+    }
 }
 
 static void begin_credential_editor( const characterization_ap_view_t *a_ap )
@@ -201,9 +401,19 @@ static void save_credentials( void )
 
     characterization_service_profiles_changed();
     refresh_wifi_count();
-    select_bssid( credential_bssid );
     close_credential_editor();
-    last_characterization_request = characterization_service_request( selected_bssid );
+
+    const characterization_ap_view_t *ap = selected_access_point();
+    if( NULL != ap )
+        last_characterization_request = characterization_service_request( ap->bssid );
+    else
+    {
+        detail_open = false;
+        selected_bssid_valid = false;
+        memset( selected_bssid, 0, sizeof( selected_bssid ) );
+        memset( selected_ssid, 0, sizeof( selected_ssid ) );
+        last_characterization_request = ESP_ERR_NOT_FOUND;
+    }
 }
 
 static void draw_credential_editor( void )
@@ -244,6 +454,49 @@ static void draw_credential_editor( void )
     ui_button_draw( &save );
 }
 
+static void close_credential_view( void )
+{
+    credential_view_open = false;
+}
+
+static void draw_credential_view( void )
+{
+    display_clear( HOTSPOTTER_COLOR_BACKGROUND );
+    draw_header( "NETWORK CREDENTIALS" );
+
+    if( !selected_bssid_valid )
+        return;
+
+    const characterization_ap_view_t *ap =
+        characterization_service_access_point_find( selected_bssid );
+    if( NULL == ap || '\0' == ap->profile_id[ 0 ] )
+        return;
+
+    const hotspotter_network_profile_t *profile = profile_service_get( ap->profile_id );
+    if( NULL == profile )
+        return;
+
+    char line[ 80 ];
+    snprintf( line, sizeof( line ), "SSID: %.44s", profile->ssid );
+    ui_draw_text( 12, 56, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    snprintf( line, sizeof( line ), "SECURITY: %s", ap->security_label );
+    ui_draw_text( 12, 80, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+
+    ui_draw_text( 12, 112, "PASSWORD", HOTSPOTTER_COLOR_MUTED, 1U );
+    display_fill_rect( 12, 128, 296, 34, HOTSPOTTER_COLOR_SURFACE_ALT );
+    ui_draw_text( 20,
+                  140,
+                  '\0' != profile->password[ 0 ] ? profile->password : "<none>",
+                  HOTSPOTTER_COLOR_TEXT,
+                  1U );
+
+    ui_draw_text( 12, 172, "Stored in internal LittleFS", HOTSPOTTER_COLOR_MUTED, 1U );
+
+    const ui_button_t close = { 92, 194, 136, 34, "CLOSE", true };
+    ui_button_draw( &close );
+}
+
 static void draw_wifi_detail( void )
 {
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
@@ -264,15 +517,38 @@ static void draw_wifi_detail( void )
     snprintf( line, sizeof( line ), "SSID: %.44s", '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
     ui_draw_text( 10, 66, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
-    snprintf( line,
-              sizeof( line ),
-              "BSSID: %02X:%02X:%02X:%02X:%02X:%02X",
-              ap->bssid[ 0 ],
-              ap->bssid[ 1 ],
-              ap->bssid[ 2 ],
-              ap->bssid[ 3 ],
-              ap->bssid[ 4 ],
-              ap->bssid[ 5 ] );
+    uint8_t visible_bssid_count = 1U;
+    for( size_t row = 0U; row < wifi_count; ++row )
+    {
+        if( !wifi_rows[ row ].hidden &&
+            0 == memcmp( wifi_rows[ row ].representative_bssid, ap->bssid, sizeof( ap->bssid ) ) )
+        {
+            visible_bssid_count = wifi_rows[ row ].visible_bssid_count;
+            break;
+        }
+    }
+
+    if( visible_bssid_count > 1U )
+        snprintf( line,
+                  sizeof( line ),
+                  "PREFERRED BSSID (%u APs): %02X:%02X:%02X:%02X:%02X:%02X",
+                  visible_bssid_count,
+                  ap->bssid[ 0 ],
+                  ap->bssid[ 1 ],
+                  ap->bssid[ 2 ],
+                  ap->bssid[ 3 ],
+                  ap->bssid[ 4 ],
+                  ap->bssid[ 5 ] );
+    else
+        snprintf( line,
+                  sizeof( line ),
+                  "BSSID: %02X:%02X:%02X:%02X:%02X:%02X",
+                  ap->bssid[ 0 ],
+                  ap->bssid[ 1 ],
+                  ap->bssid[ 2 ],
+                  ap->bssid[ 3 ],
+                  ap->bssid[ 4 ],
+                  ap->bssid[ 5 ] );
     ui_draw_text( 10, 86, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     snprintf( line, sizeof( line ), "SIGNAL: %d dBm   CHANNEL: %u", ap->rssi_dbm, ap->channel );
@@ -287,20 +563,28 @@ static void draw_wifi_detail( void )
         ui_draw_text(
             10, 148, "Characterization engine pending implementation", HOTSPOTTER_COLOR_MUTED, 1U );
 
-    const ui_button_t back = { 10, 188, 90, 38, "BACK", true };
+    const ui_button_t back = { 10, 188, 76, 38, "BACK", true };
+    const bool has_credentials = '\0' != ap->profile_id[ 0 ];
     const bool can_add_credentials =
         !ap->eligible && WIFI_AUTH_OPEN != ap->auth_mode && '\0' != ap->ssid[ 0 ];
-    const ui_button_t action = {
-        112,
+    const ui_button_t credentials = {
+        94,
         188,
-        198,
+        102,
         38,
-        ap->characterization_pending ? "CHECKING..."
-        : ap->eligible               ? "RECHARACTERIZE"
-                                     : "ADD CREDENTIALS",
-        !ap->characterization_pending && ( ap->eligible || can_add_credentials ),
+        has_credentials ? "CREDENTIALS" : "ADD CREDS",
+        has_credentials || can_add_credentials,
+    };
+    const ui_button_t action = {
+        204,
+        188,
+        106,
+        38,
+        ap->characterization_pending ? "CHECKING" : "RECHECK",
+        !ap->characterization_pending && ap->eligible,
     };
     ui_button_draw( &back );
+    ui_button_draw( &credentials );
     ui_button_draw( &action );
 }
 
@@ -401,6 +685,8 @@ static void render( void )
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
     if( credential_editor_open )
         draw_credential_editor();
+    else if( credential_view_open )
+        draw_credential_view();
     else if( detail_open )
         draw_wifi_detail();
     else if( UI_TAB_WIFI == active_tab )
@@ -429,6 +715,14 @@ static void handle_credential_tap( uint16_t a_x, uint16_t a_y )
 
 static void handle_tap( uint16_t a_x, uint16_t a_y )
 {
+    if( credential_view_open )
+    {
+        const ui_button_t close = { 92, 194, 136, 34, "CLOSE", true };
+        if( ui_button_hit( &close, a_x, a_y ) )
+            close_credential_view();
+        return;
+    }
+
     if( credential_editor_open )
     {
         handle_credential_tap( a_x, a_y );
@@ -437,21 +731,26 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 
     if( detail_open )
     {
-        const ui_button_t back = { 10, 188, 90, 38, "BACK", true };
-        const characterization_ap_view_t *ap =
-            selected_bssid_valid ? characterization_service_access_point_find( selected_bssid )
-                                 : NULL;
+        const ui_button_t back = { 10, 188, 76, 38, "BACK", true };
+        const characterization_ap_view_t *ap = selected_access_point();
+        const bool has_credentials = NULL != ap && '\0' != ap->profile_id[ 0 ];
         const bool can_add_credentials =
             NULL != ap && !ap->eligible && WIFI_AUTH_OPEN != ap->auth_mode && '\0' != ap->ssid[ 0 ];
-        const ui_button_t action = {
-            112,
+        const ui_button_t credentials = {
+            94,
             188,
-            198,
+            102,
             38,
-            NULL != ap && ap->characterization_pending ? "CHECKING..."
-            : NULL != ap && ap->eligible               ? "RECHARACTERIZE"
-                                                       : "ADD CREDENTIALS",
-            NULL != ap && !ap->characterization_pending && ( ap->eligible || can_add_credentials ),
+            has_credentials ? "CREDENTIALS" : "ADD CREDS",
+            has_credentials || can_add_credentials,
+        };
+        const ui_button_t action = {
+            204,
+            188,
+            106,
+            38,
+            NULL != ap && ap->characterization_pending ? "CHECKING" : "RECHECK",
+            NULL != ap && !ap->characterization_pending && ap->eligible,
         };
 
         if( ui_button_hit( &back, a_x, a_y ) )
@@ -459,13 +758,15 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             detail_open = false;
             last_characterization_request = ESP_OK;
         }
-        else if( NULL != ap && ui_button_hit( &action, a_x, a_y ) )
+        else if( NULL != ap && ui_button_hit( &credentials, a_x, a_y ) )
         {
-            if( ap->eligible )
-                last_characterization_request = characterization_service_request( ap->bssid );
+            if( has_credentials )
+                credential_view_open = true;
             else
                 begin_credential_editor( ap );
         }
+        else if( NULL != ap && ui_button_hit( &action, a_x, a_y ) )
+            last_characterization_request = characterization_service_request( ap->bssid );
         return;
     }
 
@@ -483,13 +784,18 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     if( UI_TAB_WIFI == active_tab && a_y >= TAB_BOTTOM )
     {
         size_t row = ( a_y - TAB_BOTTOM ) / ROW_HEIGHT;
-        if( row < wifi_count && row < VISIBLE_ROWS )
+        if( row < VISIBLE_ROWS && wifi_scroll_offset + row < wifi_count )
         {
-            const characterization_ap_view_t *ap = characterization_service_access_point_at( row );
+            const wifi_list_row_t *list_row = &wifi_rows[ wifi_scroll_offset + row ];
+            if( list_row->hidden )
+                return;
+
+            const characterization_ap_view_t *ap =
+                characterization_service_access_point_find( list_row->representative_bssid );
             if( NULL == ap )
                 return;
 
-            select_bssid( ap->bssid );
+            select_network( ap );
             detail_open = true;
             last_characterization_request = ESP_OK;
         }
@@ -504,8 +810,20 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 
 static void handle_input_event( const input_event_t *a_event )
 {
-    if( NULL == a_event || !credential_editor_open )
+    if( NULL == a_event )
         return;
+
+    if( !credential_editor_open )
+    {
+        if( !detail_open && !credential_view_open && UI_TAB_WIFI == active_tab )
+        {
+            if( INPUT_UP == a_event->type )
+                scroll_wifi_list( -1 );
+            else if( INPUT_DOWN == a_event->type )
+                scroll_wifi_list( 1 );
+        }
+        return;
+    }
 
     if( INPUT_BACK == a_event->type )
     {
@@ -547,8 +865,12 @@ esp_err_t hotspotter_ui_init( void )
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE, false );
     detail_open = false;
     credential_editor_open = false;
+    credential_view_open = false;
     memset( selected_bssid, 0, sizeof( selected_bssid ) );
     selected_bssid_valid = false;
+    memset( selected_ssid, 0, sizeof( selected_ssid ) );
+    selected_auth_mode = WIFI_AUTH_OPEN;
+    wifi_scroll_offset = 0U;
     last_characterization_request = ESP_OK;
     refresh_wifi_count();
     render();
@@ -558,6 +880,7 @@ esp_err_t hotspotter_ui_init( void )
 void hotspotter_ui_poll( void )
 {
     refresh_wifi_count();
+    close_stale_wifi_views();
 
     input_event_t input_event;
     while( input_get( &input_event ) )
@@ -568,6 +891,14 @@ void hotspotter_ui_poll( void )
     {
         if( GESTURE_TAP == gesture.type )
             handle_tap( gesture.end_x, gesture.end_y );
+        else if( !detail_open && !credential_editor_open && !credential_view_open &&
+                 UI_TAB_WIFI == active_tab )
+        {
+            if( GESTURE_SWIPE_UP == gesture.type )
+                scroll_wifi_list( 1 );
+            else if( GESTURE_SWIPE_DOWN == gesture.type )
+                scroll_wifi_list( -1 );
+        }
     }
 
     static int64_t last_render_us;

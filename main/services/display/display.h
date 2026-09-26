@@ -21,3 +21,4 @@ void display_fill_rect( int x, int y, int width, int height, uint16_t rgb565 );
 esp_err_t display_write_rect(
     int x, int y, int width, int height, const uint16_t *pixels, size_t pixel_count );
 esp_err_t display_present( void );
+void display_poll( void );

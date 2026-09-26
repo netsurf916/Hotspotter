@@ -57,6 +57,8 @@ BSSID is a strong practical identifier but not a cryptographic identity; it can 
 
 A **network** groups facts meaningful above one radio, such as SSID, security mode, relationships among BSSIDs, historical usability, and association with a user profile.
 
+SSID/security grouping is a presentation projection only. The characterization service continues to expose every currently visible BSSID independently so characterization, connectivity selection, observation sessions, geographic aggregates, and persistent history remain AP-specific. The Wi-Fi UI groups named APs with the same non-hidden SSID and advertised security mode, choosing the best-characterized member and then strongest RSSI as the current representative. All currently visible hidden-SSID APs are collapsed into one non-actionable `<hidden> xN` row to avoid consuming list space before they can be meaningfully identified. The Wi-Fi list is scrollable, and presentation selection tracks the logical network as well as the current representative BSSID so representative changes do not strand the detail UI. If the selected network disappears entirely, detail/credential views are dismissed back to the list rather than retaining a dead record.
+
 ### Network profile
 
 A **profile** represents configured/user-supplied knowledge, not observed evidence. It may contain match criteria, a credential reference, known/trusted marker, expected TLS identity, probe policy, and a user label.
@@ -231,7 +233,11 @@ Touch is primary. Keyboard remains supported where useful; trackball plumbing sh
 
 ### Visual identity
 
-Firmware UI primitives use a shared Hotspotter theme derived from the project logo rather than screen-local colors. Dark charcoal/green surfaces form the base, vivid green is the primary brand/action accent, yellow is reserved for caution/limited-connectivity semantics, and red is reserved for unavailable/error semantics. The web flasher follows the same palette and visual hierarchy.
+Firmware UI primitives use a shared Hotspotter theme derived from the project logo rather than screen-local colors. Dark charcoal/green surfaces form the base. Saturated green, yellow, and red are used sparingly for text, compact status indicators, and small accents rather than large filled backgrounds; controls and navigation retain subdued dark surfaces for visual comfort. The web flasher follows the same palette and visual hierarchy.
+
+Burn-in mitigation belongs to the reusable display layer. The logical framebuffer remains a stable 320x240 coordinate space while presentation moves through a deterministic one-pixel nine-position pattern every 30 seconds. The display service schedules the re-presentation even for otherwise static screens; newly exposed edge pixels are black.
+
+Screen-off is fail-dark. The backlight is disabled before panel display-off/sleep is attempted, and a panel low-power failure must not restore brightness to a retained static image. The retained logical framebuffer is presented again only when the display is explicitly woken.
 
 ## Security and privacy
 

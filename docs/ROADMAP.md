@@ -21,16 +21,16 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Import keyboard input and retained trackball/select path from CaMo.
 - [x] Import GPS/NMEA + UTC time foundation from CaMo; fix-accuracy enrichment remains.
 - [x] Add passive Wi-Fi scan service retaining SSID/BSSID/RSSI/channel/security.
-- [ ] In-memory AP/network model keyed primarily by BSSID.
-- [x] Add initial tabbed touch UI, AP list/detail view, project theme, and textual security badges.
+- [ ] Complete in-memory AP/network model keyed primarily by BSSID; current service enumeration remains per-BSSID and SSID/security grouping is UI-only.
+- [x] Add initial tabbed touch UI, grouped network list/AP detail view, project theme, and textual security badges.
 - [ ] Observation-session tracking with missed-scan grace period.
 
 ## Phase 2 - characterization service / engine
 
 - [x] Establish characterization service API and semantic AP view boundary; full observation/event model remains.
-- [ ] Characterization command scheduler.
-- [ ] Eligibility policy: open or credential-backed only.
-- [ ] Single-flight station association workflow.
+- [x] Initial characterization command scheduler with visible-BSSID queueing; retry/backoff and observation-session grace remain.
+- [x] Baseline eligibility policy: visible named open or credential-backed APs only.
+- [x] Single-flight station association workflow.
 - [ ] DHCP evidence.
 - [ ] Minimal DNS + outbound HTTPS/TCP viability probes.
 - [ ] Green/yellow/red derivation.
@@ -69,7 +69,7 @@ README/Architecture/Characterization describe the accepted baseline.
 
 ## Phase 5 - travel UX
 
-- [x] Establish Hotspotter logo-derived firmware/web visual theme.
+- [x] Establish Hotspotter logo-derived firmware/web visual theme.\n- [x] Add reusable 30-second one-pixel display wander and fail-dark screen-off behavior.
 
 - [ ] Green-first/yellow-second prioritization when screen space is limited.
 - [ ] Configurable sorting: RSSI, status, known, last success, etc.

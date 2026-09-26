@@ -32,7 +32,7 @@ One missing scan must not cause departure. Departure requires absence for a conf
 
 ## First characterization
 
-When an eligible AP is observed and no successful characterization exists, it may be characterized automatically.
+When an eligible AP is observed and no successful characterization exists, it is queued for automatic characterization. The queue is BSSID-specific and contains only currently visible APs.
 
 ### Red/uncharacterized retries
 
@@ -144,9 +144,12 @@ Do not:
 
 At minimum:
 
+- passive scans continuously feed eligible, uncharacterized visible BSSIDs into the characterization queue;
+- queued BSSIDs are removed when they are no longer present in the latest completed scan;
 - only one characterization owns the Wi-Fi station workflow at a time;
 - automatic red/uncharacterized retries are rate-limited;
 - dense environments must not cause an association storm;
+- passive scanning gets opportunities between characterization jobs so stale queued BSSIDs can expire;
 - manual requests receive priority over automatic background attempts.
 
 Exact budgets are tuning items.

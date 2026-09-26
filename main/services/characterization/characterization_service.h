@@ -39,6 +39,7 @@ typedef struct
     bool user_added;
     char profile_id[ 32 ];
     bool captive_portal;
+    bool characterization_queued;
     bool characterization_pending;
     uint32_t last_validated_age_seconds;
 } characterization_ap_view_t;
@@ -49,11 +50,15 @@ esp_err_t characterization_service_init( void );
 /** @brief Advance passive observation/model work owned by the service. */
 void characterization_service_poll( void );
 
-/** @brief Number of currently visible AP views. */
+/** @brief Number of currently visible BSSID-specific AP views. */
 size_t characterization_service_access_point_count( void );
 
 /**
- * @brief Borrow one currently visible AP view in presentation order.
+ * @brief Borrow one currently visible BSSID-specific AP view.
+ *
+ * Presentation grouping is intentionally outside the characterization service
+ * so AP-specific evidence, history, scheduling, and connectivity selection
+ * always operate on the complete per-BSSID dataset.
  *
  * The pointer is service-owned and valid until the next characterization
  * service poll or explicit model mutation.

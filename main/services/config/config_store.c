@@ -46,11 +46,8 @@ esp_err_t config_store_init( void )
     return init_nvs();
 }
 
-esp_err_t config_store_read( const char *a_scope,
-                             const char *a_key,
-                             void *a_value,
-                             size_t a_capacity,
-                             size_t *a_length )
+esp_err_t config_store_read(
+    const char *a_scope, const char *a_key, void *a_value, size_t a_capacity, size_t *a_length )
 {
     if( NULL == a_key || '\0' == a_key[ 0 ] || NULL == a_value || 0U == a_capacity ||
         NULL == a_length )
@@ -68,10 +65,8 @@ esp_err_t config_store_read( const char *a_scope,
     return result;
 }
 
-esp_err_t config_store_write( const char *a_scope,
-                              const char *a_key,
-                              const void *a_value,
-                              size_t a_length )
+esp_err_t
+config_store_write( const char *a_scope, const char *a_key, const void *a_value, size_t a_length )
 {
     if( NULL == a_key || '\0' == a_key[ 0 ] || ( NULL == a_value && 0U != a_length ) )
         return ESP_ERR_INVALID_ARG;

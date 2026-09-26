@@ -130,7 +130,7 @@ esp_err_t persistent_store_init( void )
     const esp_vfs_littlefs_conf_t config = {
         .base_path = INTERNAL_STORAGE_ROOT,
         .partition_label = "storage",
-        .format_if_mount_failed = false,
+        .format_if_mount_failed = true,
         .dont_mount = false,
     };
 

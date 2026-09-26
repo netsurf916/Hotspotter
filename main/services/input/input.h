@@ -27,6 +27,7 @@ esp_err_t input_init( void );
 void input_poll( void );
 bool input_get( input_event_t *event );
 bool input_activity_pending( void );
+void input_consume_wake( void );
 void input_set_trackball_enabled( bool enabled );
 bool input_trackball_enabled( void );
 void input_primary_select_suspend( void );

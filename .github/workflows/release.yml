@@ -1,0 +1,250 @@
+name: Prepare firmware release
+
+run-name: Prepare ${{ inputs.version }} from ${{ inputs.source_ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version in vX.Y.Z form, for example v0.1.0
+        required: true
+        type: string
+      source_ref:
+        description: Commit, tag, or branch to release; it must belong to main
+        required: true
+        default: main
+        type: string
+      prerelease:
+        description: Mark the draft as a prerelease
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hotspotter-release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate release request
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Validate version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 - "$VERSION" <<'PY'
+          import sys
+
+          from tools.package_release import PackagingError, validate_release_version
+
+          try:
+              validate_release_version(sys.argv[1])
+          except PackagingError as error:
+              print(error, file=sys.stderr)
+              raise SystemExit(1) from error
+          PY
+          if git show-ref --verify --quiet "refs/tags/$VERSION"; then
+            echo "Tag $VERSION already exists" >&2
+            exit 1
+          fi
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release $VERSION already exists" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve and validate source
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          encoded_ref=$(jq -rn --arg value "$SOURCE_REF" '$value | @uri')
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$encoded_ref" --jq .sha)
+          git fetch origin main --tags --force
+          git cat-file -e "$commit^{commit}" 2>/dev/null || git fetch origin "$commit"
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "$SOURCE_REF resolves to $commit, which is not part of main" >&2
+            exit 1
+          fi
+
+          latest_tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [[ -n "$latest_tag" ]]; then
+            git fetch origin "refs/tags/$latest_tag:refs/tags/$latest_tag" --force
+            if [[ "$(git rev-list --count "$latest_tag..$commit")" -eq 0 ]]; then
+              echo "$commit contains no commits after the latest published release $latest_tag" >&2
+              exit 1
+            fi
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+  formatting:
+    name: Formatting and packaging tests
+    needs: validate
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+
+      - name: Install clang-format 18
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-format-18
+
+      - name: Check complete C formatting
+        run: python3 tools/check_format.py --all
+
+      - name: Test release packager
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+
+  build:
+    name: Build release bundle
+    needs: validate
+    runs-on: ubuntu-latest
+    container: espressif/idf:release-v6.1
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          fetch-depth: 0
+
+      - name: Build and package ESP32-S3 firmware
+        shell: bash
+        env:
+          COMMIT: ${{ needs.validate.outputs.commit }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          idf_version=$(idf.py --version)
+          project_version="${VERSION#v}"
+          idf.py -DHOTSPOTTER_FORMAT_CHECK=OFF set-target esp32s3
+          idf.py -DHOTSPOTTER_FORMAT_CHECK=OFF -DPROJECT_VER="$project_version" build
+          idf.py -DHOTSPOTTER_FORMAT_CHECK=OFF merge-bin -o hotspotter-full.bin -f raw
+          python3 tools/package_release.py \
+            --build-dir build \
+            --merged-image build/hotspotter-full.bin \
+            --output-dir dist \
+            --version "$VERSION" \
+            --commit "$COMMIT" \
+            --idf-version "$idf_version"
+
+      - name: Upload verified release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: hotspotter-${{ needs.validate.outputs.version }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 30
+
+  draft:
+    name: Create draft GitHub Release
+    needs:
+      - validate
+      - formatting
+      - build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          fetch-depth: 0
+
+      - name: Download verified release bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: hotspotter-${{ needs.validate.outputs.version }}
+          path: dist
+
+      - name: Create release tag and draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.validate.outputs.commit }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          prerelease=()
+          if [[ "$PRERELEASE" == "true" ]]; then
+            prerelease+=(--prerelease)
+          fi
+
+          cleanup_tag=false
+          cleanup() {
+            if [[ "$cleanup_tag" != "true" ]]; then
+              return
+            fi
+
+            # gh creates the draft and uploads assets in separate API calls. If
+            # the draft already exists, preserve its semantic tag even when a
+            # later asset upload fails so the partial release remains coherent.
+            if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Preserving $VERSION because a GitHub Release already exists"
+              return
+            fi
+
+            # Delete only the exact tag this job created. The lease makes the
+            # ownership check and deletion atomic with respect to remote changes.
+            git push --force-with-lease="refs/tags/$VERSION:$COMMIT" \
+              origin ":refs/tags/$VERSION" || true
+          }
+          trap cleanup EXIT
+
+          git tag "$VERSION" "$COMMIT"
+          # Create the remote tag only if it is still absent. This closes the race
+          # between validation and publication without taking ownership of a tag
+          # another maintainer may have created in the meantime.
+          git push --force-with-lease="refs/tags/$VERSION:" origin "refs/tags/$VERSION"
+          cleanup_tag=true
+
+          gh release create "$VERSION" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "Hotspotter $VERSION" \
+            --draft \
+            --fail-on-no-commits \
+            --generate-notes \
+            "${prerelease[@]}"
+
+          # Draft releases use a temporary untagged-* web URL until publication,
+          # even when the semantic Git tag already exists. Verify the API binding
+          # rather than treating that temporary URL as the release identity.
+          release_tag=$(gh release view "$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --json tagName \
+            --jq .tagName)
+          if [[ "$release_tag" != "$VERSION" ]]; then
+            echo "Draft release is bound to $release_tag instead of $VERSION" >&2
+            exit 1
+          fi
+
+          remote_commit=$(git ls-remote origin "refs/tags/$VERSION" | cut -f1)
+          if [[ "$remote_commit" != "$COMMIT" ]]; then
+            echo "Remote tag $VERSION points to $remote_commit instead of $COMMIT" >&2
+            exit 1
+          fi
+
+          echo "Draft release verified for $VERSION at $COMMIT"
+          echo "After publication: https://github.com/$GITHUB_REPOSITORY/releases/tag/$VERSION"
+
+          cleanup_tag=false
+          trap - EXIT

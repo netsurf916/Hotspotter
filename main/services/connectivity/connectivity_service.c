@@ -8,6 +8,7 @@
 #include "connectivity_service.h"
 
 #include "services/characterization/characterization_service.h"
+#include "services/profile/profile_service.h"
 #include "services/wireless/wifi_service.h"
 
 #include <string.h>
@@ -144,13 +145,38 @@ void connectivity_service_poll( void )
         return;
     }
 
-    /*
-     * Actual association requires a credential/profile resolver. Until that
-     * service lands, the broker exposes selection without bypassing the
-     * characterization/profile abstractions.
-     */
-    status.state = CONNECTIVITY_SELECTING;
-    status.error = ESP_ERR_NOT_SUPPORTED;
+    if( HOTSPOTTER_WIFI_CONNECTED == wifi.state )
+    {
+        status.state = CONNECTIVITY_CONNECTING;
+        status.error = wifi_service_disconnect();
+        return;
+    }
+
+    if( HOTSPOTTER_WIFI_CONNECTING == wifi.state || HOTSPOTTER_WIFI_SCANNING == wifi.state )
+    {
+        status.state = CONNECTIVITY_CONNECTING;
+        status.error = ESP_OK;
+        return;
+    }
+
+    const char *password = "";
+    hotspotter_network_profile_t profile;
+    if( candidate->user_added )
+    {
+        const esp_err_t profile_result = profile_service_get( candidate->profile_id, &profile );
+        if( ESP_OK != profile_result )
+        {
+            status.state = CONNECTIVITY_FAILED;
+            status.error = profile_result;
+            return;
+        }
+        password = profile.password;
+    }
+
+    status.state = CONNECTIVITY_CONNECTING;
+    status.error = wifi_service_connect( candidate->ssid, candidate->bssid, password );
+    if( ESP_OK != status.error )
+        status.state = CONNECTIVITY_FAILED;
 }
 
 esp_err_t connectivity_service_request( connectivity_client_t a_client )

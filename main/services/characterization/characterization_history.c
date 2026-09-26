@@ -222,10 +222,8 @@ static esp_err_t ensure_database_open( void )
 
     if( ESP_OK == result )
     {
-        const int open_result = sqlite3_open_v2( HISTORY_DATABASE_PATH,
-                                                 &database,
-                                                 SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE,
-                                                 NULL );
+        const int open_result = sqlite3_open_v2(
+            HISTORY_DATABASE_PATH, &database, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL );
         if( SQLITE_OK != open_result )
         {
             ESP_LOGE( TAG,
@@ -268,8 +266,7 @@ static esp_err_t bind_bssid( sqlite3_stmt *a_statement, int a_index, const uint8
 {
     if( NULL == a_statement || NULL == a_bssid )
         return ESP_ERR_INVALID_ARG;
-    return sqlite_result(
-        sqlite3_bind_blob( a_statement, a_index, a_bssid, 6, SQLITE_TRANSIENT ) );
+    return sqlite_result( sqlite3_bind_blob( a_statement, a_index, a_bssid, 6, SQLITE_TRANSIENT ) );
 }
 
 static esp_err_t bind_u32( sqlite3_stmt *a_statement, int a_index, uint32_t a_value )
@@ -307,9 +304,8 @@ static esp_err_t execute_statement( sqlite3_stmt *a_statement )
     return ESP_OK;
 }
 
-static esp_err_t upsert_access_point( const uint8_t a_bssid[ 6 ],
-                                      int64_t a_epoch,
-                                      int8_t a_rssi_dbm )
+static esp_err_t
+upsert_access_point( const uint8_t a_bssid[ 6 ], int64_t a_epoch, int8_t a_rssi_dbm )
 {
     static const char *sql =
         "INSERT INTO access_points("
@@ -371,7 +367,8 @@ static esp_err_t find_active_epoch( const uint8_t a_bssid[ 6 ], active_epoch_t *
     memset( a_epoch, 0, sizeof( *a_epoch ) );
     a_epoch->id = sqlite3_column_int64( statement, 0 );
     const unsigned char *ssid = sqlite3_column_text( statement, 1 );
-    snprintf( a_epoch->ssid, sizeof( a_epoch->ssid ), "%s", NULL != ssid ? (const char *)ssid : "" );
+    snprintf(
+        a_epoch->ssid, sizeof( a_epoch->ssid ), "%s", NULL != ssid ? (const char *)ssid : "" );
     a_epoch->auth_mode = sqlite3_column_int( statement, 2 );
     a_epoch->network_config_valid = 0 != sqlite3_column_int( statement, 3 );
     a_epoch->network.client_ip = (uint32_t)sqlite3_column_int64( statement, 4 );
@@ -476,14 +473,11 @@ static esp_err_t update_network_config( int64_t a_id,
     return result;
 }
 
-static esp_err_t update_characterization( int64_t a_id,
-                                          uint8_t a_status,
-                                          int8_t a_rssi_dbm,
-                                          int64_t a_epoch )
+static esp_err_t
+update_characterization( int64_t a_id, uint8_t a_status, int8_t a_rssi_dbm, int64_t a_epoch )
 {
-    static const char *sql =
-        "UPDATE config_epochs SET last_status=?1,validated_at=?2,"
-        "success_count=success_count+1,rssi_last=?3 WHERE id=?4;";
+    static const char *sql = "UPDATE config_epochs SET last_status=?1,validated_at=?2,"
+                             "success_count=success_count+1,rssi_last=?3 WHERE id=?4;";
 
     sqlite3_stmt *statement = NULL;
     esp_err_t result = prepare( sql, &statement );
@@ -501,9 +495,8 @@ static esp_err_t update_characterization( int64_t a_id,
     return result;
 }
 
-static esp_err_t update_geography( const uint8_t a_bssid[ 6 ],
-                                   double a_latitude,
-                                   double a_longitude )
+static esp_err_t
+update_geography( const uint8_t a_bssid[ 6 ], double a_latitude, double a_longitude )
 {
     static const char *sql =
         "UPDATE access_points SET "
@@ -536,11 +529,8 @@ static void append_reason( char *a_buffer, size_t a_capacity, const char *a_reas
     if( length >= a_capacity - 1U )
         return;
 
-    (void)snprintf( &a_buffer[ length ],
-                    a_capacity - length,
-                    "%s%s",
-                    0U < length ? "," : "",
-                    a_reason );
+    (void)snprintf(
+        &a_buffer[ length ], a_capacity - length, "%s%s", 0U < length ? "," : "", a_reason );
 }
 
 static bool network_materially_changed( const characterization_network_config_t *a_left,
@@ -618,10 +608,9 @@ esp_err_t characterization_history_load( const uint8_t a_bssid[ 6 ],
     if( !storage_io_acquire( STORAGE_WAIT_FOREVER ) )
         return ESP_ERR_NO_MEM;
 
-    static const char *sql =
-        "SELECT last_status,validated_at FROM config_epochs "
-        "WHERE bssid=?1 AND ended_at IS NULL AND ssid=?2 AND auth_mode=?3 "
-        "AND last_status IN (1,2) LIMIT 1;";
+    static const char *sql = "SELECT last_status,validated_at FROM config_epochs "
+                             "WHERE bssid=?1 AND ended_at IS NULL AND ssid=?2 AND auth_mode=?3 "
+                             "AND last_status IN (1,2) LIMIT 1;";
 
     sqlite3_stmt *statement = NULL;
     result = prepare( sql, &statement );
@@ -679,8 +668,7 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
     {
         const esp_err_t find_result = find_active_epoch( a_bssid, &existing );
         if( ESP_ERR_NOT_FOUND == find_result )
-            result = insert_epoch(
-                a_bssid, a_ssid, a_auth_mode, a_network, epoch, &epoch_id );
+            result = insert_epoch( a_bssid, a_ssid, a_auth_mode, a_network, epoch, &epoch_id );
         else if( ESP_OK != find_result )
             result = find_result;
         else
@@ -688,9 +676,8 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
             epoch_id = existing.id;
             const bool identity_changed =
                 0 != strcmp( existing.ssid, a_ssid ) || existing.auth_mode != (int)a_auth_mode;
-            const bool network_changed =
-                existing.network_config_valid &&
-                network_materially_changed( &existing.network, a_network );
+            const bool network_changed = existing.network_config_valid &&
+                                         network_materially_changed( &existing.network, a_network );
 
             if( identity_changed || network_changed )
             {
@@ -699,8 +686,8 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
                     &existing, a_ssid, a_auth_mode, a_network, reason, sizeof( reason ) );
                 result = close_epoch( existing.id, epoch, reason );
                 if( ESP_OK == result )
-                    result = insert_epoch(
-                        a_bssid, a_ssid, a_auth_mode, a_network, epoch, &epoch_id );
+                    result =
+                        insert_epoch( a_bssid, a_ssid, a_auth_mode, a_network, epoch, &epoch_id );
             }
             else
                 result = update_network_config( epoch_id, a_network );

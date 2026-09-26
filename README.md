@@ -128,5 +128,5 @@ MIT
 
 ## Firmware delivery
 
-Hotspotter uses the same release lifecycle pattern as RFScout: successful main/PR builds produce short-lived candidate bundles, GitHub Releases provide durable versioned bundles, GitHub Pages hosts the browser flasher, and the same Pages inventory generates the on-device OTA catalog. Clean installs use a combined image from offset 0; OTA uses the application-only image and the A/B partition layout with ESP-IDF rollback enabled.
+Hotspotter uses the same release lifecycle pattern as RFScout: successful main/PR builds produce short-lived candidate bundles, GitHub Releases provide durable versioned bundles, GitHub Pages hosts the browser flasher, and the same Pages inventory generates the on-device OTA catalog. The Updates tab performs ordinary stable-release checks and also exposes explicit compatible build selection for current main, open PR candidates, prepared drafts, prereleases, and published releases. OTA streams the application-only image into the inactive A/B slot, verifies it before boot selection, then reboots; first-boot confirmation preserves ESP-IDF rollback behavior. Clean installs and recovery use the combined image from offset 0.
 

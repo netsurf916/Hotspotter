@@ -105,12 +105,50 @@ static int compare_views( const characterization_ap_view_t *a_left,
     return memcmp( a_left->bssid, a_right->bssid, sizeof( a_left->bssid ) );
 }
 
+static bool same_network_group( const characterization_ap_view_t *a_left,
+                                const characterization_ap_view_t *a_right )
+{
+    if( NULL == a_left || NULL == a_right || '\0' == a_left->ssid[ 0 ] ||
+        '\0' == a_right->ssid[ 0 ] )
+        return false;
+
+    return a_left->auth_mode == a_right->auth_mode && 0 == strcmp( a_left->ssid, a_right->ssid );
+}
+
 static void rebuild_order( void )
 {
     view_count = 0U;
     for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
     {
-        if( entries[ index ].occupied && entries[ index ].present )
+        if( entries[ index ].occupied )
+            entries[ index ].view.visible_bssid_count = entries[ index ].present ? 1U : 0U;
+    }
+
+    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    {
+        if( !entries[ index ].occupied || !entries[ index ].present )
+            continue;
+
+        size_t group = 0U;
+        for( ; group < view_count; ++group )
+        {
+            characterization_entry_t *representative = &entries[ view_order[ group ] ];
+            if( !same_network_group( &entries[ index ].view, &representative->view ) )
+                continue;
+
+            const uint8_t count = representative->view.visible_bssid_count + 1U;
+            if( compare_views( &entries[ index ].view, &representative->view ) < 0 )
+            {
+                entries[ index ].view.visible_bssid_count = count;
+                representative->view.visible_bssid_count = 1U;
+                view_order[ group ] = (uint8_t)index;
+            }
+            else
+                representative->view.visible_bssid_count = count;
+            break;
+        }
+
+        if( group == view_count )
             view_order[ view_count++ ] = (uint8_t)index;
     }
 

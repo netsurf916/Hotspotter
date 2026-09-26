@@ -74,6 +74,23 @@ static void sort_views( void )
     }
 }
 
+static void apply_profile_metadata( characterization_ap_view_t *a_view )
+{
+    if( NULL == a_view )
+        return;
+
+    hotspotter_network_profile_t profile;
+    const bool has_profile =
+        ESP_OK == profile_service_find( a_view->ssid, a_view->auth_mode, &profile );
+
+    a_view->eligible = is_open( a_view->auth_mode ) || has_profile;
+    a_view->known = has_profile;
+    a_view->user_added = has_profile && profile.user_added;
+    memset( a_view->profile_id, 0, sizeof( a_view->profile_id ) );
+    if( has_profile )
+        snprintf( a_view->profile_id, sizeof( a_view->profile_id ), "%s", profile.id );
+}
+
 static void refresh_observations( void )
 {
     hotspotter_wifi_status_t status;
@@ -99,16 +116,9 @@ static void refresh_observations( void )
         memcpy( view->bssid, observation->bssid, sizeof( view->bssid ) );
         view->rssi_dbm = observation->rssi_dbm;
         view->channel = observation->channel;
+        view->auth_mode = observation->auth_mode;
         view->security_label = security_label( observation->auth_mode );
-
-        hotspotter_network_profile_t profile;
-        const bool has_profile =
-            ESP_OK == profile_service_find( observation->ssid, observation->auth_mode, &profile );
-        view->eligible = is_open( observation->auth_mode ) || has_profile;
-        view->known = has_profile;
-        view->user_added = has_profile && profile.user_added;
-        if( has_profile )
-            snprintf( view->profile_id, sizeof( view->profile_id ), "%s", profile.id );
+        apply_profile_metadata( view );
 
         /*
          * Until persistence/probes land, the service deliberately exposes
@@ -156,6 +166,13 @@ size_t characterization_service_access_points( characterization_ap_view_t *a_res
     if( NULL != a_results && copy_count > 0U )
         memcpy( a_results, views, copy_count * sizeof( *a_results ) );
     return view_count;
+}
+
+void characterization_service_profiles_changed( void )
+{
+    for( size_t index = 0U; index < view_count; ++index )
+        apply_profile_metadata( &views[ index ] );
+    sort_views();
 }
 
 esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )

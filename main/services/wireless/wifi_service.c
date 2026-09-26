@@ -6,6 +6,7 @@
 
 #include "wifi_service.h"
 
+#include "services/memory/memory.h"
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
@@ -18,6 +19,7 @@
 
 static portMUX_TYPE state_lock = portMUX_INITIALIZER_UNLOCKED;
 static hotspotter_wifi_ap_t scan_results[ HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ];
+static wifi_ap_record_t *scan_record_scratch;
 static size_t scan_result_count;
 static hotspotter_wifi_status_t status;
 static bool initialized;
@@ -33,11 +35,18 @@ static void set_state( hotspotter_wifi_state_t a_state, int32_t a_reason )
 
 static void capture_scan_results( void )
 {
-    uint16_t count = HOTSPOTTER_WIFI_SCAN_MAX_RESULTS;
-    wifi_ap_record_t records[ HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ];
-    memset( records, 0, sizeof( records ) );
+    if( NULL == scan_record_scratch )
+    {
+        set_state( HOTSPOTTER_WIFI_FAILED, ESP_ERR_NO_MEM );
+        return;
+    }
 
-    if( ESP_OK != esp_wifi_scan_get_ap_records( &count, records ) )
+    uint16_t count = HOTSPOTTER_WIFI_SCAN_MAX_RESULTS;
+    memset( scan_record_scratch,
+            0,
+            HOTSPOTTER_WIFI_SCAN_MAX_RESULTS * sizeof( *scan_record_scratch ) );
+
+    if( ESP_OK != esp_wifi_scan_get_ap_records( &count, scan_record_scratch ) )
     {
         set_state( HOTSPOTTER_WIFI_FAILED, ESP_FAIL );
         return;
@@ -48,7 +57,7 @@ static void capture_scan_results( void )
     for( size_t index = 0U; index < scan_result_count; ++index )
     {
         hotspotter_wifi_ap_t *out = &scan_results[ index ];
-        const wifi_ap_record_t *in = &records[ index ];
+        const wifi_ap_record_t *in = &scan_record_scratch[ index ];
         memset( out, 0, sizeof( *out ) );
         memcpy( out->ssid, in->ssid, HOTSPOTTER_WIFI_SSID_MAX_LENGTH );
         memcpy( out->bssid, in->bssid, sizeof( out->bssid ) );
@@ -112,6 +121,11 @@ esp_err_t wifi_service_init( void )
     {
         return ESP_OK;
     }
+
+    scan_record_scratch =
+        memory_calloc( MEMORY_OWNER_WIFI, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS, sizeof( *scan_record_scratch ) );
+    if( NULL == scan_record_scratch )
+        return ESP_ERR_NO_MEM;
 
     esp_err_t result = esp_netif_init();
     if( ESP_OK != result && ESP_ERR_INVALID_STATE != result )

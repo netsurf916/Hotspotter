@@ -19,9 +19,15 @@
 
 #define PASSIVE_SCAN_INTERVAL_US 5000000LL
 
-static characterization_ap_view_t views[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
-static characterization_ap_view_t *previous_views;
-static hotspotter_wifi_ap_t *scan_observations;
+typedef struct
+{
+    characterization_ap_view_t view;
+    bool occupied;
+    bool present;
+} characterization_entry_t;
+
+static characterization_entry_t *entries;
+static uint8_t view_order[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
 static size_t view_count;
 static uint32_t scan_generation;
 static int64_t last_scan_request_us;
@@ -59,23 +65,32 @@ static bool is_open( wifi_auth_mode_t a_mode )
     return WIFI_AUTH_OPEN == a_mode;
 }
 
-static characterization_ap_view_t *find_view( const uint8_t a_bssid[ 6 ] )
+static characterization_entry_t *find_entry( const uint8_t a_bssid[ 6 ] )
 {
-    if( NULL == a_bssid )
+    if( NULL == entries || NULL == a_bssid )
         return NULL;
 
-    for( size_t index = 0U; index < view_count; ++index )
-        if( 0 == memcmp( views[ index ].bssid, a_bssid, sizeof( views[ index ].bssid ) ) )
-            return &views[ index ];
+    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+        if( entries[ index ].occupied &&
+            0 == memcmp( entries[ index ].view.bssid, a_bssid, sizeof( entries[ index ].view.bssid ) ) )
+            return &entries[ index ];
+
     return NULL;
 }
 
-static const characterization_ap_view_t *find_previous_view(
-    const characterization_ap_view_t *a_previous, size_t a_count, const uint8_t a_bssid[ 6 ] )
+static characterization_entry_t *find_reusable_entry( void )
 {
-    for( size_t index = 0U; index < a_count; ++index )
-        if( 0 == memcmp( a_previous[ index ].bssid, a_bssid, sizeof( a_previous[ index ].bssid ) ) )
-            return &a_previous[ index ];
+    if( NULL == entries )
+        return NULL;
+
+    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+        if( !entries[ index ].occupied )
+            return &entries[ index ];
+
+    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+        if( !entries[ index ].present )
+            return &entries[ index ];
+
     return NULL;
 }
 
@@ -89,18 +104,27 @@ static int compare_views( const characterization_ap_view_t *a_left,
     return memcmp( a_left->bssid, a_right->bssid, sizeof( a_left->bssid ) );
 }
 
-static void sort_views( void )
+static void rebuild_order( void )
 {
+    view_count = 0U;
+    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    {
+        if( entries[ index ].occupied && entries[ index ].present )
+            view_order[ view_count++ ] = (uint8_t)index;
+    }
+
     for( size_t index = 1U; index < view_count; ++index )
     {
-        characterization_ap_view_t item = views[ index ];
+        const uint8_t item = view_order[ index ];
         size_t position = index;
-        while( position > 0U && compare_views( &item, &views[ position - 1U ] ) < 0 )
+        while( position > 0U &&
+               compare_views( &entries[ item ].view,
+                              &entries[ view_order[ position - 1U ] ].view ) < 0 )
         {
-            views[ position ] = views[ position - 1U ];
+            view_order[ position ] = view_order[ position - 1U ];
             --position;
         }
-        views[ position ] = item;
+        view_order[ position ] = item;
     }
 }
 
@@ -109,29 +133,38 @@ static void apply_profile_metadata( characterization_ap_view_t *a_view )
     if( NULL == a_view )
         return;
 
-    hotspotter_network_profile_t profile;
-    const bool has_profile =
-        ESP_OK == profile_service_find( a_view->ssid, a_view->auth_mode, &profile );
-
-    a_view->eligible = is_open( a_view->auth_mode ) || has_profile;
-    a_view->known = has_profile;
-    a_view->user_added = has_profile && profile.user_added;
+    const hotspotter_network_profile_t *profile =
+        profile_service_find( a_view->ssid, a_view->auth_mode );
+    a_view->eligible = is_open( a_view->auth_mode ) || NULL != profile;
+    a_view->known = NULL != profile;
+    a_view->user_added = NULL != profile && profile->user_added;
     memset( a_view->profile_id, 0, sizeof( a_view->profile_id ) );
-    if( has_profile )
-        snprintf( a_view->profile_id, sizeof( a_view->profile_id ), "%s", profile.id );
+    if( NULL != profile )
+        snprintf( a_view->profile_id, sizeof( a_view->profile_id ), "%s", profile->id );
 }
 
-static void inherit_validated_state( characterization_ap_view_t *a_view,
-                                     const characterization_ap_view_t *a_previous )
+static void update_observation( characterization_entry_t *a_entry,
+                                const hotspotter_wifi_ap_t *a_observation,
+                                bool a_new_entry )
 {
-    if( NULL == a_view || NULL == a_previous )
+    if( NULL == a_entry || NULL == a_observation )
         return;
 
-    a_view->status = a_previous->status;
-    a_view->characterized = a_previous->characterized;
-    a_view->captive_portal = a_previous->captive_portal;
-    a_view->characterization_pending = a_previous->characterization_pending;
-    a_view->last_validated_age_seconds = a_previous->last_validated_age_seconds;
+    characterization_ap_view_t *view = &a_entry->view;
+    if( a_new_entry )
+        memset( view, 0, sizeof( *view ) );
+
+    memset( view->ssid, 0, sizeof( view->ssid ) );
+    memcpy( view->ssid, a_observation->ssid, HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH );
+    memcpy( view->bssid, a_observation->bssid, sizeof( view->bssid ) );
+    view->rssi_dbm = a_observation->rssi_dbm;
+    view->channel = a_observation->channel;
+    view->auth_mode = a_observation->auth_mode;
+    view->security_label = security_label( a_observation->auth_mode );
+    apply_profile_metadata( view );
+
+    a_entry->occupied = true;
+    a_entry->present = true;
 }
 
 static void refresh_observations( void )
@@ -142,39 +175,55 @@ static void refresh_observations( void )
         return;
 
     scan_generation = status.scan_generation;
-
-    if( NULL == previous_views || NULL == scan_observations )
+    if( NULL == entries )
         return;
 
-    const size_t previous_count = view_count;
-    memcpy( previous_views,
-            views,
-            HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS * sizeof( *previous_views ) );
+    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+        if( entries[ index ].occupied )
+            entries[ index ].present = false;
 
-    size_t count = wifi_service_scan_results( scan_observations, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS );
-    view_count = count < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS
-                     ? count
-                     : HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS;
+    bool matched[ HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ] = { false };
+    size_t count = wifi_service_scan_count();
+    if( count > HOTSPOTTER_WIFI_SCAN_MAX_RESULTS )
+        count = HOTSPOTTER_WIFI_SCAN_MAX_RESULTS;
 
-    for( size_t index = 0U; index < view_count; ++index )
+    for( size_t index = 0U; index < count; ++index )
     {
-        const hotspotter_wifi_ap_t *observation = &scan_observations[ index ];
-        characterization_ap_view_t *view = &views[ index ];
-        const characterization_ap_view_t *old =
-            find_previous_view( previous_views, previous_count, observation->bssid );
+        const hotspotter_wifi_ap_t *observation = wifi_service_scan_at( index );
+        if( NULL == observation )
+            continue;
 
-        memset( view, 0, sizeof( *view ) );
-        memcpy( view->ssid, observation->ssid, HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH );
-        memcpy( view->bssid, observation->bssid, sizeof( view->bssid ) );
-        view->rssi_dbm = observation->rssi_dbm;
-        view->channel = observation->channel;
-        view->auth_mode = observation->auth_mode;
-        view->security_label = security_label( observation->auth_mode );
-        inherit_validated_state( view, old );
-        apply_profile_metadata( view );
+        characterization_entry_t *entry = find_entry( observation->bssid );
+        if( NULL == entry )
+            continue;
+
+        update_observation( entry, observation, false );
+        matched[ index ] = true;
     }
 
-    sort_views();
+    for( size_t index = 0U; index < count; ++index )
+    {
+        if( matched[ index ] )
+            continue;
+
+        const hotspotter_wifi_ap_t *observation = wifi_service_scan_at( index );
+        if( NULL == observation )
+            continue;
+
+        characterization_entry_t *entry = find_reusable_entry();
+        if( NULL == entry )
+            break;
+
+        update_observation( entry, observation, true );
+    }
+
+    rebuild_order();
+}
+
+static characterization_ap_view_t *find_present_view( const uint8_t a_bssid[ 6 ] )
+{
+    characterization_entry_t *entry = find_entry( a_bssid );
+    return NULL != entry && entry->present ? &entry->view : NULL;
 }
 
 static void finish_active_request( characterization_ap_view_t *a_view )
@@ -190,7 +239,7 @@ static void finish_active_request( characterization_ap_view_t *a_view )
     probe_started = false;
     probe_invalidated = false;
     memset( active_bssid, 0, sizeof( active_bssid ) );
-    sort_views();
+    rebuild_order();
 }
 
 static void poll_active_request( void )
@@ -198,7 +247,7 @@ static void poll_active_request( void )
     if( !active_request )
         return;
 
-    characterization_ap_view_t *view = find_view( active_bssid );
+    characterization_ap_view_t *view = find_present_view( active_bssid );
     if( NULL == view )
     {
         finish_active_request( NULL );
@@ -280,21 +329,13 @@ static void poll_active_request( void )
 
 esp_err_t characterization_service_init( void )
 {
-    previous_views = memory_calloc( MEMORY_OWNER_CHARACTERIZATION,
-                                    HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS,
-                                    sizeof( *previous_views ) );
-    scan_observations = memory_calloc( MEMORY_OWNER_CHARACTERIZATION,
-                                       HOTSPOTTER_WIFI_SCAN_MAX_RESULTS,
-                                       sizeof( *scan_observations ) );
-    if( NULL == previous_views || NULL == scan_observations )
-    {
-        (void)memory_release_owner( MEMORY_OWNER_CHARACTERIZATION );
-        previous_views = NULL;
-        scan_observations = NULL;
+    entries = memory_calloc( MEMORY_OWNER_CHARACTERIZATION,
+                             HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS,
+                             sizeof( *entries ) );
+    if( NULL == entries )
         return ESP_ERR_NO_MEM;
-    }
 
-    memset( views, 0, sizeof( views ) );
+    memset( view_order, 0, sizeof( view_order ) );
     view_count = 0U;
     scan_generation = UINT32_MAX;
     active_request = false;
@@ -326,20 +367,33 @@ void characterization_service_poll( void )
     }
 }
 
-size_t characterization_service_access_points( characterization_ap_view_t *a_results,
-                                               size_t a_capacity )
+size_t characterization_service_access_point_count( void )
 {
-    const size_t copy_count = view_count < a_capacity ? view_count : a_capacity;
-    if( NULL != a_results && copy_count > 0U )
-        memcpy( a_results, views, copy_count * sizeof( *a_results ) );
     return view_count;
+}
+
+const characterization_ap_view_t *characterization_service_access_point_at( size_t a_index )
+{
+    if( NULL == entries || a_index >= view_count )
+        return NULL;
+    return &entries[ view_order[ a_index ] ].view;
+}
+
+const characterization_ap_view_t *
+characterization_service_access_point_find( const uint8_t a_bssid[ 6 ] )
+{
+    return find_present_view( a_bssid );
 }
 
 void characterization_service_profiles_changed( void )
 {
-    for( size_t index = 0U; index < view_count; ++index )
-        apply_profile_metadata( &views[ index ] );
-    sort_views();
+    if( NULL == entries )
+        return;
+
+    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+        if( entries[ index ].occupied )
+            apply_profile_metadata( &entries[ index ].view );
+    rebuild_order();
 }
 
 esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
@@ -349,22 +403,14 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
     if( active_request || connectivity_probe_active() )
         return ESP_ERR_INVALID_STATE;
 
-    characterization_ap_view_t *view = find_view( a_bssid );
+    characterization_ap_view_t *view = find_present_view( a_bssid );
     if( NULL == view )
         return ESP_ERR_NOT_FOUND;
     if( !view->eligible )
         return ESP_ERR_INVALID_STATE;
 
-    connectivity_target_t target;
-    memset( &target, 0, sizeof( target ) );
-    snprintf( target.ssid, sizeof( target.ssid ), "%s", view->ssid );
-    memcpy( target.bssid, view->bssid, sizeof( target.bssid ) );
-    snprintf( target.profile_id, sizeof( target.profile_id ), "%s", view->profile_id );
-    target.rssi_dbm = view->rssi_dbm;
-    target.user_added = view->user_added;
-
     const esp_err_t result =
-        connectivity_service_request_target( CONNECTIVITY_CLIENT_CHARACTERIZATION, &target );
+        connectivity_service_request_target( CONNECTIVITY_CLIENT_CHARACTERIZATION, view->bssid );
     if( ESP_OK != result )
         return result;
 

@@ -15,6 +15,7 @@
 #include "services/gps/gps.h"
 #include "services/profile/profile_service.h"
 #include "services/wireless/wifi_service.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 
 #include <stdio.h>
@@ -34,6 +35,7 @@ typedef struct
     bool history_checked;
 } characterization_entry_t;
 
+static const char *TAG = "characterization";
 static characterization_entry_t *entries;
 static uint8_t view_order[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
 static size_t view_count;
@@ -471,12 +473,23 @@ static void poll_active_request( void )
             .dns_backup = wifi.dns_backup,
             .dns_fallback = wifi.dns_fallback,
         };
-        (void)characterization_history_record( view->bssid,
-                                               view->ssid,
-                                               view->auth_mode,
-                                               (uint8_t)view->status,
-                                               view->rssi_dbm,
-                                               &network );
+        const esp_err_t history_result =
+            characterization_history_record( view->bssid,
+                                             view->ssid,
+                                             view->auth_mode,
+                                             (uint8_t)view->status,
+                                             view->rssi_dbm,
+                                             &network );
+        if( ESP_OK != history_result )
+            ESP_LOGW( TAG,
+                      "history record failed for %02X:%02X:%02X:%02X:%02X:%02X: %s",
+                      view->bssid[ 0 ],
+                      view->bssid[ 1 ],
+                      view->bssid[ 2 ],
+                      view->bssid[ 3 ],
+                      view->bssid[ 4 ],
+                      view->bssid[ 5 ],
+                      esp_err_to_name( history_result ) );
     }
 
     finish_active_request( view );

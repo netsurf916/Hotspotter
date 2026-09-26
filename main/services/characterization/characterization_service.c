@@ -27,6 +27,7 @@ static bool initialized;
 static bool active_request;
 static uint8_t active_bssid[ 6 ];
 static bool probe_started;
+static bool probe_invalidated;
 
 static const char *security_label( wifi_auth_mode_t a_mode )
 {
@@ -181,6 +182,7 @@ static void finish_active_request( characterization_ap_view_t *a_view )
 
     active_request = false;
     probe_started = false;
+    probe_invalidated = false;
     memset( active_bssid, 0, sizeof( active_bssid ) );
     sort_views();
 }
@@ -201,7 +203,21 @@ static void poll_active_request( void )
     connectivity_service_status( &connectivity );
 
     if( CONNECTIVITY_CLIENT_CHARACTERIZATION != connectivity.client )
+    {
+        if( probe_started )
+            probe_invalidated = true;
         return;
+    }
+
+    if( probe_invalidated )
+    {
+        if( connectivity_probe_active() )
+            return;
+
+        (void)connectivity_probe_reset();
+        probe_started = false;
+        probe_invalidated = false;
+    }
 
     if( CONNECTIVITY_FAILED == connectivity.state ||
         CONNECTIVITY_UNAVAILABLE == connectivity.state )
@@ -263,6 +279,7 @@ esp_err_t characterization_service_init( void )
     scan_generation = UINT32_MAX;
     active_request = false;
     probe_started = false;
+    probe_invalidated = false;
     memset( active_bssid, 0, sizeof( active_bssid ) );
     initialized = true;
 
@@ -309,7 +326,7 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
 {
     if( !initialized || NULL == a_bssid )
         return ESP_ERR_INVALID_ARG;
-    if( active_request )
+    if( active_request || connectivity_probe_active() )
         return ESP_ERR_INVALID_STATE;
 
     characterization_ap_view_t *view = find_view( a_bssid );
@@ -333,6 +350,7 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
 
     active_request = true;
     probe_started = false;
+    probe_invalidated = false;
     memcpy( active_bssid, view->bssid, sizeof( active_bssid ) );
     view->characterization_pending = true;
     return ESP_OK;
@@ -340,5 +358,5 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
 
 bool characterization_service_busy( void )
 {
-    return active_request;
+    return active_request || connectivity_probe_active();
 }

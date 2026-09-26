@@ -735,9 +735,8 @@ static bool update_active( update_state_t a_state )
            UPDATE_STATE_REBOOTING == a_state;
 }
 
-static const char *update_build_source( const update_build_info_t *a_build,
-                                        char *a_buffer,
-                                        size_t a_capacity )
+static const char *
+update_build_source( const update_build_info_t *a_build, char *a_buffer, size_t a_capacity )
 {
     if( NULL == a_build || NULL == a_buffer || 0U == a_capacity )
         return "";

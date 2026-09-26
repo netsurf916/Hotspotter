@@ -15,6 +15,7 @@
 #include "services/gps/gps.h"
 #include "services/input/gesture.h"
 #include "services/input/input.h"
+#include "services/memory/memory.h"
 #include "services/power/battery.h"
 #include "services/profile/profile_service.h"
 #include "services/storage/storage.h"
@@ -63,7 +64,7 @@ typedef enum
 typedef struct
 {
     uint8_t representative_bssid[ 6 ];
-    uint8_t visible_bssid_count;
+    size_t visible_bssid_count;
     bool hidden;
 } wifi_list_row_t;
 
@@ -86,7 +87,8 @@ static uint8_t selected_bssid[ 6 ];
 static bool selected_bssid_valid;
 static char selected_ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
 static wifi_auth_mode_t selected_auth_mode;
-static wifi_list_row_t wifi_rows[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
+static wifi_list_row_t *wifi_rows;
+static size_t wifi_row_capacity;
 static size_t wifi_count;
 static size_t wifi_scroll_offset;
 static characterization_history_entry_t hotspot_rows[ HOTSPOT_MAX_RESULTS ];
@@ -337,12 +339,39 @@ static bool better_wifi_representative( const characterization_ap_view_t *a_cand
     return a_candidate->rssi_dbm > a_current->rssi_dbm;
 }
 
+static bool ensure_wifi_row_capacity( size_t a_required )
+{
+    if( a_required <= wifi_row_capacity )
+        return true;
+
+    size_t capacity = 16U;
+    if( 0U < wifi_row_capacity )
+        capacity = wifi_row_capacity;
+    while( capacity < a_required )
+    {
+        if( capacity > SIZE_MAX / 2U )
+            return false;
+        capacity *= 2U;
+    }
+
+    wifi_list_row_t *resized =
+        memory_resize( MEMORY_OWNER_UI, wifi_rows, capacity, sizeof( *wifi_rows ) );
+    if( NULL == resized )
+        return false;
+
+    wifi_rows = resized;
+    wifi_row_capacity = capacity;
+    return true;
+}
+
 static void refresh_wifi_count( void )
 {
     wifi_count = 0U;
-    memset( wifi_rows, 0, sizeof( wifi_rows ) );
 
     const size_t ap_count = characterization_service_known_access_point_count();
+    if( !ensure_wifi_row_capacity( 0U < ap_count ? ap_count : 1U ) )
+        return;
+    memset( wifi_rows, 0, wifi_row_capacity * sizeof( *wifi_rows ) );
     for( size_t index = 0U; index < ap_count; ++index )
     {
         const characterization_ap_view_t *ap =
@@ -364,13 +393,11 @@ static void refresh_wifi_count( void )
 
             if( hidden_row == wifi_count )
             {
-                if( wifi_count >= HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS )
-                    continue;
                 wifi_rows[ wifi_count ].hidden = true;
                 wifi_rows[ wifi_count ].visible_bssid_count = 1U;
                 ++wifi_count;
             }
-            else if( wifi_rows[ hidden_row ].visible_bssid_count < UINT8_MAX )
+            else
                 ++wifi_rows[ hidden_row ].visible_bssid_count;
             continue;
         }
@@ -394,8 +421,6 @@ static void refresh_wifi_count( void )
 
         if( group == wifi_count )
         {
-            if( wifi_count >= HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS )
-                continue;
 
             memcpy( wifi_rows[ wifi_count ].representative_bssid,
                     ap->bssid,
@@ -1706,6 +1731,8 @@ esp_err_t hotspotter_ui_init( void )
     selected_bssid_valid = false;
     memset( selected_ssid, 0, sizeof( selected_ssid ) );
     selected_auth_mode = WIFI_AUTH_OPEN;
+    wifi_rows = NULL;
+    wifi_row_capacity = 0U;
     wifi_scroll_offset = 0U;
     load_wifi_settings();
     refresh_wifi_count();

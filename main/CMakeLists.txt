@@ -10,6 +10,7 @@ idf_component_register(
         "bsp/spi.c"
         "core/event.c"
         "services/characterization/characterization_service.c"
+        "services/characterization/characterization_history.c"
         "services/connectivity/connectivity_probe.c"
         "services/connectivity/connectivity_service.c"
         "services/display/display.c"
@@ -40,7 +41,6 @@ idf_component_register(
         "apps/ota"
         "services/update"
     PRIV_REQUIRES
-        bt
         mbedtls
     REQUIRES
         app_update

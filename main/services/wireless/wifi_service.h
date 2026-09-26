@@ -41,6 +41,11 @@ typedef struct
     uint32_t scan_generation;
     int32_t disconnect_reason;
     uint32_t ipv4_address;
+    uint32_t ipv4_netmask;
+    uint32_t ipv4_gateway;
+    uint32_t dns_main;
+    uint32_t dns_backup;
+    uint32_t dns_fallback;
     char ssid[ HOTSPOTTER_WIFI_SSID_MAX_LENGTH + 1U ];
     uint8_t bssid[ 6 ];
 } hotspotter_wifi_status_t;

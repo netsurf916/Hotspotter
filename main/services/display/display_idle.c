@@ -153,18 +153,16 @@ esp_err_t display_idle_request_off( void )
     if( DISPLAY_IDLE_OFF == state )
         return ESP_OK;
 
-    const display_idle_state_t previous = state;
     display_set_brightness( 0U );
     const esp_err_t result = display_enter_low_power();
-    if( ESP_OK != result )
-    {
-        display_set_brightness( DISPLAY_IDLE_DIMMED == previous ? dim_brightness()
-                                                                : policy.brightness_percent );
-        return result;
-    }
 
+    /*
+     * Screen-off is deliberately fail-dark. If the panel refuses a low-power
+     * command, keep the backlight dark rather than restoring a static image
+     * that can remain visible indefinitely.
+     */
     state = DISPLAY_IDLE_OFF;
-    return ESP_OK;
+    return result;
 }
 
 esp_err_t display_idle_request_attention( uint32_t a_duration_ms )

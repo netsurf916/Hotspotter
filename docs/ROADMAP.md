@@ -21,24 +21,26 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Import keyboard input and retained trackball/select path from CaMo.
 - [x] Import GPS/NMEA + UTC time foundation from CaMo; fix-accuracy enrichment remains.
 - [x] Add passive Wi-Fi scan service retaining SSID/BSSID/RSSI/channel/security.
-- [ ] In-memory AP/network model keyed primarily by BSSID.
-- [x] Add initial tabbed touch UI, AP list/detail view, project theme, and textual security badges.
-- [ ] Observation-session tracking with missed-scan grace period.
+- [ ] Complete in-memory AP/network model keyed primarily by BSSID; current service enumeration remains per-BSSID and SSID/security grouping is UI-only.
+- [x] Add initial tabbed touch UI, grouped network list/AP detail view, project theme, and textual security badges.
+- [x] Baseline observation-session tracking with a two-missed-scan grace window; GPS-assisted departure refinement remains.
 
 ## Phase 2 - characterization service / engine
 
 - [x] Establish characterization service API and semantic AP view boundary; full observation/event model remains.
-- [ ] Characterization command scheduler.
-- [ ] Eligibility policy: open or credential-backed only.
-- [ ] Single-flight station association workflow.
-- [ ] DHCP evidence.
-- [ ] Minimal DNS + outbound HTTPS/TCP viability probes.
-- [ ] Green/yellow/red derivation.
+- [x] Initial characterization command scheduler with visible-BSSID queueing; retry/backoff and observation-session grace remain.
+- [x] Baseline eligibility policy: visible named open or credential-backed APs only.
+- [x] Single-flight station association workflow.
+- [x] Association plus DHCP completion gating.
+- [x] Capture DHCP/network configuration evidence: assigned IP, netmask, gateway, and DNS.
+- [x] Baseline certificate-validated HTTPS viability probe.
+- [ ] Decomposed DNS/TCP viability evidence.
+- [x] Baseline green/yellow/red derivation.
 - [ ] Captive portal/restriction characterization.
-- [ ] Conservative retry/backoff for red/uncharacterized eligible APs.
-- [ ] Global traffic/concurrency budget.
-- [x] Route detail-view recharacterization requests through the characterization service API; active execution remains.
-- [ ] Preserve prior successful characterization after transient retry failure.
+- [ ] Conservative same-session retry/backoff for red/uncharacterized eligible APs.
+- [ ] Global traffic/concurrency budget beyond single-flight scheduling.
+- [x] Route detail-view recharacterization requests through the characterization service API.
+- [x] Preserve prior in-memory green/yellow after transient recharacterization failure; durable latest-attempt history remains Phase 4/5.
 
 ## Phase 3 - profiles and identity
 
@@ -56,23 +58,27 @@ README/Architecture/Characterization describe the accepted baseline.
 
 ## Phase 4 - persistent history
 
-- [ ] Select/validate embedded SQLite component.
-- [ ] SD-hosted database with versioned schema.
-- [ ] Persistence adapter keeping SQL below domain logic.
+- [x] Select and CI-validate pinned embedded SQLite component on ESP-IDF 6.1; hardware validation remains.
+- [x] SD-hosted database with versioned schema and v1-to-v2 migration.
+- [x] Characterization-owned persistence adapter keeping SQL below domain logic.
 - [ ] Batched transactional dirty-state flush.
-- [ ] Rehydrate historical characterization for visible APs.
+- [x] Rehydrate matching historical green/yellow characterization for observed APs, including after late SD insertion.
+- [x] Persist only meaningful green/yellow BSSID history; keep passive-only/red noise transient.
 - [ ] AP/network relationship schema.
 - [ ] Attempt summary schema.
-- [ ] Geographic bounding box and centroid aggregation.
+- [x] Network-configuration epoch schema for SSID/security/netmask/gateway/DNS, excluding assigned-client-IP churn from material revisions.
+- [x] BSSID-level geographic bounds and centroid-sum aggregation.
 - [ ] SD loss/reinsert/error recovery policy.
 - [ ] Database maintenance/compaction/retention policy.
 
 ## Phase 5 - travel UX
 
 - [x] Establish Hotspotter logo-derived firmware/web visual theme.
-
-- [ ] Green-first/yellow-second prioritization when screen space is limited.
+- [x] Add reusable 30-second one-pixel display wander and fail-dark screen-off behavior.
+- [x] Green-first/yellow-second prioritization with RSSI tie-breaking.
 - [ ] Configurable sorting: RSSI, status, known, last success, etc.
+- [x] Configurable UI retention by time and distance since last observation.
+- [x] SYSTEM settings for active brightness and dim/off timeouts.
 - [ ] Detail screen with characterization evidence and freshness.
 - [ ] Show historical result while new-session characterization is pending.
 - [ ] Recent-attempt failure indicator that does not overwrite historical green/yellow.
@@ -82,7 +88,7 @@ README/Architecture/Characterization describe the accepted baseline.
 ## Open policy questions
 
 - How many failed recharacterizations across later sessions should eventually expire/demote an old green/yellow result?
-- What absence interval ends an observation session by default?
+- Should the baseline two-missed-scan grace window be tuned or made configurable?
 - How should GPS distance and reported accuracy accelerate departure detection?
 - What retry/backoff curve should red/uncharacterized eligible APs use?
 - What global automatic-characterization budget is appropriate in dense environments?

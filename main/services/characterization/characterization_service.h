@@ -39,8 +39,13 @@ typedef struct
     bool user_added;
     char profile_id[ 32 ];
     bool captive_portal;
+    bool characterization_queued;
     bool characterization_pending;
-    uint32_t last_validated_age_seconds;
+    bool currently_observed;
+    int64_t last_observed_us;
+    bool last_observed_location_valid;
+    double last_observed_latitude_deg;
+    double last_observed_longitude_deg;
 } characterization_ap_view_t;
 
 /** @brief Initialize the characterization service and its observation state. */
@@ -49,11 +54,15 @@ esp_err_t characterization_service_init( void );
 /** @brief Advance passive observation/model work owned by the service. */
 void characterization_service_poll( void );
 
-/** @brief Number of currently visible AP views. */
+/** @brief Number of currently visible BSSID-specific AP views. */
 size_t characterization_service_access_point_count( void );
 
 /**
- * @brief Borrow one currently visible AP view in presentation order.
+ * @brief Borrow one currently visible BSSID-specific AP view.
+ *
+ * Presentation grouping is intentionally outside the characterization service
+ * so AP-specific evidence, history, scheduling, and connectivity selection
+ * always operate on the complete per-BSSID dataset.
  *
  * The pointer is service-owned and valid until the next characterization
  * service poll or explicit model mutation.
@@ -68,6 +77,16 @@ const characterization_ap_view_t *characterization_service_access_point_at( size
  */
 const characterization_ap_view_t *
 characterization_service_access_point_find( const uint8_t a_bssid[ 6 ] );
+
+/** @brief Number of retained BSSID-specific AP views, including recently absent entries. */
+size_t characterization_service_known_access_point_count( void );
+
+/** @brief Borrow one retained BSSID-specific AP view, including recently absent entries. */
+const characterization_ap_view_t *characterization_service_known_access_point_at( size_t a_index );
+
+/** @brief Borrow any retained AP view matching one BSSID, even when not currently observed. */
+const characterization_ap_view_t *
+characterization_service_known_access_point_find( const uint8_t a_bssid[ 6 ] );
 
 /** @brief Re-resolve profile/credential metadata after profile storage changes. */
 void characterization_service_profiles_changed( void );

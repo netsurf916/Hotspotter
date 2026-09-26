@@ -24,6 +24,7 @@ static size_t scan_result_count;
 static hotspotter_wifi_status_t status;
 static bool initialized;
 static bool disconnect_requested;
+static esp_netif_t *station_netif;
 
 static void set_state( hotspotter_wifi_state_t a_state, int32_t a_reason )
 {
@@ -97,6 +98,11 @@ static void wifi_event( void *a_arg, esp_event_base_t a_base, int32_t a_id, void
             const int32_t reason = NULL != event ? event->reason : 0;
             portENTER_CRITICAL( &state_lock );
             status.ipv4_address = 0U;
+            status.ipv4_netmask = 0U;
+            status.ipv4_gateway = 0U;
+            status.dns_main = 0U;
+            status.dns_backup = 0U;
+            status.dns_fallback = 0U;
             status.disconnect_reason = reason;
             status.state = disconnect_requested ? HOTSPOTTER_WIFI_IDLE : HOTSPOTTER_WIFI_FAILED;
             disconnect_requested = false;
@@ -106,9 +112,34 @@ static void wifi_event( void *a_arg, esp_event_base_t a_base, int32_t a_id, void
     else if( IP_EVENT == a_base && IP_EVENT_STA_GOT_IP == a_id )
     {
         ip_event_got_ip_t *event = a_data;
+        uint32_t dns_main = 0U;
+        uint32_t dns_backup = 0U;
+        uint32_t dns_fallback = 0U;
+        esp_netif_t *netif =
+            NULL != event && NULL != event->esp_netif ? event->esp_netif : station_netif;
+
+        if( NULL != netif )
+        {
+            esp_netif_dns_info_t dns;
+            if( ESP_OK == esp_netif_get_dns_info( netif, ESP_NETIF_DNS_MAIN, &dns ) &&
+                ESP_IPADDR_TYPE_V4 == dns.ip.type )
+                dns_main = dns.ip.u_addr.ip4.addr;
+            if( ESP_OK == esp_netif_get_dns_info( netif, ESP_NETIF_DNS_BACKUP, &dns ) &&
+                ESP_IPADDR_TYPE_V4 == dns.ip.type )
+                dns_backup = dns.ip.u_addr.ip4.addr;
+            if( ESP_OK == esp_netif_get_dns_info( netif, ESP_NETIF_DNS_FALLBACK, &dns ) &&
+                ESP_IPADDR_TYPE_V4 == dns.ip.type )
+                dns_fallback = dns.ip.u_addr.ip4.addr;
+        }
+
         portENTER_CRITICAL( &state_lock );
         status.state = HOTSPOTTER_WIFI_CONNECTED;
         status.ipv4_address = NULL != event ? event->ip_info.ip.addr : 0U;
+        status.ipv4_netmask = NULL != event ? event->ip_info.netmask.addr : 0U;
+        status.ipv4_gateway = NULL != event ? event->ip_info.gw.addr : 0U;
+        status.dns_main = dns_main;
+        status.dns_backup = dns_backup;
+        status.dns_fallback = dns_fallback;
         status.disconnect_reason = 0;
         portEXIT_CRITICAL( &state_lock );
     }
@@ -143,7 +174,8 @@ esp_err_t wifi_service_init( void )
     {
         return result;
     }
-    if( NULL == esp_netif_create_default_wifi_sta() )
+    station_netif = esp_netif_create_default_wifi_sta();
+    if( NULL == station_netif )
     {
         return ESP_FAIL;
     }

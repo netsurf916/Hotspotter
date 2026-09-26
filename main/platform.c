@@ -120,6 +120,7 @@ void platform_poll( void )
     input_poll();
     gesture_poll();
     display_idle_poll();
+    display_poll();
     gps_poll();
     battery_poll();
     storage_poll( true );

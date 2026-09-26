@@ -8,6 +8,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_rom_sys.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <string.h>
@@ -19,6 +20,7 @@
 #define TDECK_ST7789_RESET_SETTLE_MS 120U
 #define TDECK_ST7789_SLEEP_OUT_SETTLE_MS 120U
 #define TDECK_ST7789_DISPLAY_ON_SETTLE_MS 120U
+#define BURN_IN_SHIFT_INTERVAL_US 30000000LL
 
 typedef struct
 {
@@ -63,6 +65,8 @@ static uint16_t *dma_buffer;
 static volatile bool transfer_done;
 static bool output_enabled;
 static uint8_t pulse_level;
+static int64_t presentation_epoch_us;
+static size_t last_presentation_index;
 
 static bool transfer_complete( esp_lcd_panel_io_handle_t io,
                                esp_lcd_panel_io_event_data_t *event,
@@ -210,6 +214,8 @@ esp_err_t display_init( void )
     }
 
     output_enabled = true;
+    presentation_epoch_us = esp_timer_get_time();
+    last_presentation_index = 0U;
     display_clear( 0 );
     err = display_present();
     if( err != ESP_OK )
@@ -294,10 +300,7 @@ esp_err_t display_exit_low_power( void )
         err = display_set_output_enabled( true );
     }
     if( err == ESP_OK )
-    {
         vTaskDelay( pdMS_TO_TICKS( TDECK_ST7789_DISPLAY_ON_SETTLE_MS ) );
-        display_set_brightness( 100 );
-    }
     return err;
 }
 
@@ -350,24 +353,79 @@ display_write_rect( int x, int y, int width, int height, const uint16_t *pixels,
     return ESP_OK;
 }
 
+static size_t presentation_index( void )
+{
+    const int64_t elapsed = esp_timer_get_time() - presentation_epoch_us;
+    return (size_t)( elapsed / BURN_IN_SHIFT_INTERVAL_US ) % 9U;
+}
+
+static void presentation_offset( int *a_x_offset, int *a_y_offset )
+{
+    static const int8_t offsets[][ 2 ] = {
+        { 0, 0 },
+        { 1, 0 },
+        { 1, 1 },
+        { 0, 1 },
+        { -1, 1 },
+        { -1, 0 },
+        { -1, -1 },
+        { 0, -1 },
+        { 1, -1 },
+    };
+
+    const size_t index = presentation_index();
+    *a_x_offset = offsets[ index ][ 0 ];
+    *a_y_offset = offsets[ index ][ 1 ];
+}
+
 esp_err_t display_present( void )
 {
     if( !panel || !framebuffer || !dma_buffer || !output_enabled )
         return ESP_ERR_INVALID_STATE;
+
+    int x_offset;
+    int y_offset;
+    presentation_offset( &x_offset, &y_offset );
+    last_presentation_index = presentation_index();
+
     for( unsigned y = 0; y < DISPLAY_HEIGHT; y += DMA_ROWS )
     {
         unsigned rows = DISPLAY_HEIGHT - y;
         if( rows > DMA_ROWS )
             rows = DMA_ROWS;
-        memcpy( dma_buffer,
-                &framebuffer[ y * DISPLAY_WIDTH ],
-                rows * DISPLAY_WIDTH * sizeof( uint16_t ) );
+
+        for( unsigned row = 0U; row < rows; ++row )
+        {
+            const int source_y = (int)y + (int)row - y_offset;
+            uint16_t *destination = &dma_buffer[ row * DISPLAY_WIDTH ];
+
+            for( unsigned x = 0U; x < DISPLAY_WIDTH; ++x )
+            {
+                const int source_x = (int)x - x_offset;
+                destination[ x ] =
+                    source_x >= 0 && source_x < (int)DISPLAY_WIDTH && source_y >= 0 &&
+                            source_y < (int)DISPLAY_HEIGHT
+                        ? framebuffer[ (size_t)source_y * DISPLAY_WIDTH + (size_t)source_x ]
+                        : 0U;
+            }
+        }
+
         transfer_done = false;
         esp_err_t err = esp_lcd_panel_draw_bitmap(
             panel, 0, (int)y, DISPLAY_WIDTH, (int)( y + rows ), dma_buffer );
-        if( err != ESP_OK )
+        if( ESP_OK != err )
             return err;
         wait_transfer();
     }
     return ESP_OK;
+}
+
+void display_poll( void )
+{
+    if( !output_enabled )
+        return;
+
+    const size_t index = presentation_index();
+    if( index != last_presentation_index )
+        (void)display_present();
 }

@@ -2,3 +2,7 @@ dependencies:
   idf: ">=6.0"
   espressif/cjson: "^1.7.19"
   joltwallet/littlefs: "~=1.21.0"
+  sqlite3:
+    git: https://github.com/nopnop2002/esp32-idf-sqlite3.git
+    path: components/esp32-idf-sqlite3
+    version: 52a0d62cae413ca99efb07f3cc4aaa21d1c14f74

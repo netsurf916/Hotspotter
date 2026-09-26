@@ -57,6 +57,8 @@ BSSID is a strong practical identifier but not a cryptographic identity; it can 
 
 A **network** groups facts meaningful above one radio, such as SSID, security mode, relationships among BSSIDs, historical usability, and association with a user profile.
 
+SSID/security grouping is a presentation projection only. The characterization service continues to expose every currently visible BSSID independently so characterization, connectivity selection, observation sessions, geographic aggregates, and persistent history remain AP-specific. The Wi-Fi UI groups named APs with the same non-hidden SSID and advertised security mode, choosing the best-characterized member and then strongest RSSI as the current representative. All currently visible hidden-SSID APs are collapsed into one non-actionable `<hidden> xN` row to avoid consuming list space before they can be meaningfully identified. The Wi-Fi list is scrollable, and presentation selection tracks the logical network as well as the current representative BSSID so representative changes do not strand the detail UI. If the selected network disappears entirely, detail/credential views are dismissed back to the list rather than retaining a dead record.
+
 ### Network profile
 
 A **profile** represents configured/user-supplied knowledge, not observed evidence. It may contain match criteria, a credential reference, known/trusted marker, expected TLS identity, probe policy, and a user label.
@@ -96,10 +98,11 @@ Each BSSID has an observation session:
 
 1. first visibility starts the session;
 2. scan/GPS observations update current state;
-3. short scan gaps do not end the session;
-4. absence beyond a configured grace threshold ends it;
-5. meaningful GPS movement may accelerate departure determination; and
-6. reappearance starts a new session.
+3. the baseline tolerates two consecutive missed completed scans;
+4. the third consecutive miss ends the session;
+5. queue membership still requires visibility in the latest completed scan;
+6. meaningful GPS movement may accelerate departure determination later; and
+7. reappearance after session end starts a new session.
 
 For green/yellow APs, remaining continuously observable does not cause periodic active retesting.
 
@@ -147,7 +150,9 @@ Persistent history should use a real embedded datastore rather than flat text. S
 
 The persistence layer is an adapter beneath the domain model. Characterization code should not contain SQL or depend directly on SQLite row layout.
 
-Expected logical entities include networks, access points, profiles/credential references, characterization summaries, attempt summaries, and geographic aggregates.
+Expected logical entities include networks, access points, profiles/credential references, characterization summaries, attempt summaries, configuration epochs, and geographic aggregates.
+
+The database is not a passive RF archive. A BSSID becomes durable after a meaningful green or yellow characterization. Passive-only/red observations remain transient unless durable history already exists for that BSSID.
 
 ### Geographic aggregation
 
@@ -223,7 +228,7 @@ The UI is a projection of characterization-service state. The data path and acti
 - tapping **Recharacterize** calls the characterization service request API;
 - the service decides whether credentials/policy allow the request and owns all association/probe work.
 
-The UI is a projection of characterization/model state. It may sort/filter visible APs, prioritize useful results, show badges/freshness/attempt state, request manual recharacterization, and request profile editing.
+The UI is a projection of characterization/model state. It may sort/filter APs, prioritize useful results, show badges/freshness/attempt state, request manual recharacterization, and request profile editing. Presentation retention is intentionally separate from observation truth: the characterization service marks whether a BSSID is currently observed and retains last-observation time/location metadata, while the UI may keep a recently absent row visible according to its own persisted time/distance thresholds. A retained row must not be treated as currently observable for queueing, connectivity selection, RSSI truth, or location evidence.
 
 It must not independently decide status colors, characterize networks, or manipulate credentials/SQL.
 
@@ -231,7 +236,13 @@ Touch is primary. Keyboard remains supported where useful; trackball plumbing sh
 
 ### Visual identity
 
-Firmware UI primitives use a shared Hotspotter theme derived from the project logo rather than screen-local colors. Dark charcoal/green surfaces form the base, vivid green is the primary brand/action accent, yellow is reserved for caution/limited-connectivity semantics, and red is reserved for unavailable/error semantics. The web flasher follows the same palette and visual hierarchy.
+Firmware UI primitives use a shared Hotspotter theme derived from the project logo rather than screen-local colors. Dark charcoal/green surfaces form the base. Saturated green, yellow, and red are used sparingly for text, compact status indicators, and small accents rather than large filled backgrounds; controls and navigation retain subdued dark surfaces for visual comfort. The web flasher follows the same palette and visual hierarchy.
+
+Burn-in mitigation belongs to the reusable display layer. The logical framebuffer remains a stable 320x240 coordinate space while presentation moves through a deterministic one-pixel nine-position pattern every 30 seconds. The display service schedules the re-presentation even for otherwise static screens; newly exposed edge pixels are black.
+
+Screen-off is fail-dark. The backlight is disabled before panel display-off/sleep is attempted, and a panel low-power failure must not restore brightness to a retained static image. The retained logical framebuffer is presented again only when the display is explicitly woken.
+
+The SYSTEM settings screen exposes the display policy owned by `display_idle`: active brightness, dim timeout, and screen-off timeout. Those values remain persisted by `display_idle` through `persistent_store`; the UI only edits the owning service's policy. The same settings screen exposes UI-owned Wi-Fi list retention thresholds for elapsed time and distance since the last real observation.
 
 ## Security and privacy
 
@@ -339,7 +350,7 @@ Hotspotter uses RFScout as the reference for mature reusable platform capabiliti
 | Asynchronous bounded SD logging | log_writer | RFScout behavior adapted to Hotspotter: buffered JSON-lines, bounded rotating segments, free-space reserve, GPS/time enrichment, and storage arbitration. |
 | Owner-aware PSRAM | memory | RFScout app ownership generalized to service/domain owner IDs with allocation statistics and bulk reclamation. |
 | Temporary infrastructure Wi-Fi | wifi_service + connectivity_service | Equivalent mechanism plus Hotspotter-specific arbitration and BSSID/profile semantics. |
-| Passive BLE observation | ble_scan | Equivalent lifecycle/callback concept without RFScout surveillance classification. |
+| Passive BLE observation | none | Intentionally excluded; Hotspotter currently needs Wi-Fi observation only. |
 | GPS observation | gps | Equivalent T-Deck GPS capability and GPS UTC feed into the shared time service. |
 | OTA acquisition/install/rollback | services/update + OTA catalog | RFScout-derived framework retained from project start. |
 | System-event history/notification presentation | event bus + SD event logging | The reusable event concept is retained; RFScout's app-aware history/overlay presentation is not copied until Hotspotter needs that UI. |

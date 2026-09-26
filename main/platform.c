@@ -11,6 +11,7 @@
 #include "services/characterization/characterization_service.h"
 #include "services/connectivity/connectivity_service.h"
 #include "services/display/display.h"
+#include "services/display/display_idle.h"
 #include "services/gps/gps.h"
 #include "services/input/gesture.h"
 #include "services/input/input.h"
@@ -90,6 +91,7 @@ esp_err_t platform_init( void )
     ESP_ERROR_CHECK( bsp_i2c_init() );
     ESP_ERROR_CHECK( bsp_spi_init() );
     ESP_ERROR_CHECK( display_init() );
+    optional_service( "display idle", display_idle_init() );
     optional_service( "input", input_init() );
 
     esp_err_t touch_result = touch_init();
@@ -119,6 +121,7 @@ void platform_poll( void )
 {
     input_poll();
     gesture_poll();
+    display_idle_poll();
     gps_poll();
     battery_poll();
     storage_poll( true );

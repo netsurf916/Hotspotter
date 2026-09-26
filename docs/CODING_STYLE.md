@@ -17,7 +17,7 @@ Hotspotter borrows the established source/interface conventions from RFScout and
 - Keep timing, geometry, thresholds, and units explicit at interfaces.
 - Do not use unbounded string operations.
 
-The repository should standardize on **clang-format 18** and a canonical root .clang-format as implementation begins.
+The repository standardizes on **clang-format 18** with the canonical root .clang-format. `tools/check_format.py` is the authoritative checker for hand-maintained C/header files under `main/`; CI runs the full-tree audit.
 
 ## Memory ownership and stack discipline
 

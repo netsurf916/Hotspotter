@@ -267,3 +267,35 @@ For internet-requiring operations such as OTA, only a validated green characteri
 Visibility is a semantic signal supplied by presentation/navigation state, not a direct permission to manipulate hardware. The connectivity service remains the sole owner of station-selection policy and Wi-Fi ownership arbitration.
 
 This replaces the useful part of CaMo's app-foreground orchestration without requiring Hotspotter to adopt a multi-app framework.
+
+
+## Storage model
+
+Hotspotter intentionally separates internal device configuration from removable historical data.
+
+### Internal LittleFS
+
+The internal `storage` partition is mounted as LittleFS and exposed through a general atomic `persistent_store` record abstraction. Higher layers build on that abstraction:
+
+```text
+LittleFS
+  -> persistent_store      atomic byte records
+     -> config_store       scoped configuration keys
+        -> json_store      structured cJSON documents
+           -> profile_service
+```
+
+Credentials and user-added network profiles live here as JSON-owned profile data. Each profile has a stable profile ID plus only enough network identity context to match a visible network and map back to the SD-resident network/history dataset. Passwords/PSKs do not belong in the SD characterization database.
+
+### SD card
+
+The removable SD card is the home for larger/historical product data:
+
+- characterization/network/AP database;
+- geographic aggregates/history;
+- logs and diagnostics; and
+- other retained datasets that should not consume internal flash.
+
+The SD-side network/profile relationship stores a stable profile/credential reference, not the secret itself.
+
+This separation means removal or corruption of the SD card does not erase user credentials/configuration, while replacing or exporting the SD card does not expose the internal credential document through the normal history database.

@@ -1,10 +1,11 @@
 #include "button.h"
 #include "services/display/display.h"
 #include "ui/text.h"
-#define BUTTON_BG 0x2945U
-#define BUTTON_BG_DISABLED 0x18C3U
-#define BUTTON_TEXT 0xFFFFU
-#define BUTTON_BORDER 0x07E0U
+#include "ui/theme.h"
+#define BUTTON_BG HOTSPOTTER_COLOR_BRAND_GREEN_DARK
+#define BUTTON_BG_DISABLED HOTSPOTTER_COLOR_SURFACE
+#define BUTTON_TEXT HOTSPOTTER_COLOR_TEXT
+#define BUTTON_BORDER HOTSPOTTER_COLOR_BRAND_GREEN
 void ui_button_draw( const ui_button_t *a_button )
 {
     if( NULL == a_button )

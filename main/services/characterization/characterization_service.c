@@ -151,8 +151,7 @@ static void refresh_observations( void )
             views,
             HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS * sizeof( *previous_views ) );
 
-    size_t count =
-        wifi_service_scan_results( scan_observations, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS );
+    size_t count = wifi_service_scan_results( scan_observations, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS );
     view_count = count < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS
                      ? count
                      : HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS;
@@ -284,8 +283,9 @@ esp_err_t characterization_service_init( void )
     previous_views = memory_calloc( MEMORY_OWNER_CHARACTERIZATION,
                                     HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS,
                                     sizeof( *previous_views ) );
-    scan_observations = memory_calloc(
-        MEMORY_OWNER_CHARACTERIZATION, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS, sizeof( *scan_observations ) );
+    scan_observations = memory_calloc( MEMORY_OWNER_CHARACTERIZATION,
+                                       HOTSPOTTER_WIFI_SCAN_MAX_RESULTS,
+                                       sizeof( *scan_observations ) );
     if( NULL == previous_views || NULL == scan_observations )
     {
         (void)memory_release_owner( MEMORY_OWNER_CHARACTERIZATION );

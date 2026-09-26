@@ -41,8 +41,8 @@ esp_err_t profile_service_save( const char *a_ssid,
                                 const hotspotter_network_profile_t **a_profile );
 
 /** Borrow a matching service-owned profile, or NULL when none exists. */
-const hotspotter_network_profile_t *
-profile_service_find( const char *a_ssid, wifi_auth_mode_t a_auth_mode );
+const hotspotter_network_profile_t *profile_service_find( const char *a_ssid,
+                                                          wifi_auth_mode_t a_auth_mode );
 
 /** Borrow a service-owned profile by stable ID, or NULL when none exists. */
 const hotspotter_network_profile_t *profile_service_get( const char *a_profile_id );

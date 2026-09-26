@@ -172,3 +172,12 @@ Default sorting within useful groups is expected to favor RSSI. When screen spac
 ## Policy summary
 
 > Observe continuously, characterize eligible unknowns conservatively, preserve successful knowledge, do not chatter while the environment is unchanged, and try again when the device leaves and returns or the user explicitly asks.
+
+
+## Interaction with shared connectivity
+
+Characterization is a consumer of the shared connectivity service rather than the sole owner of the Wi-Fi station.
+
+Background characterization work may yield radio ownership when another visible foreground consumer has a stronger request, such as the Updates screen performing an explicit update check. This scheduling decision does not alter characterization truth; it only delays or resumes active work.
+
+Characterization exposes whether a network was explicitly added by the user so connectivity consumers can prefer those networks when selecting a path for non-characterization work.

@@ -624,10 +624,7 @@ bool log_double( log_record_t *a_record, const char *a_key, double a_value )
     return true;
 }
 
-bool log_hex( log_record_t *a_record,
-              const char *a_key,
-              const void *a_data,
-              size_t a_length )
+bool log_hex( log_record_t *a_record, const char *a_key, const void *a_data, size_t a_length )
 {
     if( ( NULL == a_data ) || ( 0U == a_length ) )
     {

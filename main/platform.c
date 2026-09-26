@@ -17,6 +17,7 @@
 #include "services/input/input.h"
 #include "services/input/touch.h"
 #include "services/power/battery.h"
+#include "services/profile/profile_service.h"
 #include "services/storage/storage.h"
 #include "services/time/time_service.h"
 #include "services/update/update_service.h"
@@ -35,7 +36,8 @@ static void optional_service( const char *a_name, esp_err_t a_result )
 esp_err_t platform_init( void )
 {
     ESP_ERROR_CHECK( bsp_init() );
-    optional_service( "configuration", config_store_init() );
+    ESP_ERROR_CHECK( config_store_init() );
+    ESP_ERROR_CHECK( profile_service_init() );
     optional_service( "time", time_service_init() );
     ESP_ERROR_CHECK( bsp_i2c_init() );
     ESP_ERROR_CHECK( bsp_spi_init() );

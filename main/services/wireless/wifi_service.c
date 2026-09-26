@@ -1,0 +1,296 @@
+/**
+    wifi_service.c : Hotspotter Wi-Fi observation and station service
+    Copyright 2026 Daniel Wilson
+    SPDX-License-Identifier: MIT
+*/
+
+#include "wifi_service.h"
+
+#include "esp_event.h"
+#include "esp_netif.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/portmacro.h"
+
+#include <string.h>
+
+#define PASSIVE_SCAN_DWELL_MS 120U
+
+static portMUX_TYPE state_lock = portMUX_INITIALIZER_UNLOCKED;
+static hotspotter_wifi_ap_t scan_results[ HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ];
+static size_t scan_result_count;
+static hotspotter_wifi_status_t status;
+static bool initialized;
+static bool disconnect_requested;
+
+static void set_state( hotspotter_wifi_state_t a_state, int32_t a_reason )
+{
+    portENTER_CRITICAL( &state_lock );
+    status.state = a_state;
+    status.disconnect_reason = a_reason;
+    portEXIT_CRITICAL( &state_lock );
+}
+
+static void capture_scan_results( void )
+{
+    uint16_t count = HOTSPOTTER_WIFI_SCAN_MAX_RESULTS;
+    wifi_ap_record_t records[ HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ];
+    memset( records, 0, sizeof( records ) );
+
+    if( ESP_OK != esp_wifi_scan_get_ap_records( &count, records ) )
+    {
+        set_state( HOTSPOTTER_WIFI_FAILED, ESP_FAIL );
+        return;
+    }
+
+    portENTER_CRITICAL( &state_lock );
+    scan_result_count = count;
+    for( size_t index = 0U; index < scan_result_count; ++index )
+    {
+        hotspotter_wifi_ap_t *out = &scan_results[ index ];
+        const wifi_ap_record_t *in = &records[ index ];
+        memset( out, 0, sizeof( *out ) );
+        memcpy( out->ssid, in->ssid, HOTSPOTTER_WIFI_SSID_MAX_LENGTH );
+        memcpy( out->bssid, in->bssid, sizeof( out->bssid ) );
+        out->rssi_dbm = in->rssi;
+        out->channel = in->primary;
+        out->auth_mode = in->authmode;
+    }
+    ++status.scan_generation;
+    status.state = HOTSPOTTER_WIFI_IDLE;
+    status.disconnect_reason = 0;
+    portEXIT_CRITICAL( &state_lock );
+}
+
+static void wifi_event( void *a_arg, esp_event_base_t a_base, int32_t a_id, void *a_data )
+{
+    (void)a_arg;
+
+    if( WIFI_EVENT == a_base )
+    {
+        if( WIFI_EVENT_SCAN_DONE == a_id )
+        {
+            capture_scan_results();
+        }
+        else if( WIFI_EVENT_STA_CONNECTED == a_id )
+        {
+            wifi_event_sta_connected_t *event = a_data;
+            portENTER_CRITICAL( &state_lock );
+            status.state = HOTSPOTTER_WIFI_CONNECTING;
+            if( NULL != event )
+            {
+                memcpy( status.bssid, event->bssid, sizeof( status.bssid ) );
+            }
+            portEXIT_CRITICAL( &state_lock );
+        }
+        else if( WIFI_EVENT_STA_DISCONNECTED == a_id )
+        {
+            wifi_event_sta_disconnected_t *event = a_data;
+            const int32_t reason = NULL != event ? event->reason : 0;
+            portENTER_CRITICAL( &state_lock );
+            status.ipv4_address = 0U;
+            status.disconnect_reason = reason;
+            status.state = disconnect_requested ? HOTSPOTTER_WIFI_IDLE : HOTSPOTTER_WIFI_FAILED;
+            disconnect_requested = false;
+            portEXIT_CRITICAL( &state_lock );
+        }
+    }
+    else if( IP_EVENT == a_base && IP_EVENT_STA_GOT_IP == a_id )
+    {
+        ip_event_got_ip_t *event = a_data;
+        portENTER_CRITICAL( &state_lock );
+        status.state = HOTSPOTTER_WIFI_CONNECTED;
+        status.ipv4_address = NULL != event ? event->ip_info.ip.addr : 0U;
+        status.disconnect_reason = 0;
+        portEXIT_CRITICAL( &state_lock );
+    }
+}
+
+esp_err_t wifi_service_init( void )
+{
+    if( initialized )
+    {
+        return ESP_OK;
+    }
+
+    esp_err_t result = esp_netif_init();
+    if( ESP_OK != result && ESP_ERR_INVALID_STATE != result )
+    {
+        return result;
+    }
+    result = esp_event_loop_create_default();
+    if( ESP_OK != result && ESP_ERR_INVALID_STATE != result )
+    {
+        return result;
+    }
+    if( NULL == esp_netif_create_default_wifi_sta() )
+    {
+        return ESP_FAIL;
+    }
+
+    wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
+    if( ESP_OK != ( result = esp_wifi_init( &config ) ) )
+    {
+        return result;
+    }
+    if( ESP_OK != ( result = esp_wifi_set_storage( WIFI_STORAGE_RAM ) ) )
+    {
+        return result;
+    }
+    if( ESP_OK !=
+        ( result = esp_event_handler_register( WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL ) ) )
+    {
+        return result;
+    }
+    if( ESP_OK !=
+        ( result = esp_event_handler_register( IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL ) ) )
+    {
+        return result;
+    }
+    if( ESP_OK != ( result = esp_wifi_set_mode( WIFI_MODE_STA ) ) )
+    {
+        return result;
+    }
+    if( ESP_OK != ( result = esp_wifi_start() ) )
+    {
+        return result;
+    }
+
+    memset( &status, 0, sizeof( status ) );
+    status.state = HOTSPOTTER_WIFI_IDLE;
+    initialized = true;
+    return ESP_OK;
+}
+
+esp_err_t wifi_service_passive_scan_start( void )
+{
+    if( !initialized )
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    hotspotter_wifi_status_t snapshot;
+    wifi_service_status( &snapshot );
+    if( HOTSPOTTER_WIFI_SCANNING == snapshot.state ||
+        HOTSPOTTER_WIFI_CONNECTING == snapshot.state )
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    wifi_scan_config_t scan = {
+        .ssid = NULL,
+        .bssid = NULL,
+        .channel = 0U,
+        .show_hidden = true,
+        .scan_type = WIFI_SCAN_TYPE_PASSIVE,
+        .scan_time = { .passive = PASSIVE_SCAN_DWELL_MS },
+    };
+
+    set_state( HOTSPOTTER_WIFI_SCANNING, 0 );
+    const esp_err_t result = esp_wifi_scan_start( &scan, false );
+    if( ESP_OK != result )
+    {
+        set_state( HOTSPOTTER_WIFI_FAILED, result );
+    }
+    return result;
+}
+
+size_t wifi_service_scan_results( hotspotter_wifi_ap_t *a_results, size_t a_capacity )
+{
+    portENTER_CRITICAL( &state_lock );
+    const size_t count = scan_result_count;
+    const size_t copy_count = count < a_capacity ? count : a_capacity;
+    if( NULL != a_results && copy_count > 0U )
+    {
+        memcpy( a_results, scan_results, copy_count * sizeof( *a_results ) );
+    }
+    portEXIT_CRITICAL( &state_lock );
+    return count;
+}
+
+esp_err_t wifi_service_connect( const char *a_ssid,
+                                const uint8_t a_bssid[ 6 ],
+                                const char *a_password )
+{
+    if( !initialized || NULL == a_ssid || '\0' == a_ssid[ 0 ] )
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    wifi_config_t config = { 0 };
+    const size_t ssid_length = strnlen( a_ssid, sizeof( config.sta.ssid ) + 1U );
+    const char *password = NULL != a_password ? a_password : "";
+    const size_t password_length = strnlen( password, sizeof( config.sta.password ) + 1U );
+    if( ssid_length > sizeof( config.sta.ssid ) ||
+        password_length > sizeof( config.sta.password ) )
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    memcpy( config.sta.ssid, a_ssid, ssid_length );
+    memcpy( config.sta.password, password, password_length );
+    config.sta.threshold.authmode = WIFI_AUTH_OPEN;
+    config.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+    if( NULL != a_bssid )
+    {
+        config.sta.bssid_set = true;
+        memcpy( config.sta.bssid, a_bssid, sizeof( config.sta.bssid ) );
+    }
+
+    esp_err_t result = esp_wifi_set_config( WIFI_IF_STA, &config );
+    if( ESP_OK != result )
+    {
+        return result;
+    }
+
+    portENTER_CRITICAL( &state_lock );
+    memset( status.ssid, 0, sizeof( status.ssid ) );
+    memcpy( status.ssid, a_ssid, ssid_length );
+    if( NULL != a_bssid )
+    {
+        memcpy( status.bssid, a_bssid, sizeof( status.bssid ) );
+    }
+    status.state = HOTSPOTTER_WIFI_CONNECTING;
+    status.disconnect_reason = 0;
+    portEXIT_CRITICAL( &state_lock );
+
+    result = esp_wifi_connect();
+    if( ESP_OK != result )
+    {
+        set_state( HOTSPOTTER_WIFI_FAILED, result );
+    }
+    return result;
+}
+
+esp_err_t wifi_service_disconnect( void )
+{
+    if( !initialized )
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
+    disconnect_requested = true;
+    const esp_err_t result = esp_wifi_disconnect();
+    if( ESP_OK != result )
+    {
+        disconnect_requested = false;
+    }
+    return result;
+}
+
+void wifi_service_status( hotspotter_wifi_status_t *a_status )
+{
+    if( NULL == a_status )
+    {
+        return;
+    }
+    portENTER_CRITICAL( &state_lock );
+    *a_status = status;
+    portEXIT_CRITICAL( &state_lock );
+}
+
+bool wifi_service_scan_active( void )
+{
+    hotspotter_wifi_status_t snapshot;
+    wifi_service_status( &snapshot );
+    return HOTSPOTTER_WIFI_SCANNING == snapshot.state;
+}

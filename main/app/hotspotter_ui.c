@@ -43,7 +43,6 @@
 #define UPDATE_ROW_HEIGHT 28
 #define HOTSPOT_VISIBLE_ROWS 6U
 #define HOTSPOT_ROW_HEIGHT 28
-#define HOTSPOT_MAX_RESULTS 64U
 #define HOTSPOT_REFRESH_INTERVAL_US 5000000LL
 #define UI_WIFI_SETTINGS_STORE_KEY "ui/wifi"
 #define UI_WIFI_SETTINGS_VERSION 1U
@@ -91,7 +90,8 @@ static wifi_list_row_t *wifi_rows;
 static size_t wifi_row_capacity;
 static size_t wifi_count;
 static size_t wifi_scroll_offset;
-static characterization_history_entry_t hotspot_rows[ HOTSPOT_MAX_RESULTS ];
+static characterization_history_entry_t *hotspot_rows;
+static size_t hotspot_row_capacity;
 static size_t hotspot_count;
 static size_t hotspot_scroll_offset;
 static bool hotspot_detail_open;
@@ -193,6 +193,31 @@ step_setting( uint16_t a_value, const uint16_t *a_options, size_t a_count, int a
     return closest + 1U >= a_count ? a_options[ a_count - 1U ] : a_options[ closest + 1U ];
 }
 
+static bool ensure_hotspot_row_capacity( size_t a_required )
+{
+    if( a_required <= hotspot_row_capacity )
+        return true;
+
+    size_t capacity = 32U;
+    if( 0U < hotspot_row_capacity )
+        capacity = hotspot_row_capacity;
+    while( capacity < a_required )
+    {
+        if( capacity > SIZE_MAX / 2U )
+            return false;
+        capacity *= 2U;
+    }
+
+    characterization_history_entry_t *resized =
+        memory_resize( MEMORY_OWNER_UI, hotspot_rows, capacity, sizeof( *hotspot_rows ) );
+    if( NULL == resized )
+        return false;
+
+    hotspot_rows = resized;
+    hotspot_row_capacity = capacity;
+    return true;
+}
+
 static void refresh_hotspots( bool a_force )
 {
     const int64_t now = esp_timer_get_time();
@@ -200,11 +225,28 @@ static void refresh_hotspots( bool a_force )
         return;
 
     hotspot_last_refresh_us = now;
-    size_t count = 0U;
-    if( ESP_OK == characterization_history_list( hotspot_rows, HOTSPOT_MAX_RESULTS, &count ) )
-        hotspot_count = count;
-    else
+    if( !ensure_hotspot_row_capacity( 32U ) )
+    {
         hotspot_count = 0U;
+        return;
+    }
+
+    while( true )
+    {
+        size_t count = 0U;
+        if( ESP_OK !=
+            characterization_history_list( hotspot_rows, hotspot_row_capacity, &count ) )
+        {
+            hotspot_count = 0U;
+            break;
+        }
+
+        hotspot_count = count;
+        if( count < hotspot_row_capacity )
+            break;
+        if( !ensure_hotspot_row_capacity( hotspot_row_capacity + 1U ) )
+            break;
+    }
 
     if( hotspot_detail_open && hotspot_selected_bssid_valid )
     {
@@ -1712,6 +1754,8 @@ esp_err_t hotspotter_ui_init( void )
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE, false );
     detail_open = false;
     hotspot_detail_open = false;
+    hotspot_rows = NULL;
+    hotspot_row_capacity = 0U;
     hotspot_selected_index = 0U;
     memset( hotspot_selected_bssid, 0, sizeof( hotspot_selected_bssid ) );
     hotspot_selected_bssid_valid = false;

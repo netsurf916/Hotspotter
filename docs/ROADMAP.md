@@ -44,9 +44,9 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Prefer user-added networks when selecting an internet connection.
 - [x] Add initial Updates tab and RFScout-derived catalog check orchestration.
 
-- [ ] Network profile abstraction.
-- [ ] Secure credential storage/reference mechanism.
-- [ ] Credential entry UI for actively observed APs.
+- [x] Network profile service with stable profile IDs and service-owned JSON schema.
+- [x] Credential storage in internal LittleFS with SD-facing stable profile references.
+- [x] Credential entry UI for actively observed secured APs.
 - [ ] Known/trusted/profile badges.
 - [ ] TLS expectation model, preferably SPKI/public-key identity where appropriate.
 - [ ] GPS UTC bootstrap/reference.

@@ -1,0 +1,174 @@
+# Characterization policy
+
+This document is the authoritative behavioral contract for when Hotspotter actively interacts with an observed Wi-Fi network and how it interprets the resulting evidence.
+
+## Goals
+
+The policy should:
+
+- find usable travel connectivity;
+- remain benign and low-chatter;
+- distinguish passive observation from active interaction;
+- preserve useful historical knowledge;
+- avoid declaring a known-good AP unusable from one transient failure;
+- allow failed/uncharacterized eligible APs to eventually succeed;
+- avoid periodic traffic when nothing meaningful has changed; and
+- keep user-triggered recharacterization available.
+
+## Eligibility
+
+An AP/network can be actively characterized only if:
+
+1. it is open; or
+2. Hotspotter has an applicable profile/credential supplied by the user.
+
+A visible secured network without credentials is passively observed only.
+
+## Observation states
+
+Each AP is independently tracked as not observed, observed in the current session, temporarily missed but inside the grace window, or departed/prior session ended.
+
+One missing scan must not cause departure. Departure requires absence for a configurable grace interval, with GPS movement available as supporting evidence.
+
+## First characterization
+
+When an eligible AP is observed and no successful characterization exists, it may be characterized automatically.
+
+### Red/uncharacterized retries
+
+A red/uncharacterized eligible AP may continue to receive automatic attempts while visible, but attempts must use conservative backoff and a global traffic budget.
+
+A materially better RF condition, new credentials/profile material, or a new observation session may reset or shorten backoff.
+
+## Successful characterization
+
+### Green
+
+Green means association/authentication succeeded, DHCP/network configuration succeeded, and required outbound viability probes succeeded.
+
+### Yellow
+
+Yellow means Hotspotter established useful connectivity but did not confirm unrestricted outbound viability. Examples include a captive portal, blocked outbound access, DNS/HTTPS restriction, or another explicitly characterized restricted state.
+
+Yellow is not unknown; it is meaningful characterization.
+
+## Continuously visible green/yellow APs
+
+Once an AP has green/yellow characterization in the current observation session:
+
+- do **not** periodically associate/probe merely because time passes;
+- continue passive scanning/RSSI/GPS observation;
+- continue presenting cached characterization;
+- permit explicit user recharacterization at any time.
+
+Wall-clock age alone does not make the engine active again.
+
+## Departure and reappearance
+
+If an AP is absent long enough to end its observation session, preserve its historical characterization.
+
+If the same BSSID later reappears:
+
+1. immediately rehydrate/display historical characterization;
+2. begin a new observation session;
+3. if still eligible, allow one fresh automatic characterization attempt;
+4. update characterization only from completed evidence.
+
+This is the preferred automatic freshness mechanism because leaving and returning represents a meaningful environmental transition.
+
+## Manual recharacterization
+
+Selecting/tapping a previously characterized AP explicitly requests a new characterization run.
+
+The user action authorizes the normal characterization sequence for that AP; separate approval is not required for DNS/TLS/NTP within that run.
+
+Manual recharacterization bypasses the no-periodic-refresh rule but still respects single-flight/global concurrency and credential eligibility.
+
+## Failed recharacterization
+
+A failed recharacterization does **not** immediately replace green/yellow with red.
+
+Possible transient causes include weak edge-of-range RF, association throttling, interference, AP load, temporary upstream failure, or captive infrastructure behavior.
+
+Retain both:
+
+- **last validated characterization**; and
+- **latest attempt outcome**.
+
+A future policy may eventually expire/demote old green/yellow after repeated failures across meaningful later sessions; that remains unresolved in the roadmap.
+
+## Status and badges are separate
+
+Color represents usability. Independent textual metadata may include OPEN, WEP, WPA, WPA2, WPA3, KNOWN, and PORTAL.
+
+Security type never directly chooses green/yellow/red.
+
+## Characterization stages
+
+### Stage 1: join
+
+Authenticate/associate, obtain DHCP configuration, and capture gateway/DNS/timing evidence.
+
+### Stage 2: basic outbound viability
+
+Resolve one or more known names and perform one minimal TCP/HTTPS request to a configured known endpoint. Passing this stage is enough for baseline green.
+
+### Stage 3: restriction characterization
+
+When basic viability does not cleanly pass, gather only enough additional evidence to distinguish captive portal, DNS restriction, outbound restriction, TLS identity mismatch, or another supported yellow/failure reason.
+
+### Stage 4: identity/time
+
+Where configured, validate expected TLS identity, use GPS UTC as an independent reference, compare/obtain NTP time, and record meaningful disagreement/failure.
+
+Deep checks should not run merely to generate telemetry if basic evidence already answers the product question.
+
+## Probe traffic policy
+
+Do:
+
+- DHCP/DNS required for connectivity;
+- tiny configured HTTP(S)/TCP requests;
+- NTP when useful;
+- configured TLS identity checks.
+
+Do not:
+
+- enumerate LAN hosts;
+- port scan;
+- probe arbitrary devices;
+- walk local subnets;
+- repeatedly probe while stationary just to keep data fresh.
+
+## Global scheduling
+
+At minimum:
+
+- only one characterization owns the Wi-Fi station workflow at a time;
+- automatic red/uncharacterized retries are rate-limited;
+- dense environments must not cause an association storm;
+- manual requests receive priority over automatic background attempts.
+
+Exact budgets are tuning items.
+
+## Persistence semantics
+
+Persistent characterization is historical knowledge, not proof that the network is currently usable.
+
+Persist at least last validated result/evidence summary, validation timestamp, latest attempt outcome, first/last seen, success/failure counts, observation-session diagnostics, and geographic aggregates.
+
+## UI ordering
+
+The primary list should make useful choices obvious:
+
+1. currently observed green;
+2. currently observed yellow;
+3. historically useful green/yellow being refreshed or carrying a recent failed attempt;
+4. red/uncharacterized eligible candidates;
+5. passive-only networks as UI space permits.
+
+Default sorting within useful groups is expected to favor RSSI. When screen space is constrained, green receives priority over yellow. Scrolling exposes less interesting rows.
+
+## Policy summary
+
+> Observe continuously, characterize eligible unknowns conservatively, preserve successful knowledge, do not chatter while the environment is unchanged, and try again when the device leaves and returns or the user explicitly asks.

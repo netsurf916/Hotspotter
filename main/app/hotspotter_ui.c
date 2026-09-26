@@ -249,7 +249,9 @@ static void draw_wifi_list( void )
     {
         char range[ 24 ];
         const size_t end = wifi_scroll_offset + visible;
-        snprintf( range, sizeof( range ), "%u-%u/%u",
+        snprintf( range,
+                  sizeof( range ),
+                  "%u-%u/%u",
                   (unsigned)( wifi_scroll_offset + 1U ),
                   (unsigned)end,
                   (unsigned)wifi_count );

@@ -113,13 +113,6 @@ void connectivity_service_poll( void )
     hotspotter_wifi_status_t wifi;
     wifi_service_status( &wifi );
 
-    if( HOTSPOTTER_WIFI_CONNECTED == wifi.state && status.client == client )
-    {
-        status.state = CONNECTIVITY_CONNECTED;
-        status.error = ESP_OK;
-        return;
-    }
-
     characterization_ap_view_t views[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
     size_t count =
         characterization_service_access_points( views, HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS );
@@ -142,6 +135,14 @@ void connectivity_service_poll( void )
     memcpy( status.bssid, candidate->bssid, sizeof( status.bssid ) );
     status.rssi_dbm = candidate->rssi_dbm;
     status.user_added = candidate->user_added;
+
+    if( HOTSPOTTER_WIFI_CONNECTED == wifi.state &&
+        0 == memcmp( wifi.bssid, candidate->bssid, sizeof( wifi.bssid ) ) )
+    {
+        status.state = CONNECTIVITY_CONNECTED;
+        status.error = ESP_OK;
+        return;
+    }
 
     /*
      * Actual association requires a credential/profile resolver. Until that

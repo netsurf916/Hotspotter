@@ -10,6 +10,7 @@
 #include "core/event.h"
 #include "esp_littlefs.h"
 #include "esp_log.h"
+#include "esp_partition.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "psa/crypto.h"
@@ -81,6 +82,29 @@ static esp_err_t build_paths( const char *a_key,
     return ESP_OK;
 }
 
+static bool storage_partition_is_erased( void )
+{
+    const esp_partition_t *partition =
+        esp_partition_find_first( ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage" );
+    if( NULL == partition )
+        return false;
+
+    uint8_t buffer[ 256 ];
+    for( size_t offset = 0U; offset < partition->size; offset += sizeof( buffer ) )
+    {
+        const size_t remaining = partition->size - offset;
+        const size_t length = remaining < sizeof( buffer ) ? remaining : sizeof( buffer );
+        if( ESP_OK != esp_partition_read( partition, offset, buffer, length ) )
+            return false;
+
+        for( size_t index = 0U; index < length; ++index )
+            if( 0xFFU != buffer[ index ] )
+                return false;
+    }
+
+    return true;
+}
+
 static bool lock_store( void )
 {
     return NULL != store_mutex && pdTRUE == xSemaphoreTake( store_mutex, portMAX_DELAY );
@@ -111,15 +135,24 @@ esp_err_t persistent_store_init( void )
     };
 
     esp_err_t result = esp_vfs_littlefs_register( &config );
-    if( ESP_FAIL == result )
+    if( ESP_FAIL == result && storage_partition_is_erased() )
     {
-        ESP_LOGW( TAG, "internal LittleFS mount failed; formatting partition" );
+        ESP_LOGI( TAG, "internal LittleFS partition is blank; formatting for first use" );
         result = esp_littlefs_format( config.partition_label );
         if( ESP_OK == result )
         {
             event_emit( EVENT_INTERNAL_STORAGE_FORMATTED, EVENT_SOURCE_STORAGE, ESP_OK );
             result = esp_vfs_littlefs_register( &config );
         }
+    }
+    else if( ESP_OK != result )
+    {
+        /*
+         * Never format a non-empty partition merely because mounting failed.
+         * Profiles contain credentials; preserving recoverable data is safer
+         * than converting a transient/corrupt mount failure into data loss.
+         */
+        ESP_LOGE( TAG, "internal LittleFS mount failed; preserving existing partition" );
     }
 
     if( ESP_OK != result )

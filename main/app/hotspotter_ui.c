@@ -224,7 +224,7 @@ static void draw_credential_editor( void )
 
     char masked[ PASSWORD_MASK_MAX + 1U ];
     size_t visible = credential_password_length < PASSWORD_MASK_MAX ? credential_password_length
-                                                                   : PASSWORD_MASK_MAX;
+                                                                    : PASSWORD_MASK_MAX;
     memset( masked, '*', visible );
     masked[ visible ] = '\0';
     ui_draw_text( 20, 133, masked, HOTSPOTTER_COLOR_TEXT, 1U );
@@ -451,8 +451,8 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         const ui_button_t back = { 10, 188, 90, 38, "BACK", true };
         const characterization_ap_view_t *ap =
             selected_index < wifi_count ? &wifi_rows[ selected_index ] : NULL;
-        const bool can_add_credentials = NULL != ap && !ap->eligible &&
-                                         WIFI_AUTH_OPEN != ap->auth_mode && '\0' != ap->ssid[ 0 ];
+        const bool can_add_credentials =
+            NULL != ap && !ap->eligible && WIFI_AUTH_OPEN != ap->auth_mode && '\0' != ap->ssid[ 0 ];
         const ui_button_t action = { 112,
                                      188,
                                      198,

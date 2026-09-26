@@ -24,7 +24,6 @@
 #include "services/storage/storage.h"
 #include "services/time/time_service.h"
 #include "services/update/update_service.h"
-#include "services/wireless/ble_scan.h"
 #include "services/wireless/wifi_service.h"
 #include "core/event.h"
 #include "esp_log.h"
@@ -113,7 +112,6 @@ esp_err_t platform_init( void )
     ESP_ERROR_CHECK( characterization_service_init() );
     ESP_ERROR_CHECK( connectivity_service_init() );
     ESP_ERROR_CHECK( update_service_init() );
-    optional_service( "BLE", ble_scan_init( NULL ) );
     return ESP_OK;
 }
 

@@ -16,11 +16,8 @@ void ui_tabs_draw( const char *const *a_labels, size_t a_count, size_t a_active 
     {
         int x = (int)index * width;
         int actual_width = index + 1U == a_count ? DISPLAY_WIDTH - x : width;
-        display_fill_rect( x,
-                           TAB_Y,
-                           actual_width,
-                           TAB_HEIGHT,
-                           index == a_active ? TAB_ACTIVE : TAB_BG );
+        display_fill_rect(
+            x, TAB_Y, actual_width, TAB_HEIGHT, index == a_active ? TAB_ACTIVE : TAB_BG );
         if( index == a_active )
             display_fill_rect( x, TAB_Y + TAB_HEIGHT - 3, actual_width, 3, TAB_ACCENT );
         ui_draw_text( x + 10, TAB_Y + 9, a_labels[ index ], TAB_TEXT, 1U );

@@ -1468,6 +1468,16 @@ void hotspotter_ui_poll( void )
     {
         if( GESTURE_TAP == gesture.type )
             handle_tap( gesture.end_x, gesture.end_y );
+        else if( update_builds_open )
+        {
+            const size_t count = update_service_build_count();
+            const size_t max_offset =
+                count > UPDATE_VISIBLE_ROWS ? count - UPDATE_VISIBLE_ROWS : 0U;
+            if( GESTURE_SWIPE_UP == gesture.type && update_build_scroll_offset < max_offset )
+                ++update_build_scroll_offset;
+            else if( GESTURE_SWIPE_DOWN == gesture.type && update_build_scroll_offset > 0U )
+                --update_build_scroll_offset;
+        }
         else if( !settings_open && !detail_open && !credential_editor_open &&
                  !credential_view_open && UI_TAB_WIFI == active_tab )
         {

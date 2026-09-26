@@ -692,7 +692,12 @@ esp_err_t characterization_service_init( void )
     pending_history_count = 0U;
     pending_history_capacity = 0U;
     if( !ensure_entry_capacity( CHARACTERIZATION_INITIAL_CAPACITY ) )
+    {
+        (void)memory_release_owner( MEMORY_OWNER_CHARACTERIZATION );
+        entries = NULL;
+        view_order = NULL;
         return ESP_ERR_NO_MEM;
+    }
     scan_generation = UINT32_MAX;
     active_request = false;
     probe_started = false;

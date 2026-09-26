@@ -147,10 +147,8 @@ static void draw_wifi_list( void )
                       '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>",
                       ap->visible_bssid_count );
         else
-            snprintf( name,
-                      sizeof( name ),
-                      "%.20s",
-                      '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
+            snprintf(
+                name, sizeof( name ), "%.20s", '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
         ui_draw_text( 22, y + 9, name, HOTSPOTTER_COLOR_TEXT, 1U );
 
         char rssi[ 15 ];

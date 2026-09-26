@@ -2,19 +2,55 @@ idf_component_register(
     SRCS
         "hotspotter.c"
         "firmware_identity.c"
+        "platform.c"
+        "app/hotspotter_ui.c"
         "apps/ota/ota_catalog.c"
+        "bsp/bsp.c"
+        "bsp/i2c.c"
+        "bsp/spi.c"
+        "services/config/config_store.c"
+        "services/display/display.c"
+        "services/gps/gps.c"
+        "services/input/gesture.c"
+        "services/input/input.c"
+        "services/input/keyboard.c"
+        "services/input/touch.c"
+        "services/power/battery.c"
+        "services/storage/storage.c"
+        "services/time/time_service.c"
         "services/update/ota_acquisition.c"
         "services/update/ota_boot.c"
         "services/update/ota_installer.c"
+        "services/wireless/ble_scan.c"
+        "services/wireless/wifi_service.c"
+        "ui/button.c"
+        "ui/tabs.c"
+        "ui/text.c"
     INCLUDE_DIRS
         "."
+        "app"
         "apps/ota"
         "services/update"
+    PRIV_REQUIRES
+        bt
+        mbedtls
     REQUIRES
         app_update
+        esp_adc
+        esp_driver_gpio
+        esp_driver_i2c
+        esp_driver_spi
+        esp_driver_uart
+        esp_event
         esp_http_client
-        mbedtls
+        esp_lcd
+        esp_netif
+        esp_timer
+        esp_wifi
+        fatfs
         json
+        nvs_flash
+        sdmmc
 )
 
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)

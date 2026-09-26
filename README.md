@@ -15,7 +15,7 @@ The central product abstraction is the **characterization service**. It owns the
 - **Leaving and returning is meaningful.** When an AP has been absent long enough to end an observation session and later reappears, it becomes eligible for a fresh characterization attempt.
 - **Useful results lead the UI.** Green and yellow networks are the primary display content; green receives priority when screen space is constrained.
 - **Network properties and usability are separate.** OPEN/WEP/WPA/WPA2/WPA3/KNOWN/PORTAL are textual badges or metadata. Green/yellow/red describes observed usability.
-- **Historical knowledge is persistent.** Previously characterized APs can be reconstituted immediately from storage when rediscovered.
+- **Historical knowledge is intended to be persistent.** The current in-memory engine preserves useful state during runtime; Phase 4 adds SD-backed rehydration across restarts.
 - **Credentials are policy input, not characterization state.**
 - **AP identity and logical network identity are distinct.** BSSID-specific radio/location history rolls up beneath logical network/profile information such as SSID, security, credentials, and policy.
 
@@ -38,35 +38,34 @@ Hotspotter may automatically:
 - perform passive Wi-Fi scans;
 - update RSSI and observation metadata;
 - associate GPS observations with visible APs;
-- rehydrate stored history for rediscovered APs;
-- characterize a newly observed eligible AP;
-- retry a red/uncharacterized eligible AP using conservative backoff; and
-- characterize a previously successful AP again after its prior observation session ended and the AP later reappears.
+- characterize a newly observed eligible AP; and
+- characterize a previously successful AP again after its prior observation session ends and the AP later reappears.
 
-A green/yellow AP that remains continuously observable is **not periodically recharacterized merely because time passes**. The user can explicitly request recharacterization at any time by selecting/tapping the AP.
+The current baseline allows one automatic attempt per eligible BSSID per observation session. Conservative same-session retry/backoff remains planned. SD-backed history rehydration is also planned for Phase 4.
 
-A BSSID begins an observation session when visible. Short scan gaps do not immediately end it. Absence beyond a configurable grace interval, potentially accelerated by meaningful GPS movement, ends the session. Reappearance begins a new session.
+A green/yellow AP that remains continuously observable is **not periodically recharacterized merely because time passes**. The user can explicitly request recharacterization from the AP detail view with **RECHECK**.
+
+A BSSID begins an observation session when visible. The baseline tolerates two consecutive missed completed scans and ends the session on the third miss. Queue membership still requires current visibility, so a missed scan immediately removes pending automatic work without prematurely ending the observation session. GPS-assisted departure refinement remains planned.
 
 ## Characterization workflow
 
-A characterization run is layered so Hotspotter can distinguish where a network fails without generating unnecessary traffic:
+The executable baseline currently performs:
 
 1. association/authentication;
-2. DHCP and local network configuration;
-3. DNS resolution;
-4. minimal outbound TCP/HTTPS viability;
-5. captive-portal/restriction detection;
-6. TLS identity validation against configured expectations where applicable;
-7. time validation, with GPS UTC available as an independent reference; and
-8. optional policy-specific probes.
+2. DHCP completion; and
+3. one certificate-validated HTTPS request to the configured Hotspotter endpoint.
 
-Routine testing should use the minimum traffic necessary to establish usability. Hotspotter does not scan hosts, enumerate local subnets, or probe unrelated LAN services.
+HTTP 200 produces green. Association/DHCP success followed by a failed verified HTTPS viability probe produces yellow. More detailed DHCP configuration evidence, decomposed DNS/TCP evidence, captive-portal classification, configured TLS identity expectations, and GPS/NTP comparison remain planned extensions.
+
+Routine testing uses the minimum traffic necessary to establish usability. Hotspotter does not scan hosts, enumerate local subnets, or probe unrelated LAN services.
 
 ## Persistent history
 
 The intended persistent store is an embedded database on removable storage, with SQLite as the leading design choice.
 
-Transient scan state remains in RAM/PSRAM. Persistent data is reserved for useful historical knowledge such as:
+Transient scan state remains in RAM/PSRAM. Phase 4 persistence is intentionally selective: a BSSID enters durable history after it produces meaningful green or yellow characterization. Passive-only/red noise is not retained indefinitely. Once durable history exists, later attempts and material configuration changes can extend that record without discarding the last validated result.
+
+Persistent data is reserved for useful historical knowledge such as:
 
 - AP identity (BSSID) and logical network relationship;
 - SSID/security metadata;
@@ -83,7 +82,7 @@ GPS history is summarized rather than logged indefinitely. Each AP can maintain 
 
 ## User experience
 
-The primary screen is a strength-sorted list by default, with sorting configurable later. Green and yellow results are the interesting networks and should naturally rise to the top; red/uncharacterized candidates remain reachable by scrolling.
+The primary screen is status-first by default, with RSSI as the tie-breaker within a status. Green and yellow results therefore rise above red/uncharacterized candidates, which remain reachable by scrolling. Additional sorting modes remain planned.
 
 ~~~text
 ● Hotel_Guest      -58 dBm   [OPEN] [PORTAL]
@@ -93,7 +92,7 @@ The primary screen is a strength-sorted list by default, with sorting configurab
 
 The color indicator represents characterization status. Textual badges represent security/profile facts. Firmware UI and the browser flasher share the visual language established by the Hotspotter logo: dark charcoal/green surfaces, vivid green as the primary accent, yellow for caution/limited states, and red reserved for unavailable/error semantics.
 
-Touch is a primary interaction. Selecting a previously characterized AP explicitly requests recharacterization. Detail views can expose association/DHCP/DNS/TLS evidence, timestamps, recent failed attempts, historical bounds, and profile information.
+Touch is a primary interaction. Selecting an AP opens its detail view; **RECHECK** explicitly requests recharacterization. Detail views can expose association/DHCP/DNS/TLS evidence, timestamps, recent failed attempts, historical bounds, and profile information.
 
 ## Documentation map
 

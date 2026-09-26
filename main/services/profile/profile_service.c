@@ -202,8 +202,8 @@ esp_err_t profile_service_save( const char *a_ssid,
     return result;
 }
 
-const hotspotter_network_profile_t *
-profile_service_find( const char *a_ssid, wifi_auth_mode_t a_auth_mode )
+const hotspotter_network_profile_t *profile_service_find( const char *a_ssid,
+                                                          wifi_auth_mode_t a_auth_mode )
 {
     if( NULL == a_ssid )
         return NULL;

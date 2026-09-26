@@ -126,8 +126,7 @@ static esp_err_t read_calibration( touch_calibration_t *record )
         return ESP_ERR_INVALID_ARG;
 
     size_t length = 0U;
-    esp_err_t err =
-        system_store_read( TOUCH_CALIBRATION_KEY, record, sizeof( *record ), &length );
+    esp_err_t err = system_store_read( TOUCH_CALIBRATION_KEY, record, sizeof( *record ), &length );
     if( err != ESP_OK )
         return err;
     if( length != sizeof( *record ) || !calibration_compatible( record ) )
@@ -159,8 +158,7 @@ static void load_calibration( void )
 
 static esp_err_t persist_calibration( const touch_calibration_t *candidate )
 {
-    esp_err_t err =
-        system_store_write( TOUCH_CALIBRATION_KEY, candidate, sizeof( *candidate ) );
+    esp_err_t err = system_store_write( TOUCH_CALIBRATION_KEY, candidate, sizeof( *candidate ) );
     if( err != ESP_OK )
     {
         ESP_LOGW( TAG, "failed to write calibration: %s", esp_err_to_name( err ) );

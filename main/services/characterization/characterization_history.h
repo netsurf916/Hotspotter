@@ -11,6 +11,7 @@
 #include "esp_wifi_types_generic.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct
@@ -19,6 +20,21 @@ typedef struct
     uint8_t status;
     int64_t validated_at;
 } characterization_history_snapshot_t;
+
+typedef struct
+{
+    char ssid[ 33 ];
+    uint8_t bssid[ 6 ];
+    wifi_auth_mode_t auth_mode;
+    uint8_t status;
+    int64_t validated_at;
+    int64_t last_seen;
+    uint32_t success_count;
+    int8_t rssi_last;
+    bool location_valid;
+    double centroid_latitude_deg;
+    double centroid_longitude_deg;
+} characterization_history_entry_t;
 
 typedef struct
 {
@@ -61,3 +77,13 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
                                            uint8_t a_status,
                                            int8_t a_rssi_dbm,
                                            const characterization_network_config_t *a_network );
+
+/**
+ * List durable yellow/green BSSID history, ordered green-first then newest validation.
+ *
+ * The caller owns the destination array. This is a read-only semantic history query;
+ * presentation code never receives SQLite handles or SQL ownership.
+ */
+esp_err_t characterization_history_list( characterization_history_entry_t *a_entries,
+                                         size_t a_capacity,
+                                         size_t *a_count );

@@ -378,7 +378,19 @@ bool update_service_build_at( size_t a_index, update_build_info_t *a_build )
 
     const ota_catalog_build_t *source = &catalog_builds[ a_index ];
     memset( a_build, 0, sizeof( *a_build ) );
-    a_build->kind = (update_build_kind_t)source->kind;
+    switch( source->kind )
+    {
+        case OTA_CATALOG_BUILD_MAIN:
+            a_build->kind = UPDATE_BUILD_MAIN;
+            break;
+        case OTA_CATALOG_BUILD_PULL_REQUEST:
+            a_build->kind = UPDATE_BUILD_PULL_REQUEST;
+            break;
+        case OTA_CATALOG_BUILD_RELEASE:
+        default:
+            a_build->kind = UPDATE_BUILD_RELEASE;
+            break;
+    }
     snprintf( a_build->label, sizeof( a_build->label ), "%s", source->label );
     snprintf( a_build->version, sizeof( a_build->version ), "%s", source->candidate.version );
     snprintf( a_build->commit, sizeof( a_build->commit ), "%s", source->candidate.commit );

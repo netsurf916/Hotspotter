@@ -15,19 +15,31 @@
 static connectivity_status_t status;
 static bool update_requested;
 static bool characterization_requested;
+static bool update_visible;
+static bool characterization_visible;
 
 static int client_priority( connectivity_client_t a_client )
 {
+    int priority = 0;
+
     switch( a_client )
     {
         case CONNECTIVITY_CLIENT_UPDATE:
-            return 20;
+            priority = 20;
+            if( update_visible )
+                priority += 100;
+            break;
         case CONNECTIVITY_CLIENT_CHARACTERIZATION:
-            return 10;
+            priority = 10;
+            if( characterization_visible )
+                priority += 100;
+            break;
         case CONNECTIVITY_CLIENT_NONE:
         default:
-            return 0;
+            break;
     }
+
+    return priority;
 }
 
 static connectivity_client_t requested_client( void )
@@ -157,6 +169,16 @@ esp_err_t connectivity_service_request( connectivity_client_t a_client )
 
     connectivity_service_poll();
     return ESP_OK;
+}
+
+void connectivity_service_set_visible( connectivity_client_t a_client, bool a_visible )
+{
+    if( CONNECTIVITY_CLIENT_UPDATE == a_client )
+        update_visible = a_visible;
+    else if( CONNECTIVITY_CLIENT_CHARACTERIZATION == a_client )
+        characterization_visible = a_visible;
+
+    connectivity_service_poll();
 }
 
 void connectivity_service_release( connectivity_client_t a_client )

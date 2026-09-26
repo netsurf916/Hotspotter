@@ -438,10 +438,9 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     if( detail_open )
     {
         const ui_button_t back = { 10, 188, 90, 38, "BACK", true };
-        const characterization_ap_view_t *ap = selected_bssid_valid
-                                                   ? characterization_service_access_point_find(
-                                                         selected_bssid )
-                                                   : NULL;
+        const characterization_ap_view_t *ap =
+            selected_bssid_valid ? characterization_service_access_point_find( selected_bssid )
+                                 : NULL;
         const bool can_add_credentials =
             NULL != ap && !ap->eligible && WIFI_AUTH_OPEN != ap->auth_mode && '\0' != ap->ssid[ 0 ];
         const ui_button_t action = {
@@ -486,8 +485,7 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         size_t row = ( a_y - TAB_BOTTOM ) / ROW_HEIGHT;
         if( row < wifi_count && row < VISIBLE_ROWS )
         {
-            const characterization_ap_view_t *ap =
-                characterization_service_access_point_at( row );
+            const characterization_ap_view_t *ap = characterization_service_access_point_at( row );
             if( NULL == ap )
                 return;
 

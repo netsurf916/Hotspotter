@@ -7,15 +7,16 @@
 
 #include "profile_service.h"
 
-#include "services/config/json_store.h"
+#include "services/storage/persistent_store.h"
 
+#include "cJSON.h"
 #include "esp_random.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-#define PROFILE_SCOPE "profiles"
-#define PROFILE_KEY "networks"
+#define PROFILE_STORE_KEY "profiles/networks"
 #define PROFILE_SCHEMA_VERSION 1
 #define PROFILE_MAX_COUNT 32U
 
@@ -62,19 +63,42 @@ static esp_err_t persist_profiles( void )
         cJSON_AddItemToArray( array, item );
     }
 
-    const esp_err_t result = json_store_write( PROFILE_SCOPE, PROFILE_KEY, root );
+    char *serialized = cJSON_PrintUnformatted( root );
     cJSON_Delete( root );
+    if( NULL == serialized )
+        return ESP_ERR_NO_MEM;
+
+    const size_t length = strlen( serialized );
+    const esp_err_t result = system_store_write( PROFILE_STORE_KEY, serialized, length );
+    cJSON_free( serialized );
     return result;
 }
 
 static esp_err_t load_profiles( void )
 {
-    cJSON *root = NULL;
-    esp_err_t result = json_store_read( PROFILE_SCOPE, PROFILE_KEY, &root );
+    size_t length = 0U;
+    esp_err_t result = system_store_read( PROFILE_STORE_KEY, NULL, 0U, &length );
     if( ESP_ERR_NOT_FOUND == result )
         return ESP_OK;
     if( ESP_OK != result )
         return result;
+
+    char *serialized = malloc( length + 1U );
+    if( NULL == serialized )
+        return ESP_ERR_NO_MEM;
+
+    result = system_store_read( PROFILE_STORE_KEY, serialized, length, &length );
+    if( ESP_OK != result )
+    {
+        free( serialized );
+        return result;
+    }
+
+    serialized[ length ] = '\0';
+    cJSON *root = cJSON_ParseWithLength( serialized, length );
+    free( serialized );
+    if( NULL == root )
+        return ESP_ERR_INVALID_RESPONSE;
 
     const cJSON *version = cJSON_GetObjectItemCaseSensitive( root, "version" );
     const cJSON *array = cJSON_GetObjectItemCaseSensitive( root, "profiles" );

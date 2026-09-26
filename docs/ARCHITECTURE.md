@@ -319,3 +319,33 @@ The removable SD card is the home for larger/historical product data:
 The SD-side network/profile relationship stores a stable profile/credential reference, not the secret itself.
 
 This separation means removal or corruption of the SD card does not erase user credentials/configuration, while replacing or exporting the SD card does not expose the internal credential document through the normal history database.
+
+## RFScout platform parity
+
+Hotspotter uses RFScout as the reference for mature reusable platform capabilities, but parity is defined by **responsibility and behavior**, not by copying file structure. A capability may live in a different service when that produces a cleaner ownership boundary for Hotspotter.
+
+| RFScout platform concept | Hotspotter equivalent | Disposition |
+| --- | --- | --- |
+| Runtime board/platform abstraction | Fixed T-Deck Plus BSP | Equivalent responsibility; runtime board discovery is unnecessary while Hotspotter supports one board. |
+| Semantic event bus | core/event | Equivalent and extended with monotonic timestamps and normalized input/gesture payloads. |
+| Input provider normalization | keyboard/touch/gesture/trackball services | Equivalent for T-Deck hardware; wake-only interactions can be consumed by display-idle policy. |
+| Display framebuffer/low-power control | display | Equivalent responsibility. |
+| Global display idle/brightness policy | display_idle | Equivalent responsibility; the service owns and persists its brightness/dim/off policy directly through persistent_store. |
+| Battery telemetry | battery | Equivalent for available T-Deck hardware: voltage and estimated SOC. Charger/current/external-power fields are not fabricated. |
+| Protective power actions | display-off via display_idle | RFScout sleep/power-off policy is not copied until T-Deck Plus wake/power-off behavior is hardware-validated. Automatic low-battery shutdown is inappropriate without authoritative external-power telemetry. |
+| Authoritative device time | time_service | Equivalent responsibility: GPS/manual/network sources, UTC formatting, timezone support, and shared SNTP synchronization. |
+| Internal durable record storage | persistent_store on LittleFS | Equivalent responsibility. Services own their own schemas/serialization rather than generic config/JSON wrapper layers. |
+| SD mount/health/capacity | storage | Equivalent responsibility, including serialized raw/filesystem I/O. Initial card absence may recover on later insertion; loss of previously mounted media is latched to protect open files. |
+| Asynchronous bounded SD logging | log_writer | RFScout behavior adapted to Hotspotter: buffered JSON-lines, bounded rotating segments, free-space reserve, GPS/time enrichment, and storage arbitration. |
+| Owner-aware PSRAM | memory | RFScout app ownership generalized to service/domain owner IDs with allocation statistics and bulk reclamation. |
+| Temporary infrastructure Wi-Fi | wifi_service + connectivity_service | Equivalent mechanism plus Hotspotter-specific arbitration and BSSID/profile semantics. |
+| Passive BLE observation | ble_scan | Equivalent lifecycle/callback concept without RFScout surveillance classification. |
+| GPS observation | gps | Equivalent T-Deck GPS capability and GPS UTC feed into the shared time service. |
+| OTA acquisition/install/rollback | services/update + OTA catalog | RFScout-derived framework retained from project start. |
+| System-event history/notification presentation | event bus + SD event logging | The reusable event concept is retained; RFScout's app-aware history/overlay presentation is not copied until Hotspotter needs that UI. |
+| Persistent device configuration monolith | service-owned settings on persistent_store | Intentionally different. Hotspotter avoids recreating a broad config service when the owning service can persist its own small schema directly. |
+| GPS breadcrumb recorder | none | Intentionally excluded: Hotspotter aggregates AP geographic history instead of retaining an independent raw location trail. |
+| App framework/session/manager/provider orchestration | none | Explicitly excluded for the current single-application product. Connectivity visibility/arbitration replaces only the foreground-resource semantic Hotspotter actually needs. |
+| RFScout-specific radio, thermal, surveillance, notification, and feedback services | none unless requirements emerge | Product/hardware specific rather than baseline platform parity requirements. |
+
+When RFScout gains a new reusable platform capability, Hotspotter should evaluate the **missing responsibility** rather than mechanically porting the implementation. If Hotspotter already has an equivalent owner, extend that owner instead of adding a parallel abstraction.

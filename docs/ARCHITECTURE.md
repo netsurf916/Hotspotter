@@ -228,7 +228,7 @@ The UI is a projection of characterization-service state. The data path and acti
 - tapping **Recharacterize** calls the characterization service request API;
 - the service decides whether credentials/policy allow the request and owns all association/probe work.
 
-The UI is a projection of characterization/model state. It may sort/filter visible APs, prioritize useful results, show badges/freshness/attempt state, request manual recharacterization, and request profile editing.
+The UI is a projection of characterization/model state. It may sort/filter APs, prioritize useful results, show badges/freshness/attempt state, request manual recharacterization, and request profile editing. Presentation retention is intentionally separate from observation truth: the characterization service marks whether a BSSID is currently observed and retains last-observation time/location metadata, while the UI may keep a recently absent row visible according to its own persisted time/distance thresholds. A retained row must not be treated as currently observable for queueing, connectivity selection, RSSI truth, or location evidence.
 
 It must not independently decide status colors, characterize networks, or manipulate credentials/SQL.
 
@@ -241,6 +241,8 @@ Firmware UI primitives use a shared Hotspotter theme derived from the project lo
 Burn-in mitigation belongs to the reusable display layer. The logical framebuffer remains a stable 320x240 coordinate space while presentation moves through a deterministic one-pixel nine-position pattern every 30 seconds. The display service schedules the re-presentation even for otherwise static screens; newly exposed edge pixels are black.
 
 Screen-off is fail-dark. The backlight is disabled before panel display-off/sleep is attempted, and a panel low-power failure must not restore brightness to a retained static image. The retained logical framebuffer is presented again only when the display is explicitly woken.
+
+The SYSTEM settings screen exposes the display policy owned by `display_idle`: active brightness, dim timeout, and screen-off timeout. Those values remain persisted by `display_idle` through `persistent_store`; the UI only edits the owning service's policy. The same settings screen exposes UI-owned Wi-Fi list retention thresholds for elapsed time and distance since the last real observation.
 
 ## Security and privacy
 

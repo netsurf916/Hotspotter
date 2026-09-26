@@ -2,7 +2,7 @@
 
 #include "bsp/i2c.h"
 #include "bsp/tdeck.h"
-#include "services/config/config_store.h"
+#include "services/storage/persistent_store.h"
 #include "services/display/display.h"
 #include "ui/text.h"
 #include "driver/i2c_master.h"
@@ -19,8 +19,7 @@
 #define GT911_STATUS_READY 0x80U
 #define GT911_STATUS_COUNT_MASK 0x0FU
 
-#define TOUCH_CALIBRATION_SCOPE "touch"
-#define TOUCH_CALIBRATION_KEY "calibration"
+#define TOUCH_CALIBRATION_KEY "touch/calibration"
 #define TOUCH_CALIBRATION_MAGIC 0x5443414CU
 #define TOUCH_CALIBRATION_VERSION 2U
 #define TOUCH_CALIBRATION_POINTS 5U
@@ -127,8 +126,8 @@ static esp_err_t read_calibration( touch_calibration_t *record )
         return ESP_ERR_INVALID_ARG;
 
     size_t length = 0U;
-    esp_err_t err = config_store_read(
-        TOUCH_CALIBRATION_SCOPE, TOUCH_CALIBRATION_KEY, record, sizeof( *record ), &length );
+    esp_err_t err =
+        system_store_read( TOUCH_CALIBRATION_KEY, record, sizeof( *record ), &length );
     if( err != ESP_OK )
         return err;
     if( length != sizeof( *record ) || !calibration_compatible( record ) )
@@ -160,8 +159,8 @@ static void load_calibration( void )
 
 static esp_err_t persist_calibration( const touch_calibration_t *candidate )
 {
-    esp_err_t err = config_store_write(
-        TOUCH_CALIBRATION_SCOPE, TOUCH_CALIBRATION_KEY, candidate, sizeof( *candidate ) );
+    esp_err_t err =
+        system_store_write( TOUCH_CALIBRATION_KEY, candidate, sizeof( *candidate ) );
     if( err != ESP_OK )
     {
         ESP_LOGW( TAG, "failed to write calibration: %s", esp_err_to_name( err ) );
@@ -447,7 +446,7 @@ esp_err_t touch_recalibrate( void )
     if( !available )
         return ESP_ERR_INVALID_STATE;
 
-    esp_err_t err = config_store_erase( TOUCH_CALIBRATION_SCOPE, TOUCH_CALIBRATION_KEY );
+    esp_err_t err = system_store_remove( TOUCH_CALIBRATION_KEY );
     if( err != ESP_OK && err != ESP_ERR_NOT_FOUND )
         return err;
 

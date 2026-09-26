@@ -1,6 +1,7 @@
 #include "gesture.h"
 
 #include "touch.h"
+#include "core/event.h"
 #include "esp_timer.h"
 #include <stddef.h>
 
@@ -37,6 +38,8 @@ static void enqueue( gesture_t gesture )
     }
     queue[ queue_write ] = gesture;
     queue_write = next;
+    event_emit_values(
+        EVENT_GESTURE, EVENT_SOURCE_GESTURE, gesture.type, gesture.end_x, gesture.end_y );
 }
 
 void gesture_reset( void )

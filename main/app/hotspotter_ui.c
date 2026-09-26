@@ -108,7 +108,7 @@ static void draw_wifi_list( void )
             0, y, DISPLAY_WIDTH, ROW_HEIGHT - 1, 0U == index % 2U ? COLOR_ROW : COLOR_ROW_ALT );
         const hotspotter_wifi_ap_t *ap = &wifi_rows[ index ];
         char name[ 23 ];
-        snprintf( name, sizeof( name ), "%s", '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
+        snprintf( name, sizeof( name ), "%.22s", '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
         ui_draw_text( 10, y + 9, name, COLOR_TEXT, 1U );
 
         char rssi[ 16 ];

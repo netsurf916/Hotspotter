@@ -300,10 +300,7 @@ esp_err_t display_exit_low_power( void )
         err = display_set_output_enabled( true );
     }
     if( err == ESP_OK )
-    {
         vTaskDelay( pdMS_TO_TICKS( TDECK_ST7789_DISPLAY_ON_SETTLE_MS ) );
-        display_set_brightness( 100 );
-    }
     return err;
 }
 

@@ -672,7 +672,7 @@ static void draw_wifi_list( void )
 
         draw_status_dot( 8, y + 10, status_color( ap->status ) );
 
-        char name[ 25 ];
+        char name[ 32 ];
         if( list_row->visible_bssid_count > 1U )
             snprintf( name,
                       sizeof( name ),

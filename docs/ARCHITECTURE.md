@@ -111,10 +111,14 @@ Red/uncharacterized eligible APs may retry conservatively while visible because 
 
 Characterization should be layered and traffic-conscious.
 
-A probe runner may expose:
+The implemented baseline currently provides:
 
-- **association** — authentication/association + DHCP;
-- **basic viability** — DNS plus one minimal outbound HTTPS/TCP validation;
+- **association** — authentication/association plus DHCP through the Wi-Fi/connectivity services;
+- **basic viability** — one certificate-validated HTTPS request to the product-owned Hotspotter Pages endpoint.
+
+The probe architecture is deliberately extensible and may additionally expose:
+
+- **DNS/TCP decomposition** — separate evidence for name resolution and transport reachability;
 - **restriction detection** — captive portal/redirect/restricted-path checks;
 - **identity/time** — configured TLS identity checks and GPS/NTP comparison; and
 - **policy-specific** — explicit optional endpoints.
@@ -127,9 +131,13 @@ Hotspotter must not enumerate hosts, scan subnets, probe unrelated LAN services,
 
 Green/yellow/red is derived domain state, not UI state.
 
-- **Green**: join succeeded and required outbound viability checks passed.
-- **Yellow**: useful connectivity exists, but unrestricted outbound viability was not confirmed.
+The current executable baseline derives:
+
+- **Green**: association/DHCP succeeded and a certificate-validated HTTPS request to the configured Hotspotter endpoint returned HTTP 200.
+- **Yellow**: association/DHCP succeeded but the verified HTTPS viability probe did not pass.
 - **Red**: no usable characterization has yet been established for the AP.
+
+Dedicated captive-portal classification, decomposed DNS/TCP evidence, and richer restriction reasons remain future work.
 
 Security type, known/profile state, captive-portal knowledge, freshness, and recent attempt errors remain separate attributes/badges.
 
@@ -170,8 +178,8 @@ Hotspotter should reuse the clean layering established by CaMo where it fits.
 Proposed responsibilities:
 
 - **bsp/** — fixed T-Deck Plus wiring, board controllers, physical facts;
-- **services/** — semantic capabilities such as Wi-Fi scan/station connection, GPS, storage, display, touch/gestures, keyboard/trackball, and time;
-- **core/** — product-agnostic events, logging, scheduling, and common data structures;
+- **services/** — semantic capabilities such as Wi-Fi scan/station connection, GPS, storage, display, touch/gestures, keyboard/trackball, connectivity arbitration, probing, profiles, updates, and time;
+- **core/** — product-agnostic events, logging, scheduling, and common data structures; normalized input and completed gesture events are published here in addition to their queue APIs;
 - **app/** / **ui/** — reusable lifecycle/input/presentation support if useful;
 - **product/domain** — characterization engine, observation/session policy, network/profile model, persistence adapters, and Hotspotter UI.
 
@@ -205,7 +213,7 @@ The UI is a projection of characterization/model state. It may sort/filter visib
 
 It must not independently decide status colors, characterize networks, or manipulate credentials/SQL.
 
-Touch is primary. Keyboard remains supported where useful; trackball plumbing should not be discarded merely because the initial product does not depend on it.
+Touch is primary. Keyboard remains supported where useful; trackball plumbing should not be discarded merely because the initial product does not depend on it. The credential editor uses the physical T-Deck keyboard, persists profiles through the JSON/LittleFS stack, and immediately hands the AP back to the characterization service. Normalized keyboard/trackball input and completed gestures are also published on the common event bus so future consumers do not require an app-session framework.
 
 ### Visual identity
 

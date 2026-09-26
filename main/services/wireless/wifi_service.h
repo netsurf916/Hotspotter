@@ -1,0 +1,56 @@
+/**
+    wifi_service.h : Hotspotter Wi-Fi observation and station service
+    Description: Provides passive AP scans retaining BSSID/security metadata plus explicit joins.
+    Copyright 2026 Daniel Wilson
+    SPDX-License-Identifier: MIT
+*/
+
+#pragma once
+
+#include "esp_err.h"
+#include "esp_wifi_types_generic.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define HOTSPOTTER_WIFI_SSID_MAX_LENGTH 32U
+#define HOTSPOTTER_WIFI_SCAN_MAX_RESULTS 64U
+
+typedef struct
+{
+    char ssid[ HOTSPOTTER_WIFI_SSID_MAX_LENGTH + 1U ];
+    uint8_t bssid[ 6 ];
+    int8_t rssi_dbm;
+    uint8_t channel;
+    wifi_auth_mode_t auth_mode;
+} hotspotter_wifi_ap_t;
+
+typedef enum
+{
+    HOTSPOTTER_WIFI_IDLE = 0,
+    HOTSPOTTER_WIFI_SCANNING,
+    HOTSPOTTER_WIFI_CONNECTING,
+    HOTSPOTTER_WIFI_CONNECTED,
+    HOTSPOTTER_WIFI_FAILED
+} hotspotter_wifi_state_t;
+
+typedef struct
+{
+    hotspotter_wifi_state_t state;
+    uint32_t scan_generation;
+    int32_t disconnect_reason;
+    uint32_t ipv4_address;
+    char ssid[ HOTSPOTTER_WIFI_SSID_MAX_LENGTH + 1U ];
+    uint8_t bssid[ 6 ];
+} hotspotter_wifi_status_t;
+
+esp_err_t wifi_service_init( void );
+esp_err_t wifi_service_passive_scan_start( void );
+size_t wifi_service_scan_results( hotspotter_wifi_ap_t *a_results, size_t a_capacity );
+esp_err_t wifi_service_connect( const char *a_ssid,
+                                const uint8_t a_bssid[ 6 ],
+                                const char *a_password );
+esp_err_t wifi_service_disconnect( void );
+void wifi_service_status( hotspotter_wifi_status_t *a_status );
+bool wifi_service_scan_active( void );

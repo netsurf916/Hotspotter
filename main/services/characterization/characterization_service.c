@@ -222,7 +222,7 @@ static void rebuild_order( void )
     for( size_t index = 0U; index < entry_count; ++index )
     {
         if( entries[ index ].occupied && entries[ index ].present )
-            view_order[ view_count++ ] = (uint8_t)index;
+            view_order[ view_count++ ] = index;
     }
 
     for( size_t index = 1U; index < view_count; ++index )

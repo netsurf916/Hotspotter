@@ -709,3 +709,81 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
     storage_io_release();
     return result;
 }
+
+esp_err_t characterization_history_list( characterization_history_entry_t *a_entries,
+                                         size_t a_capacity,
+                                         size_t *a_count )
+{
+    if( NULL == a_entries || 0U == a_capacity || NULL == a_count )
+        return ESP_ERR_INVALID_ARG;
+
+    *a_count = 0U;
+    esp_err_t result = ensure_database_open();
+    if( ESP_OK != result )
+        return result;
+    if( !storage_io_acquire( STORAGE_WAIT_FOREVER ) )
+        return ESP_ERR_NO_MEM;
+
+    static const char *sql =
+        "SELECT e.ssid,e.bssid,e.auth_mode,e.last_status,e.validated_at,"
+        "a.last_seen,e.success_count,e.rssi_last,a.geo_count,a.lat_sum,a.lon_sum "
+        "FROM config_epochs e JOIN access_points a ON a.bssid=e.bssid "
+        "WHERE e.ended_at IS NULL AND e.last_status IN (1,2) "
+        "ORDER BY e.last_status DESC,e.validated_at DESC LIMIT ?1;";
+
+    sqlite3_stmt *statement = NULL;
+    result = prepare( sql, &statement );
+    if( ESP_OK == result )
+        result = sqlite_result( sqlite3_bind_int64( statement, 1, (sqlite3_int64)a_capacity ) );
+
+    while( ESP_OK == result && *a_count < a_capacity )
+    {
+        const int step = sqlite3_step( statement );
+        if( SQLITE_DONE == step )
+            break;
+        if( SQLITE_ROW != step )
+        {
+            result = ESP_FAIL;
+            break;
+        }
+
+        characterization_history_entry_t *entry = &a_entries[ *a_count ];
+        memset( entry, 0, sizeof( *entry ) );
+
+        const unsigned char *ssid = sqlite3_column_text( statement, 0 );
+        snprintf( entry->ssid,
+                  sizeof( entry->ssid ),
+                  "%s",
+                  NULL != ssid ? (const char *)ssid : "" );
+
+        const void *bssid = sqlite3_column_blob( statement, 1 );
+        const int bssid_length = sqlite3_column_bytes( statement, 1 );
+        if( NULL == bssid || 6 != bssid_length )
+        {
+            result = ESP_FAIL;
+            break;
+        }
+        memcpy( entry->bssid, bssid, sizeof( entry->bssid ) );
+
+        entry->auth_mode = (wifi_auth_mode_t)sqlite3_column_int( statement, 2 );
+        entry->status = (uint8_t)sqlite3_column_int( statement, 3 );
+        entry->validated_at = sqlite3_column_int64( statement, 4 );
+        entry->last_seen = sqlite3_column_int64( statement, 5 );
+        entry->success_count = (uint32_t)sqlite3_column_int64( statement, 6 );
+        entry->rssi_last = (int8_t)sqlite3_column_int( statement, 7 );
+
+        const int geo_count = sqlite3_column_int( statement, 8 );
+        if( 0 < geo_count )
+        {
+            entry->location_valid = true;
+            entry->centroid_latitude_deg = sqlite3_column_double( statement, 9 ) / geo_count;
+            entry->centroid_longitude_deg = sqlite3_column_double( statement, 10 ) / geo_count;
+        }
+
+        ++( *a_count );
+    }
+
+    sqlite3_finalize( statement );
+    storage_io_release();
+    return result;
+}

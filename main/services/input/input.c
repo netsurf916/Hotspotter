@@ -1,6 +1,7 @@
 #include "input.h"
 
 #include "bsp/tdeck.h"
+#include "core/event.h"
 #include "keyboard.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
@@ -29,6 +30,7 @@ static bool enqueue( input_type_t type, int32_t value )
         return false;
     queue[ q_write ] = ( input_event_t ){ type, value };
     q_write = next;
+    event_emit_values( EVENT_INPUT, EVENT_SOURCE_INPUT, type, value, 0 );
     return true;
 }
 

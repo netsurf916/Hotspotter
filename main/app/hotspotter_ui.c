@@ -210,11 +210,54 @@ static const char *status_text( const characterization_ap_view_t *a_ap )
     }
 }
 
+static uint16_t battery_status_color( const battery_status_t *a_battery )
+{
+    if( NULL == a_battery || !a_battery->available || !a_battery->fresh )
+        return HOTSPOTTER_COLOR_MUTED;
+    if( a_battery->percentage <= 15U )
+        return HOTSPOTTER_COLOR_STATUS_RED;
+    if( a_battery->percentage <= 30U )
+        return HOTSPOTTER_COLOR_STATUS_YELLOW;
+    return HOTSPOTTER_COLOR_TEXT;
+}
+
+static void draw_status_bar( void )
+{
+    gps_snapshot_t gps;
+    char text[ 16 ];
+    if( gps_snapshot_get( &gps ) && gps.available )
+    {
+        if( gps.location_valid )
+        {
+            snprintf( text, sizeof( text ), "GPS%u", gps.satellites );
+            ui_draw_text( 176, 10, text, HOTSPOTTER_COLOR_STATUS_GREEN, 1U );
+        }
+        else
+            ui_draw_text( 176, 10, "GPS--", HOTSPOTTER_COLOR_STATUS_YELLOW, 1U );
+    }
+    else
+        ui_draw_text( 176, 10, "GPS X", HOTSPOTTER_COLOR_MUTED, 1U );
+
+    ui_draw_text( 222,
+                  10,
+                  storage_is_available() ? "SD" : "SD X",
+                  storage_is_available() ? HOTSPOTTER_COLOR_STATUS_GREEN : HOTSPOTTER_COLOR_MUTED,
+                  1U );
+
+    battery_status_t battery;
+    if( battery_get_status( &battery ) && battery.available )
+        snprintf( text, sizeof( text ), "%u%%", battery.percentage );
+    else
+        snprintf( text, sizeof( text ), "BAT--" );
+    ui_draw_text( 270, 10, text, battery_status_color( &battery ), 1U );
+}
+
 static void draw_header( const char *a_title )
 {
     display_fill_rect( 0, 0, DISPLAY_WIDTH, HEADER_HEIGHT, HOTSPOTTER_COLOR_HEADER );
     display_fill_rect( 0, HEADER_HEIGHT - 1, DISPLAY_WIDTH, 1, HOTSPOTTER_COLOR_BORDER );
     ui_draw_text( 8, 10, a_title, HOTSPOTTER_COLOR_BRAND_GREEN, 1U );
+    draw_status_bar();
 }
 
 static bool better_wifi_representative( const characterization_ap_view_t *a_candidate,

@@ -77,12 +77,9 @@ esp_err_t connectivity_probe_start( void )
     status.state = CONNECTIVITY_PROBE_RUNNING;
     portEXIT_CRITICAL( &state_lock );
 
-    if( pdPASS != xTaskCreate( probe_worker,
-                               "net_probe",
-                               CONNECTIVITY_PROBE_TASK_STACK,
-                               NULL,
-                               4U,
-                               &worker_task ) )
+    if( pdPASS !=
+        xTaskCreate(
+            probe_worker, "net_probe", CONNECTIVITY_PROBE_TASK_STACK, NULL, 4U, &worker_task ) )
     {
         set_result( CONNECTIVITY_PROBE_FAILED, ESP_ERR_NO_MEM, 0 );
         return ESP_ERR_NO_MEM;

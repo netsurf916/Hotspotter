@@ -20,7 +20,6 @@ esp_err_t persistent_store_init( void );
 bool persistent_store_is_available( void );
 
 esp_err_t system_store_write( const char *a_key, const void *a_data, size_t a_length );
-esp_err_t
-system_store_read( const char *a_key, void *a_data, size_t a_capacity, size_t *a_length );
+esp_err_t system_store_read( const char *a_key, void *a_data, size_t a_capacity, size_t *a_length );
 esp_err_t system_store_remove( const char *a_key );
 bool system_store_exists( const char *a_key );

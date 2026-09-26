@@ -220,17 +220,21 @@ esp_err_t connectivity_service_init( void )
 void connectivity_service_poll( void )
 {
     const connectivity_client_t client = requested_client();
+
+    hotspotter_wifi_status_t wifi;
+    wifi_service_status( &wifi );
+
     if( CONNECTIVITY_CLIENT_NONE == client )
     {
+        if( HOTSPOTTER_WIFI_CONNECTED == wifi.state || HOTSPOTTER_WIFI_CONNECTING == wifi.state )
+            (void)wifi_service_disconnect();
+
         status.client = CONNECTIVITY_CLIENT_NONE;
         status.state = CONNECTIVITY_IDLE;
         status.error = ESP_OK;
         reset_association_attempt();
         return;
     }
-
-    hotspotter_wifi_status_t wifi;
-    wifi_service_status( &wifi );
 
     connectivity_target_t target;
     memset( &target, 0, sizeof( target ) );

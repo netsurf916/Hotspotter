@@ -8,6 +8,7 @@
 #include "bsp/bsp.h"
 #include "bsp/i2c.h"
 #include "bsp/spi.h"
+#include "services/characterization/characterization_service.h"
 #include "services/config/config_store.h"
 #include "services/display/display.h"
 #include "services/gps/gps.h"
@@ -52,6 +53,7 @@ esp_err_t platform_init( void )
     optional_service( "GPS", gps_init() );
     optional_service( "storage", storage_init() );
     ESP_ERROR_CHECK( wifi_service_init() );
+    ESP_ERROR_CHECK( characterization_service_init() );
     optional_service( "BLE", ble_scan_init( NULL ) );
     return ESP_OK;
 }
@@ -63,4 +65,5 @@ void platform_poll( void )
     gps_poll();
     battery_poll();
     storage_poll( true );
+    characterization_service_poll();
 }

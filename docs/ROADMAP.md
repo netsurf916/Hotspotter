@@ -87,7 +87,8 @@ README/Architecture/Characterization describe the accepted baseline.
 - [ ] Show historical result while new-session characterization is pending.
 - [ ] Recent-attempt failure indicator that does not overwrite historical green/yellow.
 - [ ] Profile management/forget flow.
-- [ ] Optional coarse location/history view.
+- [x] HOTSPOTS tab for durable yellow/green BSSID history with validation and aggregate location detail.
+- [ ] Optional broader/coarse location-history visualization beyond the hotspot list.
 
 ## Open policy questions
 

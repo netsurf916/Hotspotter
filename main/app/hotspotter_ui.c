@@ -59,7 +59,6 @@ static wifi_auth_mode_t selected_auth_mode;
 static wifi_list_row_t wifi_rows[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
 static size_t wifi_count;
 static size_t wifi_scroll_offset;
-static esp_err_t last_characterization_request = ESP_OK;
 
 static bool credential_editor_open;
 static bool credential_view_open;
@@ -258,7 +257,6 @@ static void close_stale_wifi_views( void )
     selected_bssid_valid = false;
     memset( selected_bssid, 0, sizeof( selected_bssid ) );
     memset( selected_ssid, 0, sizeof( selected_ssid ) );
-    last_characterization_request = ESP_OK;
 }
 
 static void scroll_wifi_list( int a_rows )
@@ -559,9 +557,6 @@ static void draw_wifi_detail( void )
 
     if( ap->user_added )
         ui_draw_text( 10, 148, "USER NETWORK", HOTSPOTTER_COLOR_BRAND_GREEN, 1U );
-    else if( ESP_ERR_NOT_SUPPORTED == last_characterization_request )
-        ui_draw_text(
-            10, 148, "Characterization engine pending implementation", HOTSPOTTER_COLOR_MUTED, 1U );
 
     const ui_button_t back = { 10, 188, 76, 38, "BACK", true };
     const bool has_credentials = '\0' != ap->profile_id[ 0 ];
@@ -756,7 +751,6 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         if( ui_button_hit( &back, a_x, a_y ) )
         {
             detail_open = false;
-            last_characterization_request = ESP_OK;
         }
         else if( NULL != ap && ui_button_hit( &credentials, a_x, a_y ) )
         {
@@ -766,7 +760,7 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
                 begin_credential_editor( ap );
         }
         else if( NULL != ap && ui_button_hit( &action, a_x, a_y ) )
-            last_characterization_request = characterization_service_request( ap->bssid );
+            (void)characterization_service_request( ap->bssid );
         return;
     }
 

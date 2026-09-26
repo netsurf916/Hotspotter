@@ -12,8 +12,6 @@ idf_component_register(
         "services/characterization/characterization_service.c"
         "services/connectivity/connectivity_probe.c"
         "services/connectivity/connectivity_service.c"
-        "services/config/config_store.c"
-        "services/config/json_store.c"
         "services/display/display.c"
         "services/gps/gps.c"
         "services/input/gesture.c"

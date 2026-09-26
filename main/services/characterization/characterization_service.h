@@ -1,0 +1,56 @@
+/**
+    characterization_service.h : Hotspotter characterization service
+    Description: Owns semantic AP state and characterization requests exposed to presentation code.
+    Copyright 2026 Daniel Wilson
+    SPDX-License-Identifier: MIT
+*/
+
+#pragma once
+
+#include "esp_err.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH 32U
+#define HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS 64U
+
+typedef enum
+{
+    CHARACTERIZATION_STATUS_RED = 0,
+    CHARACTERIZATION_STATUS_YELLOW,
+    CHARACTERIZATION_STATUS_GREEN
+} characterization_status_t;
+
+typedef struct
+{
+    char ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
+    uint8_t bssid[ 6 ];
+    int8_t rssi_dbm;
+    uint8_t channel;
+    const char *security_label;
+    characterization_status_t status;
+    bool characterized;
+    bool eligible;
+    bool known;
+    bool captive_portal;
+    bool characterization_pending;
+    uint32_t last_validated_age_seconds;
+} characterization_ap_view_t;
+
+/** @brief Initialize the characterization service and its observation state. */
+esp_err_t characterization_service_init( void );
+
+/** @brief Advance passive observation/model work owned by the service. */
+void characterization_service_poll( void );
+
+/** @brief Copy the current semantic AP view, already ordered for presentation. */
+size_t characterization_service_access_points( characterization_ap_view_t *a_results,
+                                               size_t a_capacity );
+
+/** @brief Request explicit characterization/recharacterization of one observed BSSID. */
+esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] );
+
+/** @brief Return whether the service currently has characterization work in flight. */
+bool characterization_service_busy( void );

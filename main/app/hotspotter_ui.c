@@ -8,6 +8,7 @@
 #include "hotspotter_ui.h"
 
 #include "services/characterization/characterization_service.h"
+#include "services/characterization/characterization_history.h"
 #include "services/connectivity/connectivity_service.h"
 #include "services/display/display.h"
 #include "services/display/display_idle.h"
@@ -19,6 +20,7 @@
 #include "services/storage/storage.h"
 #include "services/storage/persistent_store.h"
 #include "services/update/update_service.h"
+#include "services/time/time_service.h"
 #include "ui/button.h"
 #include "ui/tabs.h"
 #include "ui/text.h"
@@ -38,6 +40,10 @@
 #define PASSWORD_MASK_MAX 34U
 #define UPDATE_VISIBLE_ROWS 5U
 #define UPDATE_ROW_HEIGHT 28
+#define HOTSPOT_VISIBLE_ROWS 6U
+#define HOTSPOT_ROW_HEIGHT 28
+#define HOTSPOT_MAX_RESULTS 64U
+#define HOTSPOT_REFRESH_INTERVAL_US 5000000LL
 #define UI_WIFI_SETTINGS_STORE_KEY "ui/wifi"
 #define UI_WIFI_SETTINGS_VERSION 1U
 #define UI_WIFI_DEFAULT_RETENTION_SECONDS 90U
@@ -48,6 +54,7 @@
 typedef enum
 {
     UI_TAB_WIFI = 0,
+    UI_TAB_HOTSPOTS,
     UI_TAB_UPDATES,
     UI_TAB_SYSTEM,
     UI_TAB_COUNT
@@ -72,7 +79,7 @@ typedef struct
     ui_wifi_settings_t settings;
 } ui_wifi_settings_record_t;
 
-static const char *const tab_labels[] = { "WI-FI", "UPDATES", "SYSTEM" };
+static const char *const tab_labels[] = { "WI-FI", "HOTSPOTS", "UPDATES", "SYSTEM" };
 static ui_tab_t active_tab;
 static bool detail_open;
 static uint8_t selected_bssid[ 6 ];
@@ -82,6 +89,12 @@ static wifi_auth_mode_t selected_auth_mode;
 static wifi_list_row_t wifi_rows[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
 static size_t wifi_count;
 static size_t wifi_scroll_offset;
+static characterization_history_entry_t hotspot_rows[ HOTSPOT_MAX_RESULTS ];
+static size_t hotspot_count;
+static size_t hotspot_scroll_offset;
+static bool hotspot_detail_open;
+static size_t hotspot_selected_index;
+static int64_t hotspot_last_refresh_us;
 static bool settings_open;
 static ui_wifi_settings_t wifi_settings;
 static bool update_builds_open;
@@ -174,6 +187,37 @@ step_setting( uint16_t a_value, const uint16_t *a_options, size_t a_count, int a
     if( a_direction < 0 )
         return 0U == closest ? a_options[ 0 ] : a_options[ closest - 1U ];
     return closest + 1U >= a_count ? a_options[ a_count - 1U ] : a_options[ closest + 1U ];
+}
+
+static void refresh_hotspots( bool a_force )
+{
+    const int64_t now = esp_timer_get_time();
+    if( !a_force && now - hotspot_last_refresh_us < HOTSPOT_REFRESH_INTERVAL_US )
+        return;
+
+    hotspot_last_refresh_us = now;
+    size_t count = 0U;
+    if( ESP_OK == characterization_history_list( hotspot_rows, HOTSPOT_MAX_RESULTS, &count ) )
+        hotspot_count = count;
+    else
+        hotspot_count = 0U;
+
+    const size_t max_offset =
+        hotspot_count > HOTSPOT_VISIBLE_ROWS ? hotspot_count - HOTSPOT_VISIBLE_ROWS : 0U;
+    if( hotspot_scroll_offset > max_offset )
+        hotspot_scroll_offset = max_offset;
+    if( hotspot_detail_open && hotspot_selected_index >= hotspot_count )
+        hotspot_detail_open = false;
+}
+
+static void scroll_hotspots( int a_direction )
+{
+    const size_t max_offset =
+        hotspot_count > HOTSPOT_VISIBLE_ROWS ? hotspot_count - HOTSPOT_VISIBLE_ROWS : 0U;
+    if( a_direction < 0 && hotspot_scroll_offset > 0U )
+        --hotspot_scroll_offset;
+    else if( a_direction > 0 && hotspot_scroll_offset < max_offset )
+        ++hotspot_scroll_offset;
 }
 
 static uint16_t status_color( characterization_status_t a_status )

@@ -82,8 +82,7 @@ characterization_service_access_point_find( const uint8_t a_bssid[ 6 ] );
 size_t characterization_service_known_access_point_count( void );
 
 /** @brief Borrow one retained BSSID-specific AP view, including recently absent entries. */
-const characterization_ap_view_t *
-characterization_service_known_access_point_at( size_t a_index );
+const characterization_ap_view_t *characterization_service_known_access_point_at( size_t a_index );
 
 /** @brief Borrow any retained AP view matching one BSSID, even when not currently observed. */
 const characterization_ap_view_t *

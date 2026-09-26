@@ -1,6 +1,6 @@
 # Characterization policy
 
-This document is the authoritative behavioral contract for when Hotspotter actively interacts with an observed Wi-Fi network and how it interprets the resulting evidence.
+This document is the authoritative behavioral contract for the characterization service: when Hotspotter actively interacts with an observed Wi-Fi network, how it interprets evidence, and what semantic state it exposes to presentation code.
 
 ## Goals
 
@@ -78,7 +78,7 @@ This is the preferred automatic freshness mechanism because leaving and returnin
 
 ## Manual recharacterization
 
-Selecting/tapping a previously characterized AP explicitly requests a new characterization run.
+Selecting/tapping a previously characterized AP sends an explicit request to the characterization service for a new characterization run.
 
 The user action authorizes the normal characterization sequence for that AP; separate approval is not required for DNS/TLS/NTP within that run.
 

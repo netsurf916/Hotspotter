@@ -214,7 +214,7 @@ Expected reusable capabilities include the 320x240 display, GT911 touch, keyboar
 
 ## Memory policy
 
-Large/growable observation/model buffers belong in PSRAM. Internal RAM remains preferred for task stacks, driver/RTOS state, latency-sensitive state, DMA/peripheral-constrained buffers, and small fixed metadata.
+Large/growable observation/model buffers belong in PSRAM. The characterization working set is capacity-managed and grows dynamically in owner-managed PSRAM rather than imposing a fixed AP-result ceiling; only actual PSRAM exhaustion may force recycling of an inactive departed entry. Internal RAM remains preferred for task stacks, driver/RTOS state, latency-sensitive state, DMA/peripheral-constrained buffers, and small fixed metadata.
 
 Avoid large automatic stack objects. Public APIs make ownership/lifetime explicit.
 
@@ -321,6 +321,8 @@ LittleFS
 Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service`. Each profile has a stable profile ID plus only enough network identity context to match a visible network and map back to the SD-resident network/history dataset. Passwords/PSKs do not belong in the SD characterization database.
 
 ### SD card
+
+The removable SD card is the home for larger/historical product data. Completed green/yellow characterizations that cannot be committed immediately are retained as ordered PSRAM-backed pending history records containing the original validation timestamp, network configuration, RSSI, status, and GPS snapshot; the characterization service flushes them once the history database becomes available.
 
 The removable SD card is the home for larger/historical product data:
 

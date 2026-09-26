@@ -12,6 +12,7 @@
 #include "services/connectivity/connectivity_probe.h"
 #include "services/connectivity/connectivity_service.h"
 #include "services/memory/memory.h"
+#include "services/gps/gps.h"
 #include "services/profile/profile_service.h"
 #include "services/wireless/wifi_service.h"
 #include "esp_timer.h"
@@ -210,6 +211,15 @@ static void update_observation( characterization_entry_t *a_entry,
         }
     }
 
+    gps_snapshot_t gps;
+    if( gps_snapshot_get( &gps ) && gps.location_valid )
+    {
+        view->last_observed_location_valid = true;
+        view->last_observed_latitude_deg = gps.latitude_deg;
+        view->last_observed_longitude_deg = gps.longitude_deg;
+    }
+    view->last_observed_us = esp_timer_get_time();
+    view->currently_observed = true;
     a_entry->occupied = true;
     a_entry->present = true;
 }
@@ -227,7 +237,10 @@ static void refresh_observations( void )
 
     for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
         if( entries[ index ].occupied )
+        {
             entries[ index ].present = false;
+            entries[ index ].view.currently_observed = false;
+        }
 
     bool matched[ HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ] = { false };
     size_t count = wifi_service_scan_count();
@@ -547,6 +560,43 @@ const characterization_ap_view_t *
 characterization_service_access_point_find( const uint8_t a_bssid[ 6 ] )
 {
     return find_present_view( a_bssid );
+}
+
+size_t characterization_service_known_access_point_count( void )
+{
+    size_t count = 0U;
+    if( NULL == entries )
+        return count;
+
+    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+        if( entries[ index ].occupied )
+            ++count;
+    return count;
+}
+
+const characterization_ap_view_t *
+characterization_service_known_access_point_at( size_t a_index )
+{
+    if( NULL == entries )
+        return NULL;
+
+    size_t found = 0U;
+    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    {
+        if( !entries[ index ].occupied )
+            continue;
+        if( found == a_index )
+            return &entries[ index ].view;
+        ++found;
+    }
+    return NULL;
+}
+
+const characterization_ap_view_t *
+characterization_service_known_access_point_find( const uint8_t a_bssid[ 6 ] )
+{
+    characterization_entry_t *entry = find_entry( a_bssid );
+    return NULL != entry ? &entry->view : NULL;
 }
 
 void characterization_service_profiles_changed( void )

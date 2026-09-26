@@ -51,6 +51,7 @@ static size_t wifi_count;
 static esp_err_t last_characterization_request = ESP_OK;
 
 static bool credential_editor_open;
+static bool credential_view_open;
 static char credential_ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
 static uint8_t credential_bssid[ 6 ];
 static wifi_auth_mode_t credential_auth_mode;
@@ -94,8 +95,8 @@ static const char *status_text( const characterization_ap_view_t *a_ap )
 static void draw_header( const char *a_title )
 {
     display_fill_rect( 0, 0, DISPLAY_WIDTH, HEADER_HEIGHT, HOTSPOTTER_COLOR_HEADER );
-    display_fill_rect( 0, HEADER_HEIGHT - 3, DISPLAY_WIDTH, 3, HOTSPOTTER_COLOR_BRAND_GREEN );
-    ui_draw_text( 8, 10, a_title, HOTSPOTTER_COLOR_TEXT, 1U );
+    display_fill_rect( 0, HEADER_HEIGHT - 1, DISPLAY_WIDTH, 1, HOTSPOTTER_COLOR_BORDER );
+    ui_draw_text( 8, 10, a_title, HOTSPOTTER_COLOR_BRAND_GREEN, 1U );
 }
 
 static void refresh_wifi_count( void )
@@ -252,6 +253,49 @@ static void draw_credential_editor( void )
     ui_button_draw( &save );
 }
 
+static void close_credential_view( void )
+{
+    credential_view_open = false;
+}
+
+static void draw_credential_view( void )
+{
+    display_clear( HOTSPOTTER_COLOR_BACKGROUND );
+    draw_header( "NETWORK CREDENTIALS" );
+
+    if( !selected_bssid_valid )
+        return;
+
+    const characterization_ap_view_t *ap =
+        characterization_service_access_point_find( selected_bssid );
+    if( NULL == ap || '\0' == ap->profile_id[ 0 ] )
+        return;
+
+    const hotspotter_network_profile_t *profile = profile_service_get( ap->profile_id );
+    if( NULL == profile )
+        return;
+
+    char line[ 80 ];
+    snprintf( line, sizeof( line ), "SSID: %.44s", profile->ssid );
+    ui_draw_text( 12, 56, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    snprintf( line, sizeof( line ), "SECURITY: %s", ap->security_label );
+    ui_draw_text( 12, 80, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+
+    ui_draw_text( 12, 112, "PASSWORD", HOTSPOTTER_COLOR_MUTED, 1U );
+    display_fill_rect( 12, 128, 296, 34, HOTSPOTTER_COLOR_SURFACE_ALT );
+    ui_draw_text( 20,
+                  140,
+                  '\0' != profile->password[ 0 ] ? profile->password : "<none>",
+                  HOTSPOTTER_COLOR_TEXT,
+                  1U );
+
+    ui_draw_text( 12, 172, "Stored in internal LittleFS", HOTSPOTTER_COLOR_MUTED, 1U );
+
+    const ui_button_t close = { 92, 194, 136, 34, "CLOSE", true };
+    ui_button_draw( &close );
+}
+
 static void draw_wifi_detail( void )
 {
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
@@ -307,20 +351,28 @@ static void draw_wifi_detail( void )
         ui_draw_text(
             10, 148, "Characterization engine pending implementation", HOTSPOTTER_COLOR_MUTED, 1U );
 
-    const ui_button_t back = { 10, 188, 90, 38, "BACK", true };
+    const ui_button_t back = { 10, 188, 76, 38, "BACK", true };
+    const bool has_credentials = '\0' != ap->profile_id[ 0 ];
     const bool can_add_credentials =
         !ap->eligible && WIFI_AUTH_OPEN != ap->auth_mode && '\0' != ap->ssid[ 0 ];
-    const ui_button_t action = {
-        112,
+    const ui_button_t credentials = {
+        94,
         188,
-        198,
+        102,
         38,
-        ap->characterization_pending ? "CHECKING..."
-        : ap->eligible               ? "RECHARACTERIZE"
-                                     : "ADD CREDENTIALS",
-        !ap->characterization_pending && ( ap->eligible || can_add_credentials ),
+        has_credentials ? "CREDENTIALS" : "ADD CREDS",
+        has_credentials || can_add_credentials,
+    };
+    const ui_button_t action = {
+        204,
+        188,
+        106,
+        38,
+        ap->characterization_pending ? "CHECKING" : "RECHECK",
+        !ap->characterization_pending && ap->eligible,
     };
     ui_button_draw( &back );
+    ui_button_draw( &credentials );
     ui_button_draw( &action );
 }
 
@@ -421,6 +473,8 @@ static void render( void )
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
     if( credential_editor_open )
         draw_credential_editor();
+    else if( credential_view_open )
+        draw_credential_view();
     else if( detail_open )
         draw_wifi_detail();
     else if( UI_TAB_WIFI == active_tab )
@@ -449,6 +503,14 @@ static void handle_credential_tap( uint16_t a_x, uint16_t a_y )
 
 static void handle_tap( uint16_t a_x, uint16_t a_y )
 {
+    if( credential_view_open )
+    {
+        const ui_button_t close = { 92, 194, 136, 34, "CLOSE", true };
+        if( ui_button_hit( &close, a_x, a_y ) )
+            close_credential_view();
+        return;
+    }
+
     if( credential_editor_open )
     {
         handle_credential_tap( a_x, a_y );
@@ -457,21 +519,28 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 
     if( detail_open )
     {
-        const ui_button_t back = { 10, 188, 90, 38, "BACK", true };
+        const ui_button_t back = { 10, 188, 76, 38, "BACK", true };
         const characterization_ap_view_t *ap =
             selected_bssid_valid ? characterization_service_access_point_find( selected_bssid )
                                  : NULL;
+        const bool has_credentials = NULL != ap && '\0' != ap->profile_id[ 0 ];
         const bool can_add_credentials =
             NULL != ap && !ap->eligible && WIFI_AUTH_OPEN != ap->auth_mode && '\0' != ap->ssid[ 0 ];
-        const ui_button_t action = {
-            112,
+        const ui_button_t credentials = {
+            94,
             188,
-            198,
+            102,
             38,
-            NULL != ap && ap->characterization_pending ? "CHECKING..."
-            : NULL != ap && ap->eligible               ? "RECHARACTERIZE"
-                                                       : "ADD CREDENTIALS",
-            NULL != ap && !ap->characterization_pending && ( ap->eligible || can_add_credentials ),
+            has_credentials ? "CREDENTIALS" : "ADD CREDS",
+            has_credentials || can_add_credentials,
+        };
+        const ui_button_t action = {
+            204,
+            188,
+            106,
+            38,
+            NULL != ap && ap->characterization_pending ? "CHECKING" : "RECHECK",
+            NULL != ap && !ap->characterization_pending && ap->eligible,
         };
 
         if( ui_button_hit( &back, a_x, a_y ) )
@@ -479,13 +548,15 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             detail_open = false;
             last_characterization_request = ESP_OK;
         }
-        else if( NULL != ap && ui_button_hit( &action, a_x, a_y ) )
+        else if( NULL != ap && ui_button_hit( &credentials, a_x, a_y ) )
         {
-            if( ap->eligible )
-                last_characterization_request = characterization_service_request( ap->bssid );
+            if( has_credentials )
+                credential_view_open = true;
             else
                 begin_credential_editor( ap );
         }
+        else if( NULL != ap && ui_button_hit( &action, a_x, a_y ) )
+            last_characterization_request = characterization_service_request( ap->bssid );
         return;
     }
 
@@ -567,6 +638,7 @@ esp_err_t hotspotter_ui_init( void )
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE, false );
     detail_open = false;
     credential_editor_open = false;
+    credential_view_open = false;
     memset( selected_bssid, 0, sizeof( selected_bssid ) );
     selected_bssid_valid = false;
     last_characterization_request = ESP_OK;

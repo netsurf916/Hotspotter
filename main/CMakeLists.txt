@@ -40,7 +40,6 @@ idf_component_register(
         "apps/ota"
         "services/update"
     PRIV_REQUIRES
-        bt
         mbedtls
     REQUIRES
         app_update

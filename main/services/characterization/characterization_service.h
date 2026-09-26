@@ -8,6 +8,7 @@
 #pragma once
 
 #include "esp_err.h"
+#include "esp_wifi_types_generic.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -29,6 +30,7 @@ typedef struct
     uint8_t bssid[ 6 ];
     int8_t rssi_dbm;
     uint8_t channel;
+    wifi_auth_mode_t auth_mode;
     const char *security_label;
     characterization_status_t status;
     bool characterized;
@@ -50,6 +52,9 @@ void characterization_service_poll( void );
 /** @brief Copy the current semantic AP view, already ordered for presentation. */
 size_t characterization_service_access_points( characterization_ap_view_t *a_results,
                                                size_t a_capacity );
+
+/** @brief Re-resolve profile/credential metadata after profile storage changes. */
+void characterization_service_profiles_changed( void );
 
 /** @brief Request explicit characterization/recharacterization of one observed BSSID. */
 esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] );

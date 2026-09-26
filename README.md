@@ -4,7 +4,7 @@ Hotspotter is a travel-oriented Wi-Fi characterization tool for the **LILYGO T-D
 
 Its purpose is not broad network reconnaissance. Hotspotter passively observes nearby Wi-Fi access points, selectively characterizes networks the device can legitimately join, remembers useful results, and presents the most interesting connectivity options first.
 
-The central product abstraction is the **characterization engine**. Wi-Fi scanning, GPS, credentials, connectivity probes, persistence, and user input provide evidence or policy to that engine. The display is a curated view of engine state rather than the source of network behavior.
+The central product abstraction is the **characterization service**. It owns the characterization engine and exposes semantic AP/network state to the rest of the firmware. Wi-Fi scanning, GPS, credentials, connectivity probes, and persistence feed that service; the UI consumes its curated state and issues service-level requests rather than touching wireless mechanisms directly.
 
 ## Product principles
 
@@ -91,7 +91,7 @@ The primary screen is a strength-sorted list by default, with sorting configurab
 ● Cafe_Free        -67 dBm   [OPEN]
 ~~~
 
-The color indicator represents characterization status. Textual badges represent security/profile facts.
+The color indicator represents characterization status. Textual badges represent security/profile facts. Firmware UI and the browser flasher share the visual language established by the Hotspotter logo: dark charcoal/green surfaces, vivid green as the primary accent, yellow for caution/limited states, and red reserved for unavailable/error semantics.
 
 Touch is a primary interaction. Selecting a previously characterized AP explicitly requests recharacterization. Detail views can expose association/DHCP/DNS/TLS evidence, timestamps, recent failed attempts, historical bounds, and profile information.
 

@@ -8,6 +8,7 @@
 #include "connectivity_service.h"
 
 #include "services/characterization/characterization_service.h"
+#include "services/memory/memory.h"
 #include "services/profile/profile_service.h"
 #include "services/wireless/wifi_service.h"
 
@@ -23,6 +24,7 @@ static bool characterization_target_valid;
 static connectivity_target_t characterization_target;
 static bool association_started;
 static uint8_t association_bssid[ 6 ];
+static characterization_ap_view_t *candidate_views;
 
 static int client_priority( connectivity_client_t a_client )
 {
@@ -188,13 +190,16 @@ static bool build_update_target( connectivity_target_t *a_target )
     if( NULL == a_target )
         return false;
 
-    characterization_ap_view_t views[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
-    size_t count =
-        characterization_service_access_points( views, HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS );
+    if( NULL == candidate_views )
+        return false;
+
+    size_t count = characterization_service_access_points(
+        candidate_views, HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS );
     if( count > HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS )
         count = HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS;
 
-    const characterization_ap_view_t *candidate = select_internet_candidate( views, count );
+    const characterization_ap_view_t *candidate =
+        select_internet_candidate( candidate_views, count );
     if( NULL == candidate )
         return false;
 
@@ -209,6 +214,12 @@ static bool build_update_target( connectivity_target_t *a_target )
 
 esp_err_t connectivity_service_init( void )
 {
+    candidate_views = memory_calloc( MEMORY_OWNER_CONNECTIVITY,
+                                     HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS,
+                                     sizeof( *candidate_views ) );
+    if( NULL == candidate_views )
+        return ESP_ERR_NO_MEM;
+
     memset( &status, 0, sizeof( status ) );
     memset( &characterization_target, 0, sizeof( characterization_target ) );
     status.state = CONNECTIVITY_IDLE;

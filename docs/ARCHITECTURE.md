@@ -57,6 +57,8 @@ BSSID is a strong practical identifier but not a cryptographic identity; it can 
 
 A **network** groups facts meaningful above one radio, such as SSID, security mode, relationships among BSSIDs, historical usability, and association with a user profile.
 
+The initial live grouping rule is deliberately conservative: currently visible APs with the same non-hidden SSID and advertised security mode are presented as one logical network. Hidden SSIDs remain distinct. The preferred BSSID for a grouped row is the best-characterized member, then the strongest RSSI. Per-BSSID observations and characterization remain independently retained underneath the group; later evidence may refine or split relationships rather than treating the initial broadcast grouping as permanent identity.
+
 ### Network profile
 
 A **profile** represents configured/user-supplied knowledge, not observed evidence. It may contain match criteria, a credential reference, known/trusted marker, expected TLS identity, probe policy, and a user label.
@@ -233,6 +235,10 @@ Touch is primary. Keyboard remains supported where useful; trackball plumbing sh
 
 Firmware UI primitives use a shared Hotspotter theme derived from the project logo rather than screen-local colors. Dark charcoal/green surfaces form the base, vivid green is the primary brand/action accent, yellow is reserved for caution/limited-connectivity semantics, and red is reserved for unavailable/error semantics. The web flasher follows the same palette and visual hierarchy.
 
+Burn-in mitigation belongs to the reusable display layer. The logical framebuffer remains a stable 320x240 coordinate space while presentation moves through a deterministic one-pixel nine-position pattern every 30 seconds. The display service schedules the re-presentation even for otherwise static screens; newly exposed edge pixels are black.
+
+Screen-off is fail-dark. The backlight is disabled before panel display-off/sleep is attempted, and a panel low-power failure must not restore brightness to a retained static image. The retained logical framebuffer is presented again only when the display is explicitly woken.
+
 ## Security and privacy
 
 - Never log credentials, tokens, or secret profile material.
@@ -319,6 +325,8 @@ The removable SD card is the home for larger/historical product data:
 The SD-side network/profile relationship stores a stable profile/credential reference, not the secret itself.
 
 This separation means removal or corruption of the SD card does not erase user credentials/configuration, while replacing or exporting the SD card does not expose the internal credential document through the normal history database.
+
+LittleFS initialization is non-destructive after first use. A blank/erased internal storage partition may be formatted to establish the filesystem, but a non-empty partition that fails to mount is preserved for recovery rather than automatically reformatted. This is especially important because network credentials are stored there.
 
 ## RFScout platform parity
 

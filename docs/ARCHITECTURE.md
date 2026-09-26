@@ -98,10 +98,11 @@ Each BSSID has an observation session:
 
 1. first visibility starts the session;
 2. scan/GPS observations update current state;
-3. short scan gaps do not end the session;
-4. absence beyond a configured grace threshold ends it;
-5. meaningful GPS movement may accelerate departure determination; and
-6. reappearance starts a new session.
+3. the baseline tolerates two consecutive missed completed scans;
+4. the third consecutive miss ends the session;
+5. queue membership still requires visibility in the latest completed scan;
+6. meaningful GPS movement may accelerate departure determination later; and
+7. reappearance after session end starts a new session.
 
 For green/yellow APs, remaining continuously observable does not cause periodic active retesting.
 
@@ -149,7 +150,9 @@ Persistent history should use a real embedded datastore rather than flat text. S
 
 The persistence layer is an adapter beneath the domain model. Characterization code should not contain SQL or depend directly on SQLite row layout.
 
-Expected logical entities include networks, access points, profiles/credential references, characterization summaries, attempt summaries, and geographic aggregates.
+Expected logical entities include networks, access points, profiles/credential references, characterization summaries, attempt summaries, configuration epochs, and geographic aggregates.
+
+The database is not a passive RF archive. A BSSID becomes durable after a meaningful green or yellow characterization. Passive-only/red observations remain transient unless durable history already exists for that BSSID.
 
 ### Geographic aggregation
 
@@ -345,7 +348,7 @@ Hotspotter uses RFScout as the reference for mature reusable platform capabiliti
 | Asynchronous bounded SD logging | log_writer | RFScout behavior adapted to Hotspotter: buffered JSON-lines, bounded rotating segments, free-space reserve, GPS/time enrichment, and storage arbitration. |
 | Owner-aware PSRAM | memory | RFScout app ownership generalized to service/domain owner IDs with allocation statistics and bulk reclamation. |
 | Temporary infrastructure Wi-Fi | wifi_service + connectivity_service | Equivalent mechanism plus Hotspotter-specific arbitration and BSSID/profile semantics. |
-| Passive BLE observation | ble_scan | Equivalent lifecycle/callback concept without RFScout surveillance classification. |
+| Passive BLE observation | none | Intentionally excluded; Hotspotter currently needs Wi-Fi observation only. |
 | GPS observation | gps | Equivalent T-Deck GPS capability and GPS UTC feed into the shared time service. |
 | OTA acquisition/install/rollback | services/update + OTA catalog | RFScout-derived framework retained from project start. |
 | System-event history/notification presentation | event bus + SD event logging | The reusable event concept is retained; RFScout's app-aware history/overlay presentation is not copied until Hotspotter needs that UI. |

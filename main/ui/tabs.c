@@ -1,12 +1,13 @@
 #include "tabs.h"
 #include "services/display/display.h"
 #include "ui/text.h"
+#include "ui/theme.h"
 #define TAB_Y 30
 #define TAB_HEIGHT 28
-#define TAB_BG 0x18C3U
-#define TAB_ACTIVE 0x39E7U
-#define TAB_ACCENT 0x07E0U
-#define TAB_TEXT 0xFFFFU
+#define TAB_BG HOTSPOTTER_COLOR_SURFACE
+#define TAB_ACTIVE HOTSPOTTER_COLOR_BRAND_GREEN_DARK
+#define TAB_ACCENT HOTSPOTTER_COLOR_BRAND_GREEN
+#define TAB_TEXT HOTSPOTTER_COLOR_TEXT
 void ui_tabs_draw( const char *const *a_labels, size_t a_count, size_t a_active )
 {
     if( NULL == a_labels || 0U == a_count )

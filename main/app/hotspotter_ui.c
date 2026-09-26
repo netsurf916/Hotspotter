@@ -17,7 +17,6 @@
 #include "services/profile/profile_service.h"
 #include "services/storage/storage.h"
 #include "services/update/update_service.h"
-#include "services/wireless/ble_scan.h"
 #include "ui/button.h"
 #include "ui/tabs.h"
 #include "ui/text.h"
@@ -38,13 +37,12 @@
 typedef enum
 {
     UI_TAB_WIFI = 0,
-    UI_TAB_BLE,
     UI_TAB_UPDATES,
     UI_TAB_SYSTEM,
     UI_TAB_COUNT
 } ui_tab_t;
 
-static const char *const tab_labels[] = { "WI-FI", "BLE", "UPDATES", "SYSTEM" };
+static const char *const tab_labels[] = { "WI-FI", "UPDATES", "SYSTEM" };
 static ui_tab_t active_tab;
 static bool detail_open;
 static size_t selected_index;
@@ -304,21 +302,6 @@ static void draw_wifi_detail( void )
     ui_button_draw( &action );
 }
 
-static void draw_ble( void )
-{
-    draw_header( "HOTSPOTTER" );
-    ui_tabs_draw( tab_labels, UI_TAB_COUNT, active_tab );
-    ui_draw_text( 18, 84, "PASSIVE BLE OBSERVATION", HOTSPOTTER_COLOR_TEXT, 1U );
-    ui_draw_text( 18,
-                  106,
-                  ble_scan_is_running() ? "Scanner running" : "Scanner stopped",
-                  ble_scan_is_running() ? HOTSPOTTER_COLOR_STATUS_GREEN
-                                        : HOTSPOTTER_COLOR_STATUS_RED,
-                  1U );
-    ui_draw_text( 18, 136, "BLE remains a platform observation", HOTSPOTTER_COLOR_MUTED, 1U );
-    ui_draw_text( 18, 151, "service, independent of Wi-Fi status.", HOTSPOTTER_COLOR_MUTED, 1U );
-}
-
 static const char *update_state_text( update_state_t a_state )
 {
     switch( a_state )
@@ -420,8 +403,6 @@ static void render( void )
         draw_wifi_detail();
     else if( UI_TAB_WIFI == active_tab )
         draw_wifi_list();
-    else if( UI_TAB_BLE == active_tab )
-        draw_ble();
     else if( UI_TAB_UPDATES == active_tab )
         draw_updates();
     else
@@ -561,7 +542,6 @@ esp_err_t hotspotter_ui_init( void )
     credential_editor_open = false;
     selected_index = 0U;
     last_characterization_request = ESP_OK;
-    (void)ble_scan_start();
     refresh_wifi_rows();
     render();
     return ESP_OK;

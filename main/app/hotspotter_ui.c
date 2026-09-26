@@ -36,6 +36,8 @@
 #define ROW_HEIGHT 30
 #define VISIBLE_ROWS 6U
 #define PASSWORD_MASK_MAX 34U
+#define UPDATE_VISIBLE_ROWS 5U
+#define UPDATE_ROW_HEIGHT 28
 #define UI_WIFI_SETTINGS_STORE_KEY "ui/wifi"
 #define UI_WIFI_SETTINGS_VERSION 1U
 #define UI_WIFI_DEFAULT_RETENTION_SECONDS 90U
@@ -82,6 +84,10 @@ static size_t wifi_count;
 static size_t wifi_scroll_offset;
 static bool settings_open;
 static ui_wifi_settings_t wifi_settings;
+static bool update_builds_open;
+static bool update_build_detail_open;
+static size_t update_selected_build;
+static size_t update_build_scroll_offset;
 
 static bool credential_editor_open;
 static bool credential_view_open;
@@ -709,14 +715,43 @@ static const char *update_state_text( update_state_t a_state )
             return "UPDATE AVAILABLE";
         case UPDATE_STATE_DOWNLOADING:
             return "DOWNLOADING";
-        case UPDATE_STATE_READY_TO_REBOOT:
-            return "READY TO REBOOT";
+        case UPDATE_STATE_VERIFYING:
+            return "VERIFYING";
+        case UPDATE_STATE_REBOOTING:
+            return "REBOOTING";
         case UPDATE_STATE_FAILED:
-            return "UPDATE CHECK FAILED";
+            return "UPDATE FAILED";
         case UPDATE_STATE_IDLE:
         default:
             return "IDLE";
     }
+}
+
+static bool update_active( update_state_t a_state )
+{
+    return UPDATE_STATE_WAITING_FOR_NETWORK == a_state || UPDATE_STATE_CHECKING == a_state ||
+           UPDATE_STATE_DOWNLOADING == a_state || UPDATE_STATE_VERIFYING == a_state ||
+           UPDATE_STATE_REBOOTING == a_state;
+}
+
+static const char *update_build_source( const update_build_info_t *a_build,
+                                        char *a_buffer,
+                                        size_t a_capacity )
+{
+    if( NULL == a_build || NULL == a_buffer || 0U == a_capacity )
+        return "";
+
+    if( UPDATE_BUILD_MAIN == a_build->kind )
+        snprintf( a_buffer, a_capacity, "MAIN" );
+    else if( UPDATE_BUILD_PULL_REQUEST == a_build->kind )
+        snprintf( a_buffer, a_capacity, "PR #%ld", (long)a_build->pull_request );
+    else if( a_build->draft )
+        snprintf( a_buffer, a_capacity, "DRAFT" );
+    else if( a_build->prerelease )
+        snprintf( a_buffer, a_capacity, "PRERELEASE" );
+    else
+        snprintf( a_buffer, a_capacity, "RELEASE" );
+    return a_buffer;
 }
 
 static void draw_updates( void )
@@ -726,13 +761,14 @@ static void draw_updates( void )
 
     update_status_t update;
     update_service_status( &update );
+    const bool active = update_active( update.state );
 
-    char line[ 64 ];
+    char line[ 72 ];
     snprintf( line, sizeof( line ), "CURRENT: %.30s", update.current_version );
-    ui_draw_text( 18, 82, line, HOTSPOTTER_COLOR_TEXT, 1U );
+    ui_draw_text( 18, 76, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     ui_draw_text( 18,
-                  106,
+                  98,
                   update_state_text( update.state ),
                   UPDATE_STATE_AVAILABLE == update.state ? HOTSPOTTER_COLOR_BRAND_YELLOW
                                                          : HOTSPOTTER_COLOR_BRAND_GREEN,
@@ -741,19 +777,137 @@ static void draw_updates( void )
     if( UPDATE_STATE_AVAILABLE == update.state )
     {
         snprintf( line, sizeof( line ), "AVAILABLE: %.28s", update.available_version );
-        ui_draw_text( 18, 128, line, HOTSPOTTER_COLOR_TEXT, 1U );
+        ui_draw_text( 18, 120, line, HOTSPOTTER_COLOR_TEXT, 1U );
     }
     else if( UPDATE_STATE_WAITING_FOR_NETWORK == update.state )
+        ui_draw_text( 18, 120, "Selecting characterized network", HOTSPOTTER_COLOR_MUTED, 1U );
+    else if( UPDATE_STATE_DOWNLOADING == update.state && 0U < update.expected_bytes )
     {
-        ui_draw_text( 18, 128, "Selecting best characterized network", HOTSPOTTER_COLOR_MUTED, 1U );
-        ui_draw_text( 18, 145, "User-added networks are preferred", HOTSPOTTER_COLOR_MUTED, 1U );
+        const unsigned percent =
+            (unsigned)( (uint64_t)update.bytes_downloaded * 100U / update.expected_bytes );
+        snprintf( line,
+                  sizeof( line ),
+                  "%u%%  %lu / %lu KB",
+                  percent,
+                  (unsigned long)( update.bytes_downloaded / 1024U ),
+                  (unsigned long)( update.expected_bytes / 1024U ) );
+        ui_draw_text( 18, 120, line, HOTSPOTTER_COLOR_TEXT, 1U );
+    }
+    else if( UPDATE_STATE_FAILED == update.state )
+    {
+        snprintf( line, sizeof( line ), "%s", esp_err_to_name( update.error ) );
+        ui_draw_text( 18, 120, line, HOTSPOTTER_COLOR_STATUS_RED, 1U );
     }
 
-    const bool active = UPDATE_STATE_WAITING_FOR_NETWORK == update.state ||
-                        UPDATE_STATE_CHECKING == update.state ||
-                        UPDATE_STATE_DOWNLOADING == update.state;
-    const ui_button_t check = { 18, 184, 284, 40, "CHECK FOR UPDATES", !active };
-    ui_button_draw( &check );
+    if( UPDATE_STATE_AVAILABLE == update.state && !active )
+    {
+        const ui_button_t check = { 10, 184, 92, 40, "CHECK", true };
+        const ui_button_t builds = { 112, 184, 92, 40, "BUILDS", update.catalog_ready };
+        const ui_button_t install = { 214, 184, 96, 40, "INSTALL", true };
+        ui_button_draw( &check );
+        ui_button_draw( &builds );
+        ui_button_draw( &install );
+    }
+    else
+    {
+        const ui_button_t check = { 18, 184, 136, 40, "CHECK", !active };
+        const ui_button_t builds = { 166, 184, 136, 40, "BUILDS", update.catalog_ready && !active };
+        ui_button_draw( &check );
+        ui_button_draw( &builds );
+    }
+}
+
+static void draw_update_builds( void )
+{
+    display_clear( HOTSPOTTER_COLOR_BACKGROUND );
+    draw_header( "OTA BUILDS" );
+
+    update_status_t update;
+    update_service_status( &update );
+    char line[ 72 ];
+    snprintf( line, sizeof( line ), "CURRENT: %.30s", update.current_version );
+    ui_draw_text( 12, 38, line, HOTSPOTTER_COLOR_MUTED, 1U );
+
+    const size_t count = update_service_build_count();
+    const size_t max_offset = count > UPDATE_VISIBLE_ROWS ? count - UPDATE_VISIBLE_ROWS : 0U;
+    if( update_build_scroll_offset > max_offset )
+        update_build_scroll_offset = max_offset;
+
+    const size_t visible = count - update_build_scroll_offset < UPDATE_VISIBLE_ROWS
+                               ? count - update_build_scroll_offset
+                               : UPDATE_VISIBLE_ROWS;
+    for( size_t row = 0U; row < visible; ++row )
+    {
+        const size_t index = update_build_scroll_offset + row;
+        update_build_info_t build;
+        if( !update_service_build_at( index, &build ) )
+            continue;
+
+        const int y = 54 + (int)( row * UPDATE_ROW_HEIGHT );
+        display_fill_rect( 8,
+                           y,
+                           304,
+                           UPDATE_ROW_HEIGHT - 2,
+                           0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
+                                          : HOTSPOTTER_COLOR_SURFACE_ALT );
+
+        char source[ 18 ];
+        update_build_source( &build, source, sizeof( source ) );
+        ui_draw_text( 14, y + 8, source, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+        snprintf( line, sizeof( line ), "%.24s", build.version );
+        ui_draw_text( 92, y + 8, line, HOTSPOTTER_COLOR_TEXT, 1U );
+    }
+
+    if( 0U == count )
+        ui_draw_text( 68, 110, "NO COMPATIBLE BUILDS", HOTSPOTTER_COLOR_MUTED, 1U );
+
+    const ui_button_t back = { 12, 204, 82, 28, "BACK", true };
+    ui_button_draw( &back );
+
+    if( count > UPDATE_VISIBLE_ROWS )
+    {
+        snprintf( line,
+                  sizeof( line ),
+                  "%u-%u/%u",
+                  (unsigned)( update_build_scroll_offset + 1U ),
+                  (unsigned)( update_build_scroll_offset + visible ),
+                  (unsigned)count );
+        ui_draw_text( 244, 213, line, HOTSPOTTER_COLOR_MUTED, 1U );
+    }
+}
+
+static void draw_update_build_detail( void )
+{
+    display_clear( HOTSPOTTER_COLOR_BACKGROUND );
+    draw_header( "OTA BUILD" );
+
+    update_build_info_t build;
+    if( !update_service_build_at( update_selected_build, &build ) )
+    {
+        update_build_detail_open = false;
+        update_builds_open = true;
+        return;
+    }
+
+    char line[ 96 ];
+    char source[ 18 ];
+    update_build_source( &build, source, sizeof( source ) );
+    snprintf( line, sizeof( line ), "SOURCE: %s", source );
+    ui_draw_text( 12, 52, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+
+    snprintf( line, sizeof( line ), "VERSION: %.30s", build.version );
+    ui_draw_text( 12, 76, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    snprintf( line, sizeof( line ), "LABEL: %.42s", build.label );
+    ui_draw_text( 12, 100, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    snprintf( line, sizeof( line ), "COMMIT: %.12s", build.commit );
+    ui_draw_text( 12, 124, line, HOTSPOTTER_COLOR_MUTED, 1U );
+
+    const ui_button_t back = { 18, 184, 116, 40, "BACK", true };
+    const ui_button_t install = { 166, 184, 136, 40, "INSTALL", true };
+    ui_button_draw( &back );
+    ui_button_draw( &install );
 }
 
 static void draw_setting_row( int a_y, const char *a_label, const char *a_value )
@@ -955,7 +1109,11 @@ static void draw_system( void )
 static void render( void )
 {
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
-    if( settings_open )
+    if( update_build_detail_open )
+        draw_update_build_detail();
+    else if( update_builds_open )
+        draw_update_builds();
+    else if( settings_open )
         draw_settings();
     else if( credential_editor_open )
         draw_credential_editor();
@@ -989,6 +1147,49 @@ static void handle_credential_tap( uint16_t a_x, uint16_t a_y )
 
 static void handle_tap( uint16_t a_x, uint16_t a_y )
 {
+    if( update_build_detail_open )
+    {
+        const ui_button_t back = { 18, 184, 116, 40, "BACK", true };
+        const ui_button_t install = { 166, 184, 136, 40, "INSTALL", true };
+        if( ui_button_hit( &back, a_x, a_y ) )
+        {
+            update_build_detail_open = false;
+            update_builds_open = true;
+        }
+        else if( ui_button_hit( &install, a_x, a_y ) )
+        {
+            if( ESP_OK == update_service_install_build( update_selected_build ) )
+            {
+                update_build_detail_open = false;
+                update_builds_open = false;
+            }
+        }
+        return;
+    }
+
+    if( update_builds_open )
+    {
+        const ui_button_t back = { 12, 204, 82, 28, "BACK", true };
+        if( ui_button_hit( &back, a_x, a_y ) )
+        {
+            update_builds_open = false;
+            return;
+        }
+
+        if( a_y >= 54 && a_y < 54 + UPDATE_VISIBLE_ROWS * UPDATE_ROW_HEIGHT )
+        {
+            const size_t row = ( a_y - 54 ) / UPDATE_ROW_HEIGHT;
+            const size_t index = update_build_scroll_offset + row;
+            if( index < update_service_build_count() )
+            {
+                update_selected_build = index;
+                update_builds_open = false;
+                update_build_detail_open = true;
+            }
+        }
+        return;
+    }
+
     if( settings_open )
     {
         handle_settings_tap( a_x, a_y );
@@ -1052,7 +1253,14 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     size_t tab = ui_tabs_hit( UI_TAB_COUNT, a_x, a_y );
     if( tab < UI_TAB_COUNT )
     {
+        const ui_tab_t previous = active_tab;
         active_tab = (ui_tab_t)tab;
+        if( UI_TAB_UPDATES == previous && UI_TAB_UPDATES != active_tab )
+        {
+            (void)update_service_cancel();
+            update_builds_open = false;
+            update_build_detail_open = false;
+        }
         connectivity_service_set_visible( CONNECTIVITY_CLIENT_CHARACTERIZATION,
                                           UI_TAB_WIFI == active_tab );
         connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE,
@@ -1080,9 +1288,32 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     }
     else if( UI_TAB_UPDATES == active_tab )
     {
-        const ui_button_t check = { 18, 184, 284, 40, "CHECK FOR UPDATES", true };
-        if( ui_button_hit( &check, a_x, a_y ) )
-            (void)update_service_check();
+        update_status_t update;
+        update_service_status( &update );
+        if( update_active( update.state ) )
+            return;
+
+        if( UPDATE_STATE_AVAILABLE == update.state )
+        {
+            const ui_button_t check = { 10, 184, 92, 40, "CHECK", true };
+            const ui_button_t builds = { 112, 184, 92, 40, "BUILDS", update.catalog_ready };
+            const ui_button_t install = { 214, 184, 96, 40, "INSTALL", true };
+            if( ui_button_hit( &check, a_x, a_y ) )
+                (void)update_service_check();
+            else if( ui_button_hit( &builds, a_x, a_y ) )
+                update_builds_open = true;
+            else if( ui_button_hit( &install, a_x, a_y ) )
+                (void)update_service_install_available();
+        }
+        else
+        {
+            const ui_button_t check = { 18, 184, 136, 40, "CHECK", true };
+            const ui_button_t builds = { 166, 184, 136, 40, "BUILDS", update.catalog_ready };
+            if( ui_button_hit( &check, a_x, a_y ) )
+                (void)update_service_check();
+            else if( ui_button_hit( &builds, a_x, a_y ) )
+                update_builds_open = true;
+        }
     }
     else if( UI_TAB_SYSTEM == active_tab )
     {
@@ -1096,6 +1327,29 @@ static void handle_input_event( const input_event_t *a_event )
 {
     if( NULL == a_event )
         return;
+
+    if( update_build_detail_open )
+    {
+        if( INPUT_BACK == a_event->type )
+        {
+            update_build_detail_open = false;
+            update_builds_open = true;
+        }
+        return;
+    }
+
+    if( update_builds_open )
+    {
+        const size_t count = update_service_build_count();
+        const size_t max_offset = count > UPDATE_VISIBLE_ROWS ? count - UPDATE_VISIBLE_ROWS : 0U;
+        if( INPUT_BACK == a_event->type )
+            update_builds_open = false;
+        else if( INPUT_UP == a_event->type && update_build_scroll_offset > 0U )
+            --update_build_scroll_offset;
+        else if( INPUT_DOWN == a_event->type && update_build_scroll_offset < max_offset )
+            ++update_build_scroll_offset;
+        return;
+    }
 
     if( settings_open )
     {
@@ -1155,6 +1409,10 @@ esp_err_t hotspotter_ui_init( void )
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_CHARACTERIZATION, true );
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE, false );
     detail_open = false;
+    update_builds_open = false;
+    update_build_detail_open = false;
+    update_selected_build = 0U;
+    update_build_scroll_offset = 0U;
     settings_open = false;
     credential_editor_open = false;
     credential_view_open = false;

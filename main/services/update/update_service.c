@@ -1,6 +1,6 @@
 /**
     update_service.c : Hotspotter OTA update orchestration service
-    Description: Uses connectivity arbitration plus RFScout-derived OTA catalog/acquisition services.
+    Description: Owns catalog selection, exact-build install, and OTA reboot flow.
     Copyright 2026 Daniel Wilson
     SPDX-License-Identifier: MIT
 */
@@ -11,26 +11,189 @@
 #include "firmware_identity.h"
 #include "services/connectivity/connectivity_service.h"
 #include "services/update/ota_acquisition.h"
+#include "services/update/ota_installer.h"
+
+#include "esp_system.h"
 
 #include <stdio.h>
 #include <string.h>
 
 #define UPDATE_CATALOG_MAX_BYTES 32768U
 
+typedef enum
+{
+    UPDATE_OPERATION_NONE = 0,
+    UPDATE_OPERATION_CHECK,
+    UPDATE_OPERATION_INSTALL
+} update_operation_t;
+
 static update_status_t status;
-static bool check_requested;
+static update_operation_t operation;
 static char catalog[ UPDATE_CATALOG_MAX_BYTES ];
+static ota_catalog_selection_t catalog_selection;
+static ota_catalog_build_t catalog_builds[ UPDATE_MAX_BUILDS ];
+static size_t catalog_build_count;
+static ota_catalog_candidate_t pending_candidate;
+static bool pending_candidate_valid;
+static uint32_t last_acquisition_generation;
+static uint32_t last_installer_generation;
+
+static void release_connectivity( void )
+{
+    connectivity_service_release( CONNECTIVITY_CLIENT_UPDATE );
+}
+
+static void clear_install_runtime( void )
+{
+    pending_candidate_valid = false;
+    memset( &pending_candidate, 0, sizeof( pending_candidate ) );
+}
 
 static void set_failed( esp_err_t a_error )
 {
     status.state = UPDATE_STATE_FAILED;
     status.error = a_error;
-    connectivity_service_release( CONNECTIVITY_CLIENT_UPDATE );
+    operation = UPDATE_OPERATION_NONE;
+    (void)ota_acquisition_stop();
+    (void)ota_installer_abort();
+    clear_install_runtime();
+    release_connectivity();
+}
+
+static void refresh_progress( void )
+{
+    ota_installer_status_t installer;
+    ota_installer_status( &installer );
+    status.bytes_downloaded = installer.bytes_written;
+    status.expected_bytes = installer.expected_size;
+}
+
+static esp_err_t request_connectivity( update_operation_t a_operation )
+{
+    if( UPDATE_OPERATION_NONE != operation || ota_acquisition_is_active() ||
+        ota_installer_is_active() )
+        return ESP_ERR_INVALID_STATE;
+
+    operation = a_operation;
+    status.state = UPDATE_STATE_WAITING_FOR_NETWORK;
+    status.error = ESP_OK;
+    status.bytes_downloaded = 0U;
+    status.expected_bytes = 0U;
+
+    const esp_err_t result = connectivity_service_request( CONNECTIVITY_CLIENT_UPDATE );
+    if( ESP_OK != result )
+    {
+        operation = UPDATE_OPERATION_NONE;
+        status.state = UPDATE_STATE_FAILED;
+        status.error = result;
+    }
+    return result;
+}
+
+static esp_err_t begin_catalog_check( void )
+{
+    const esp_err_t result = ota_acquisition_begin_catalog();
+    if( ESP_OK != result )
+        return result;
+
+    status.state = UPDATE_STATE_CHECKING;
+    status.error = ESP_OK;
+    return ESP_OK;
+}
+
+static esp_err_t process_catalog( void )
+{
+    size_t catalog_length = 0U;
+    esp_err_t result = ota_acquisition_copy_catalog( catalog, sizeof( catalog ), &catalog_length );
+    if( ESP_OK != result )
+        return result;
+
+    memset( &catalog_selection, 0, sizeof( catalog_selection ) );
+    catalog_build_count = 0U;
+    result = ota_catalog_select( catalog, catalog_length, firmware_identity(), &catalog_selection );
+    if( ESP_OK == result )
+        result = ota_catalog_list( catalog,
+                                   catalog_length,
+                                   firmware_identity(),
+                                   catalog_builds,
+                                   UPDATE_MAX_BUILDS,
+                                   &catalog_build_count );
+    if( ESP_OK != result )
+        return result;
+
+    status.catalog_ready = true;
+    memset( status.available_version, 0, sizeof( status.available_version ) );
+    if( OTA_CATALOG_UPDATE_AVAILABLE == catalog_selection.result )
+    {
+        status.state = UPDATE_STATE_AVAILABLE;
+        snprintf( status.available_version,
+                  sizeof( status.available_version ),
+                  "%s",
+                  catalog_selection.candidate.version );
+    }
+    else
+        status.state = UPDATE_STATE_CURRENT;
+
+    status.error = ESP_OK;
+    return ESP_OK;
+}
+
+static esp_err_t begin_install( void )
+{
+    if( !pending_candidate_valid )
+        return ESP_ERR_INVALID_STATE;
+
+    ota_installer_image_t image;
+    memset( &image, 0, sizeof( image ) );
+    snprintf( image.version, sizeof( image.version ), "%s", pending_candidate.version );
+    snprintf( image.sha256, sizeof( image.sha256 ), "%s", pending_candidate.sha256 );
+    image.size = pending_candidate.artifact_size;
+
+    esp_err_t result = ota_installer_begin( &image );
+    if( ESP_OK != result )
+        return result;
+
+    result = ota_acquisition_begin_firmware( pending_candidate.artifact_path );
+    if( ESP_OK != result )
+    {
+        (void)ota_installer_abort();
+        return result;
+    }
+
+    status.state = UPDATE_STATE_DOWNLOADING;
+    status.bytes_downloaded = 0U;
+    status.expected_bytes = pending_candidate.artifact_size;
+    status.error = ESP_OK;
+    return ESP_OK;
+}
+
+static esp_err_t finish_install( void )
+{
+    status.state = UPDATE_STATE_VERIFYING;
+    esp_err_t result = ota_installer_finish();
+    if( ESP_OK == result )
+        result = ota_installer_commit();
+    if( ESP_OK != result )
+        return result;
+
+    status.state = UPDATE_STATE_REBOOTING;
+    status.error = ESP_OK;
+    (void)ota_acquisition_stop();
+    release_connectivity();
+    esp_restart();
+    return ESP_OK;
 }
 
 esp_err_t update_service_init( void )
 {
     memset( &status, 0, sizeof( status ) );
+    memset( &catalog_selection, 0, sizeof( catalog_selection ) );
+    memset( catalog_builds, 0, sizeof( catalog_builds ) );
+    clear_install_runtime();
+    catalog_build_count = 0U;
+    operation = UPDATE_OPERATION_NONE;
+    last_acquisition_generation = 0U;
+    last_installer_generation = 0U;
     status.state = UPDATE_STATE_IDLE;
 
     const hotspotter_firmware_identity_t *identity = firmware_identity();
@@ -38,113 +201,156 @@ esp_err_t update_service_init( void )
         snprintf(
             status.current_version, sizeof( status.current_version ), "%s", identity->version );
 
+    ota_acquisition_status_t acquisition;
+    ota_acquisition_status( &acquisition );
+    last_acquisition_generation = acquisition.generation;
+
+    ota_installer_status_t installer;
+    ota_installer_status( &installer );
+    last_installer_generation = installer.generation;
     return ESP_OK;
 }
 
 esp_err_t update_service_check( void )
 {
-    if( UPDATE_STATE_CHECKING == status.state || UPDATE_STATE_DOWNLOADING == status.state )
-        return ESP_ERR_INVALID_STATE;
-
-    if( ota_acquisition_is_active() )
+    if( UPDATE_OPERATION_NONE != operation || ota_acquisition_is_active() ||
+        ota_installer_is_active() )
         return ESP_ERR_INVALID_STATE;
 
     memset( status.available_version, 0, sizeof( status.available_version ) );
+    status.catalog_ready = false;
     status.error = ESP_OK;
-    status.state = UPDATE_STATE_WAITING_FOR_NETWORK;
-    check_requested = true;
+    return request_connectivity( UPDATE_OPERATION_CHECK );
+}
 
-    return connectivity_service_request( CONNECTIVITY_CLIENT_UPDATE );
+esp_err_t update_service_install_available( void )
+{
+    if( !status.catalog_ready || OTA_CATALOG_UPDATE_AVAILABLE != catalog_selection.result )
+        return ESP_ERR_NOT_FOUND;
+
+    pending_candidate = catalog_selection.candidate;
+    pending_candidate_valid = true;
+    return request_connectivity( UPDATE_OPERATION_INSTALL );
+}
+
+esp_err_t update_service_install_build( size_t a_index )
+{
+    if( !status.catalog_ready || a_index >= catalog_build_count )
+        return ESP_ERR_NOT_FOUND;
+
+    pending_candidate = catalog_builds[ a_index ].candidate;
+    pending_candidate_valid = true;
+    return request_connectivity( UPDATE_OPERATION_INSTALL );
+}
+
+esp_err_t update_service_cancel( void )
+{
+    if( UPDATE_OPERATION_NONE == operation && !ota_acquisition_is_active() &&
+        !ota_installer_is_active() )
+        return ESP_OK;
+
+    esp_err_t result = ota_acquisition_stop();
+    const esp_err_t installer_result = ota_installer_abort();
+    if( ESP_OK == result )
+        result = installer_result;
+
+    operation = UPDATE_OPERATION_NONE;
+    clear_install_runtime();
+    release_connectivity();
+    status.bytes_downloaded = 0U;
+    status.expected_bytes = 0U;
+    if( ESP_OK == result )
+    {
+        status.state = status.catalog_ready
+                           ? ( OTA_CATALOG_UPDATE_AVAILABLE == catalog_selection.result
+                                   ? UPDATE_STATE_AVAILABLE
+                                   : UPDATE_STATE_CURRENT )
+                           : UPDATE_STATE_IDLE;
+        status.error = ESP_OK;
+    }
+    else
+    {
+        status.state = UPDATE_STATE_FAILED;
+        status.error = result;
+    }
+    return result;
 }
 
 void update_service_poll( void )
 {
-    if( !check_requested )
+    if( UPDATE_OPERATION_NONE == operation )
         return;
 
     connectivity_status_t connectivity;
     connectivity_service_status( &connectivity );
     status.using_user_added_network = connectivity.user_added;
 
-    if( !connectivity_service_ready_for( CONNECTIVITY_CLIENT_UPDATE ) )
-    {
-        status.state = UPDATE_STATE_WAITING_FOR_NETWORK;
-        if( CONNECTIVITY_UNAVAILABLE == connectivity.state ||
-            CONNECTIVITY_FAILED == connectivity.state )
-            status.error = connectivity.error;
-        return;
-    }
-
-    ota_acquisition_status_t acquisition;
-    ota_acquisition_status( &acquisition );
-
     if( UPDATE_STATE_WAITING_FOR_NETWORK == status.state )
     {
-        const esp_err_t result = ota_acquisition_begin_catalog();
-        if( ESP_OK != result )
+        if( !connectivity_service_ready_for( CONNECTIVITY_CLIENT_UPDATE ) )
         {
-            set_failed( result );
-            check_requested = false;
+            if( CONNECTIVITY_UNAVAILABLE == connectivity.state ||
+                CONNECTIVITY_FAILED == connectivity.state )
+                status.error = connectivity.error;
             return;
         }
 
-        status.state = UPDATE_STATE_CHECKING;
-        status.error = ESP_OK;
+        const esp_err_t result = UPDATE_OPERATION_CHECK == operation ? begin_catalog_check()
+                                                                     : begin_install();
+        if( ESP_OK != result )
+            set_failed( result );
         return;
     }
 
-    if( UPDATE_STATE_CHECKING != status.state )
-        return;
+    ota_installer_status_t installer;
+    ota_installer_status( &installer );
+    if( installer.generation != last_installer_generation )
+    {
+        last_installer_generation = installer.generation;
+        refresh_progress();
+        if( OTA_INSTALLER_FAILED == installer.state )
+        {
+            set_failed( installer.error );
+            return;
+        }
+    }
+    else if( UPDATE_STATE_DOWNLOADING == status.state )
+        refresh_progress();
 
-    if( OTA_ACQUISITION_FETCHING == acquisition.state || OTA_ACQUISITION_IDLE == acquisition.state )
+    ota_acquisition_status_t acquisition;
+    ota_acquisition_status( &acquisition );
+    if( acquisition.generation == last_acquisition_generation )
         return;
+    last_acquisition_generation = acquisition.generation;
 
     if( OTA_ACQUISITION_FAILED == acquisition.state )
     {
         set_failed( acquisition.error );
-        check_requested = false;
+        return;
+    }
+    if( OTA_ACQUISITION_READY != acquisition.state )
+        return;
+
+    if( UPDATE_OPERATION_CHECK == operation && OTA_ACQUISITION_KIND_CATALOG == acquisition.kind )
+    {
+        const esp_err_t result = process_catalog();
+        (void)ota_acquisition_stop();
+        operation = UPDATE_OPERATION_NONE;
+        release_connectivity();
+        if( ESP_OK != result )
+        {
+            status.state = UPDATE_STATE_FAILED;
+            status.error = result;
+        }
         return;
     }
 
-    if( OTA_ACQUISITION_READY == acquisition.state )
+    if( UPDATE_OPERATION_INSTALL == operation &&
+        OTA_ACQUISITION_KIND_FIRMWARE == acquisition.kind )
     {
-        size_t catalog_length = 0U;
-        esp_err_t result =
-            ota_acquisition_copy_catalog( catalog, sizeof( catalog ), &catalog_length );
+        const esp_err_t result = finish_install();
         if( ESP_OK != result )
-        {
             set_failed( result );
-            check_requested = false;
-            return;
-        }
-
-        ota_catalog_selection_t selection;
-        memset( &selection, 0, sizeof( selection ) );
-        result = ota_catalog_select( catalog, catalog_length, firmware_identity(), &selection );
-        if( ESP_OK != result )
-        {
-            set_failed( result );
-            check_requested = false;
-            return;
-        }
-
-        if( OTA_CATALOG_UPDATE_AVAILABLE == selection.result )
-        {
-            status.state = UPDATE_STATE_AVAILABLE;
-            snprintf( status.available_version,
-                      sizeof( status.available_version ),
-                      "%s",
-                      selection.candidate.version );
-        }
-        else
-        {
-            status.state = UPDATE_STATE_CURRENT;
-        }
-
-        status.error = ESP_OK;
-        check_requested = false;
-        connectivity_service_release( CONNECTIVITY_CLIENT_UPDATE );
-        (void)ota_acquisition_stop();
     }
 }
 
@@ -152,4 +358,27 @@ void update_service_status( update_status_t *a_status )
 {
     if( NULL != a_status )
         *a_status = status;
+}
+
+size_t update_service_build_count( void )
+{
+    return status.catalog_ready ? catalog_build_count : 0U;
+}
+
+bool update_service_build_at( size_t a_index, update_build_info_t *a_build )
+{
+    if( NULL == a_build || !status.catalog_ready || a_index >= catalog_build_count )
+        return false;
+
+    const ota_catalog_build_t *source = &catalog_builds[ a_index ];
+    memset( a_build, 0, sizeof( *a_build ) );
+    a_build->kind = (update_build_kind_t)source->kind;
+    snprintf( a_build->label, sizeof( a_build->label ), "%s", source->label );
+    snprintf( a_build->version, sizeof( a_build->version ), "%s", source->candidate.version );
+    snprintf( a_build->commit, sizeof( a_build->commit ), "%s", source->candidate.commit );
+    a_build->pull_request = source->pull_request;
+    a_build->stable = source->stable;
+    a_build->draft = source->draft;
+    a_build->prerelease = source->prerelease;
+    return true;
 }

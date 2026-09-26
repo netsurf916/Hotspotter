@@ -115,8 +115,8 @@ static void wifi_event( void *a_arg, esp_event_base_t a_base, int32_t a_id, void
         uint32_t dns_main = 0U;
         uint32_t dns_backup = 0U;
         uint32_t dns_fallback = 0U;
-        esp_netif_t *netif = NULL != event && NULL != event->esp_netif ? event->esp_netif
-                                                                       : station_netif;
+        esp_netif_t *netif =
+            NULL != event && NULL != event->esp_netif ? event->esp_netif : station_netif;
 
         if( NULL != netif )
         {

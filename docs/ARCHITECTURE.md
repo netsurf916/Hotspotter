@@ -173,6 +173,20 @@ Natural flush points include characterization completion, observation-session en
 
 Platform modules should remain product-general. Hotspotter may reuse CaMo platform/runtime abstractions when they provide a durable capability boundary, but product-specific behavior belongs above those services. Do not copy unrelated CaMo application features merely to satisfy implementation convenience, and do not collapse a useful platform abstraction into Hotspotter-specific code just to reduce file count.
 
+### Abstraction discipline
+
+A new abstraction is justified only when it owns a distinct concern, lifecycle, policy, resource, or reusable contract that is not already provided by an existing layer. A wrapper that merely renames, scopes, serializes, or forwards an existing API is not sufficient justification by itself.
+
+Before introducing a new service/layer:
+
+1. identify the missing concept and who owns it;
+2. verify that an existing platform/service contract cannot already express it cleanly;
+3. state what behavior or policy the new boundary owns;
+4. prefer direct composition when the proposed layer would only delegate; and
+5. keep data serialization with the service that owns the schema unless multiple independent consumers establish a genuine shared serialization contract.
+
+Abstractions should be introduced from demonstrated need rather than anticipated reuse.
+
 Hotspotter should reuse the clean layering established by CaMo where it fits.
 
 Proposed responsibilities:
@@ -213,7 +227,7 @@ The UI is a projection of characterization/model state. It may sort/filter visib
 
 It must not independently decide status colors, characterize networks, or manipulate credentials/SQL.
 
-Touch is primary. Keyboard remains supported where useful; trackball plumbing should not be discarded merely because the initial product does not depend on it. The credential editor uses the physical T-Deck keyboard, persists profiles through the JSON/LittleFS stack, and immediately hands the AP back to the characterization service. Normalized keyboard/trackball input and completed gestures are also published on the common event bus so future consumers do not require an app-session framework.
+Touch is primary. Keyboard remains supported where useful; trackball plumbing should not be discarded merely because the initial product does not depend on it. The credential editor uses the physical T-Deck keyboard, persists profiles through `profile_service` directly onto the LittleFS-backed persistent store, and immediately hands the AP back to the characterization service. Normalized keyboard/trackball input and completed gestures are also published on the common event bus so future consumers do not require an app-session framework.
 
 ### Visual identity
 
@@ -287,13 +301,11 @@ The internal `storage` partition is mounted as LittleFS and exposed through a ge
 
 ```text
 LittleFS
-  -> persistent_store      atomic byte records
-     -> config_store       scoped configuration keys
-        -> json_store      structured cJSON documents
-           -> profile_service
+  -> persistent_store      atomic logical-key byte records
+     -> profile_service    owns profile schema and JSON serialization
 ```
 
-Credentials and user-added network profiles live here as JSON-owned profile data. Each profile has a stable profile ID plus only enough network identity context to match a visible network and map back to the SD-resident network/history dataset. Passwords/PSKs do not belong in the SD characterization database.
+Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service`. Each profile has a stable profile ID plus only enough network identity context to match a visible network and map back to the SD-resident network/history dataset. Passwords/PSKs do not belong in the SD characterization database.
 
 ### SD card
 

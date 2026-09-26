@@ -6,7 +6,7 @@ The [README](../README.md) is the product anchor. Detailed characterization beha
 
 ## Central design paradigm
 
-The **characterization engine** is the product-domain center of Hotspotter.
+The **characterization service** is the product-domain center of Hotspotter. The engine is an internal implementation detail of that service, not an application-global object.
 
 Everything else either:
 
@@ -16,11 +16,11 @@ Everything else either:
 4. persists/restores engine knowledge; or
 5. presents a curated view of engine state.
 
-The engine must not become a god object. Wi-Fi drivers, credential storage, GPS, SQLite, UI rendering, and transport/probe implementations remain independent modules with explicit contracts.
+The characterization service must not become a god object. Wi-Fi drivers, credential storage, GPS, SQLite, UI rendering, and transport/probe implementations remain independent services/adapters with explicit contracts. Presentation code depends on the characterization service's semantic view contract, not on raw `wifi_service` scan records.
 
 ~~~text
 Wi-Fi scan ─┐
-GPS ────────┼──> observations ──> characterization engine ──> model/view state
+GPS ────────┼──> observations ──> characterization service ──> semantic view state
 probe results┘                         │
                                       ├──> characterization commands
 profiles/credentials/policy ──────────┘
@@ -65,7 +65,7 @@ Credentials stay behind a credential/profile service. Characterization reference
 
 ## Characterization state versus attempts
 
-The engine keeps a successful characterization separate from later attempt outcomes.
+The characterization service keeps a successful characterization separate from later attempt outcomes.
 
 ~~~text
 characterization.status = GREEN
@@ -119,7 +119,7 @@ A probe runner may expose:
 - **identity/time** — configured TLS identity checks and GPS/NTP comparison; and
 - **policy-specific** — explicit optional endpoints.
 
-The engine chooses which level is needed. Probe implementations should be single-flight and should not create unrelated background chatter.
+The characterization service chooses which level is needed. Probe implementations should be single-flight and should not create unrelated background chatter.
 
 Hotspotter must not enumerate hosts, scan subnets, probe unrelated LAN services, or otherwise behave like a reconnaissance tool.
 
@@ -191,11 +191,23 @@ Avoid large automatic stack objects. Public APIs make ownership/lifetime explici
 
 ## UI boundary
 
+The UI is a projection of characterization-service state. The data path and action path are intentionally service-oriented:
+
+- list/detail screens obtain AP rows from the characterization service;
+- the UI does not consume raw `wifi_service` records;
+- status color, eligibility, security label, known/captive flags, freshness, and pending state are service-owned semantics;
+- tapping **Recharacterize** calls the characterization service request API;
+- the service decides whether credentials/policy allow the request and owns all association/probe work.
+
 The UI is a projection of characterization/model state. It may sort/filter visible APs, prioritize useful results, show badges/freshness/attempt state, request manual recharacterization, and request profile editing.
 
 It must not independently decide status colors, characterize networks, or manipulate credentials/SQL.
 
 Touch is primary. Keyboard remains supported where useful; trackball plumbing should not be discarded merely because the initial product does not depend on it.
+
+### Visual identity
+
+Firmware UI primitives use a shared Hotspotter theme derived from the project logo rather than screen-local colors. Dark charcoal/green surfaces form the base, vivid green is the primary brand/action accent, yellow is reserved for caution/limited-connectivity semantics, and red is reserved for unavailable/error semantics. The web flasher follows the same palette and visual hierarchy.
 
 ## Security and privacy
 

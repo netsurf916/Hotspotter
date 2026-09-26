@@ -104,10 +104,10 @@ void battery_refresh( void )
     next.available = true;
     next.fresh = true;
 
-    const bool changed = !cached.available || next.percentage != cached.percentage ||
-                         ( next.voltage_mv > cached.voltage_mv
-                               ? next.voltage_mv - cached.voltage_mv
-                               : cached.voltage_mv - next.voltage_mv ) >= 50U;
+    const bool changed =
+        !cached.available || next.percentage != cached.percentage ||
+        ( next.voltage_mv > cached.voltage_mv ? next.voltage_mv - cached.voltage_mv
+                                              : cached.voltage_mv - next.voltage_mv ) >= 50U;
     cached = next;
     if( changed )
         event_emit_values( EVENT_BATTERY_CHANGED,

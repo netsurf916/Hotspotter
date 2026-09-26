@@ -10,6 +10,7 @@ idf_component_register(
         "bsp/spi.c"
         "core/event.c"
         "services/characterization/characterization_service.c"
+        "services/connectivity/connectivity_probe.c"
         "services/connectivity/connectivity_service.c"
         "services/config/config_store.c"
         "services/config/json_store.c"

@@ -403,14 +403,13 @@ static void save_credentials( void )
 
     const characterization_ap_view_t *ap = selected_access_point();
     if( NULL != ap )
-        last_characterization_request = characterization_service_request( ap->bssid );
+        (void)characterization_service_request( ap->bssid );
     else
     {
         detail_open = false;
         selected_bssid_valid = false;
         memset( selected_bssid, 0, sizeof( selected_bssid ) );
         memset( selected_ssid, 0, sizeof( selected_ssid ) );
-        last_characterization_request = ESP_ERR_NOT_FOUND;
     }
 }
 
@@ -791,7 +790,6 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 
             select_network( ap );
             detail_open = true;
-            last_characterization_request = ESP_OK;
         }
     }
     else if( UI_TAB_UPDATES == active_tab )
@@ -865,7 +863,6 @@ esp_err_t hotspotter_ui_init( void )
     memset( selected_ssid, 0, sizeof( selected_ssid ) );
     selected_auth_mode = WIFI_AUTH_OPEN;
     wifi_scroll_offset = 0U;
-    last_characterization_request = ESP_OK;
     refresh_wifi_count();
     render();
     return ESP_OK;

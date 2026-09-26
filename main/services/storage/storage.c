@@ -163,14 +163,16 @@ void storage_poll( bool allow_recovery )
         return;
     }
 
-    if( !allow_recovery )
+    if( !allow_recovery || media_lost )
         return;
 
-    if( media_lost )
-    {
-        storage_unmount();
-        media_lost = false;
-    }
+    /*
+     * If no card was mounted at startup, allow later insertion. Once mounted media is lost,
+     * keep the loss latched for the running session so open files are never invalidated by
+     * an implicit unmount/remount underneath storage consumers.
+     */
+    if( mounted )
+        return;
 
     if( now - last_media_check_us < STORAGE_REMOUNT_INTERVAL_US )
         return;

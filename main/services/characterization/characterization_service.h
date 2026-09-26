@@ -34,6 +34,7 @@ typedef struct
     bool characterized;
     bool eligible;
     bool known;
+    bool user_added;
     bool captive_portal;
     bool characterization_pending;
     uint32_t last_validated_age_seconds;

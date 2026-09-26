@@ -28,16 +28,24 @@ typedef struct
 
 esp_err_t profile_service_init( void );
 
+/**
+ * Save/update one network profile.
+ *
+ * If a_profile is non-NULL, it receives a borrowed read-only pointer to the
+ * service-owned retained profile. The pointer remains valid until the profile
+ * service is mutated.
+ */
 esp_err_t profile_service_save( const char *a_ssid,
                                 wifi_auth_mode_t a_auth_mode,
                                 const char *a_password,
-                                hotspotter_network_profile_t *a_profile );
+                                const hotspotter_network_profile_t **a_profile );
 
-esp_err_t profile_service_find( const char *a_ssid,
-                                wifi_auth_mode_t a_auth_mode,
-                                hotspotter_network_profile_t *a_profile );
+/** Borrow a matching service-owned profile, or NULL when none exists. */
+const hotspotter_network_profile_t *
+profile_service_find( const char *a_ssid, wifi_auth_mode_t a_auth_mode );
 
-esp_err_t profile_service_get( const char *a_profile_id, hotspotter_network_profile_t *a_profile );
+/** Borrow a service-owned profile by stable ID, or NULL when none exists. */
+const hotspotter_network_profile_t *profile_service_get( const char *a_profile_id );
 
 esp_err_t profile_service_remove( const char *a_profile_id );
 

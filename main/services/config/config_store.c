@@ -19,8 +19,7 @@ logical_key( const char *a_scope, const char *a_key, char a_output[ CONFIG_LOGIC
     if( NULL == a_scope || '\0' == a_scope[ 0 ] || NULL == a_key || '\0' == a_key[ 0 ] )
         return ESP_ERR_INVALID_ARG;
 
-    const int length =
-        snprintf( a_output, CONFIG_LOGICAL_KEY_MAX, "config/%s/%s", a_scope, a_key );
+    const int length = snprintf( a_output, CONFIG_LOGICAL_KEY_MAX, "config/%s/%s", a_scope, a_key );
     return length < 0 || length >= CONFIG_LOGICAL_KEY_MAX ? ESP_ERR_INVALID_SIZE : ESP_OK;
 }
 

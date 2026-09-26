@@ -18,7 +18,7 @@
 #define PASSIVE_SCAN_DWELL_MS 120U
 
 static portMUX_TYPE state_lock = portMUX_INITIALIZER_UNLOCKED;
-static hotspotter_wifi_ap_t scan_results[ HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ];
+static hotspotter_wifi_ap_t *scan_results;
 static wifi_ap_record_t *scan_record_scratch;
 static size_t scan_result_count;
 static hotspotter_wifi_status_t status;
@@ -121,10 +121,17 @@ esp_err_t wifi_service_init( void )
         return ESP_OK;
     }
 
+    scan_results =
+        memory_calloc( MEMORY_OWNER_WIFI, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS, sizeof( *scan_results ) );
     scan_record_scratch = memory_calloc(
         MEMORY_OWNER_WIFI, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS, sizeof( *scan_record_scratch ) );
-    if( NULL == scan_record_scratch )
+    if( NULL == scan_results || NULL == scan_record_scratch )
+    {
+        (void)memory_release_owner( MEMORY_OWNER_WIFI );
+        scan_results = NULL;
+        scan_record_scratch = NULL;
         return ESP_ERR_NO_MEM;
+    }
 
     esp_err_t result = esp_netif_init();
     if( ESP_OK != result && ESP_ERR_INVALID_STATE != result )
@@ -209,17 +216,21 @@ esp_err_t wifi_service_passive_scan_start( void )
     return result;
 }
 
-size_t wifi_service_scan_results( hotspotter_wifi_ap_t *a_results, size_t a_capacity )
+size_t wifi_service_scan_count( void )
 {
     portENTER_CRITICAL( &state_lock );
     const size_t count = scan_result_count;
-    const size_t copy_count = count < a_capacity ? count : a_capacity;
-    if( NULL != a_results && copy_count > 0U )
-    {
-        memcpy( a_results, scan_results, copy_count * sizeof( *a_results ) );
-    }
     portEXIT_CRITICAL( &state_lock );
     return count;
+}
+
+const hotspotter_wifi_ap_t *wifi_service_scan_at( size_t a_index )
+{
+    portENTER_CRITICAL( &state_lock );
+    const hotspotter_wifi_ap_t *result =
+        a_index < scan_result_count ? &scan_results[ a_index ] : NULL;
+    portEXIT_CRITICAL( &state_lock );
+    return result;
 }
 
 esp_err_t

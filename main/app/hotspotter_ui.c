@@ -296,7 +296,8 @@ static void draw_wifi_detail( void )
         198,
         38,
         ap->characterization_pending ? "CHECKING..."
-                                     : ap->eligible ? "RECHARACTERIZE" : "ADD CREDENTIALS",
+        : ap->eligible               ? "RECHARACTERIZE"
+                                     : "ADD CREDENTIALS",
         !ap->characterization_pending && ( ap->eligible || can_add_credentials ),
     };
     ui_button_draw( &back );
@@ -463,11 +464,10 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             188,
             198,
             38,
-            NULL != ap && ap->characterization_pending
-                ? "CHECKING..."
-                : NULL != ap && ap->eligible ? "RECHARACTERIZE" : "ADD CREDENTIALS",
-            NULL != ap && !ap->characterization_pending &&
-                ( ap->eligible || can_add_credentials ),
+            NULL != ap && ap->characterization_pending ? "CHECKING..."
+            : NULL != ap && ap->eligible               ? "RECHARACTERIZE"
+                                                       : "ADD CREDENTIALS",
+            NULL != ap && !ap->characterization_pending && ( ap->eligible || can_add_credentials ),
         };
 
         if( ui_button_hit( &back, a_x, a_y ) )

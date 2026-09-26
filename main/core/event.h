@@ -38,6 +38,8 @@ typedef enum
     EVENT_GPS_FIX_ACQUIRED,
     EVENT_GPS_FIX_LOST,
     EVENT_BATTERY_CHANGED,
+    EVENT_INPUT,
+    EVENT_GESTURE,
     EVENT_NETWORK_CONNECTED,
     EVENT_NETWORK_DISCONNECTED,
     EVENT_AUDIO_CAPTURE_STARTED,
@@ -57,6 +59,8 @@ typedef struct
     event_type_t type;
     uint16_t source;
     int32_t value;
+    int32_t value2;
+    int32_t value3;
     int64_t monotonic_us;
 } event_t;
 
@@ -67,3 +71,5 @@ const char *event_source_name( uint16_t source );
 bool event_subscribe( event_handler_t handler, void *context );
 void event_unsubscribe( event_handler_t handler, void *context );
 void event_emit( event_type_t type, uint16_t source, int32_t value );
+void event_emit_values(
+    event_type_t type, uint16_t source, int32_t value, int32_t value2, int32_t value3 );

@@ -230,7 +230,10 @@ esp_err_t update_service_install_available( void )
 
     pending_candidate = catalog_selection.candidate;
     pending_candidate_valid = true;
-    return request_connectivity( UPDATE_OPERATION_INSTALL );
+    const esp_err_t result = request_connectivity( UPDATE_OPERATION_INSTALL );
+    if( ESP_OK != result )
+        clear_install_runtime();
+    return result;
 }
 
 esp_err_t update_service_install_build( size_t a_index )
@@ -240,7 +243,10 @@ esp_err_t update_service_install_build( size_t a_index )
 
     pending_candidate = catalog_builds[ a_index ].candidate;
     pending_candidate_valid = true;
-    return request_connectivity( UPDATE_OPERATION_INSTALL );
+    const esp_err_t result = request_connectivity( UPDATE_OPERATION_INSTALL );
+    if( ESP_OK != result )
+        clear_install_runtime();
+    return result;
 }
 
 esp_err_t update_service_cancel( void )

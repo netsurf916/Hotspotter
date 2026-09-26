@@ -21,8 +21,8 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Import keyboard input and retained trackball/select path from CaMo.
 - [x] Import GPS/NMEA + UTC time foundation from CaMo; fix-accuracy enrichment remains.
 - [x] Add passive Wi-Fi scan service retaining SSID/BSSID/RSSI/channel/security.
-- [ ] In-memory AP/network model keyed primarily by BSSID.
-- [x] Add initial tabbed touch UI, AP list/detail view, project theme, and textual security badges.
+- [ ] Complete in-memory AP/network model keyed primarily by BSSID; initial live SSID + advertised-security grouping is implemented.
+- [x] Add initial tabbed touch UI, grouped network list/AP detail view, project theme, and textual security badges.
 - [ ] Observation-session tracking with missed-scan grace period.
 
 ## Phase 2 - characterization service / engine
@@ -69,7 +69,7 @@ README/Architecture/Characterization describe the accepted baseline.
 
 ## Phase 5 - travel UX
 
-- [x] Establish Hotspotter logo-derived firmware/web visual theme.
+- [x] Establish Hotspotter logo-derived firmware/web visual theme.\n- [x] Add reusable 30-second one-pixel display wander and fail-dark screen-off behavior.
 
 - [ ] Green-first/yellow-second prioritization when screen space is limited.
 - [ ] Configurable sorting: RSSI, status, known, last success, etc.

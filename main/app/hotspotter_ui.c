@@ -74,6 +74,8 @@ static uint16_t status_color( characterization_status_t a_status )
 
 static const char *status_text( const characterization_ap_view_t *a_ap )
 {
+    if( a_ap->characterization_pending )
+        return "CHECKING...";
     if( !a_ap->characterized )
         return a_ap->eligible ? "UNCHARACTERIZED" : "NO CREDENTIALS";
     switch( a_ap->status )
@@ -204,7 +206,7 @@ static void save_credentials( void )
     refresh_wifi_rows();
     select_bssid( credential_ap.bssid );
     close_credential_editor();
-    last_characterization_request = ESP_OK;
+    last_characterization_request = characterization_service_request( credential_ap.bssid );
 }
 
 static void draw_credential_editor( void )
@@ -288,12 +290,15 @@ static void draw_wifi_detail( void )
     const ui_button_t back = { 10, 188, 90, 38, "BACK", true };
     const bool can_add_credentials =
         !ap->eligible && WIFI_AUTH_OPEN != ap->auth_mode && '\0' != ap->ssid[ 0 ];
-    const ui_button_t action = { 112,
-                                 188,
-                                 198,
-                                 38,
-                                 ap->eligible ? "RECHARACTERIZE" : "ADD CREDENTIALS",
-                                 ap->eligible || can_add_credentials };
+    const ui_button_t action = {
+        112,
+        188,
+        198,
+        38,
+        ap->characterization_pending ? "CHECKING..."
+                                     : ap->eligible ? "RECHARACTERIZE" : "ADD CREDENTIALS",
+        !ap->characterization_pending && ( ap->eligible || can_add_credentials ),
+    };
     ui_button_draw( &back );
     ui_button_draw( &action );
 }
@@ -453,13 +458,17 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             selected_index < wifi_count ? &wifi_rows[ selected_index ] : NULL;
         const bool can_add_credentials =
             NULL != ap && !ap->eligible && WIFI_AUTH_OPEN != ap->auth_mode && '\0' != ap->ssid[ 0 ];
-        const ui_button_t action = { 112,
-                                     188,
-                                     198,
-                                     38,
-                                     NULL != ap && ap->eligible ? "RECHARACTERIZE"
-                                                                : "ADD CREDENTIALS",
-                                     NULL != ap && ( ap->eligible || can_add_credentials ) };
+        const ui_button_t action = {
+            112,
+            188,
+            198,
+            38,
+            NULL != ap && ap->characterization_pending
+                ? "CHECKING..."
+                : NULL != ap && ap->eligible ? "RECHARACTERIZE" : "ADD CREDENTIALS",
+            NULL != ap && !ap->characterization_pending &&
+                ( ap->eligible || can_add_credentials ),
+        };
 
         if( ui_button_hit( &back, a_x, a_y ) )
         {

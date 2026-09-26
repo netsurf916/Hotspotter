@@ -89,7 +89,8 @@ static void refresh_wifi_rows( void )
         return;
     scan_generation = status.scan_generation;
     size_t count = wifi_service_scan_results( wifi_rows, HOTSPOTTER_WIFI_SCAN_MAX_RESULTS );
-    wifi_count = count < HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ? count : HOTSPOTTER_WIFI_SCAN_MAX_RESULTS;
+    wifi_count =
+        count < HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ? count : HOTSPOTTER_WIFI_SCAN_MAX_RESULTS;
     if( selected_index >= wifi_count )
         selected_index = 0U;
 }
@@ -103,17 +104,11 @@ static void draw_wifi_list( void )
     for( size_t index = 0U; index < visible; ++index )
     {
         int y = TAB_BOTTOM + (int)( index * ROW_HEIGHT );
-        display_fill_rect( 0,
-                           y,
-                           DISPLAY_WIDTH,
-                           ROW_HEIGHT - 1,
-                           0U == index % 2U ? COLOR_ROW : COLOR_ROW_ALT );
+        display_fill_rect(
+            0, y, DISPLAY_WIDTH, ROW_HEIGHT - 1, 0U == index % 2U ? COLOR_ROW : COLOR_ROW_ALT );
         const hotspotter_wifi_ap_t *ap = &wifi_rows[ index ];
         char name[ 23 ];
-        snprintf( name,
-                  sizeof( name ),
-                  "%s",
-                  '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
+        snprintf( name, sizeof( name ), "%s", '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
         ui_draw_text( 10, y + 9, name, COLOR_TEXT, 1U );
 
         char rssi[ 16 ];
@@ -183,7 +178,8 @@ static void draw_system( void )
     char line[ 64 ];
     if( battery_get_status( &battery ) )
     {
-        snprintf( line, sizeof( line ), "BATTERY  %u%%  %u mV", battery.percentage, battery.voltage_mv );
+        snprintf(
+            line, sizeof( line ), "BATTERY  %u%%  %u mV", battery.percentage, battery.voltage_mv );
         ui_draw_text( 18, 82, line, COLOR_TEXT, 1U );
     }
 

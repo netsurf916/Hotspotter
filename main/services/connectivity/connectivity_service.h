@@ -54,8 +54,8 @@ esp_err_t connectivity_service_request( connectivity_client_t a_client );
  * The broker retains only the stable BSSID identity and resolves current
  * characterization/profile state when servicing the request.
  */
-esp_err_t
-connectivity_service_request_target( connectivity_client_t a_client, const uint8_t a_bssid[ 6 ] );
+esp_err_t connectivity_service_request_target( connectivity_client_t a_client,
+                                               const uint8_t a_bssid[ 6 ] );
 
 /** Mark whether a consumer is currently visible/foreground. */
 void connectivity_service_set_visible( connectivity_client_t a_client, bool a_visible );

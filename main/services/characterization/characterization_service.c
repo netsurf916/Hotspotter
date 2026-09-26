@@ -24,6 +24,7 @@ typedef struct
     characterization_ap_view_t view;
     bool occupied;
     bool present;
+    bool attempted_while_present;
 } characterization_entry_t;
 
 static characterization_entry_t *entries;
@@ -135,7 +136,8 @@ static void apply_profile_metadata( characterization_ap_view_t *a_view )
 
     const hotspotter_network_profile_t *profile =
         profile_service_find( a_view->ssid, a_view->auth_mode );
-    a_view->eligible = is_open( a_view->auth_mode ) || NULL != profile;
+    a_view->eligible =
+        '\0' != a_view->ssid[ 0 ] && ( is_open( a_view->auth_mode ) || NULL != profile );
     a_view->known = NULL != profile;
     a_view->user_added = NULL != profile && profile->user_added;
     memset( a_view->profile_id, 0, sizeof( a_view->profile_id ) );
@@ -152,7 +154,10 @@ static void update_observation( characterization_entry_t *a_entry,
 
     characterization_ap_view_t *view = &a_entry->view;
     if( a_new_entry )
+    {
         memset( view, 0, sizeof( *view ) );
+        a_entry->attempted_while_present = false;
+    }
 
     memset( view->ssid, 0, sizeof( view->ssid ) );
     memcpy( view->ssid, a_observation->ssid, HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH );
@@ -178,9 +183,15 @@ static void refresh_observations( void )
     if( NULL == entries )
         return;
 
+    bool previously_present[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ] = { false };
     for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    {
         if( entries[ index ].occupied )
+        {
+            previously_present[ index ] = entries[ index ].present;
             entries[ index ].present = false;
+        }
+    }
 
     bool matched[ HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ] = { false };
     size_t count = wifi_service_scan_count();
@@ -197,6 +208,9 @@ static void refresh_observations( void )
         if( NULL == entry )
             continue;
 
+        const size_t entry_index = (size_t)( entry - entries );
+        if( !previously_present[ entry_index ] )
+            entry->attempted_while_present = false;
         update_observation( entry, observation, false );
         matched[ index ] = true;
     }
@@ -217,6 +231,17 @@ static void refresh_observations( void )
         update_observation( entry, observation, true );
     }
 
+    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    {
+        characterization_entry_t *entry = &entries[ index ];
+        if( !entry->occupied )
+            continue;
+
+        entry->view.characterization_queued =
+            entry->present && entry->view.eligible && !entry->view.characterized &&
+            !entry->attempted_while_present && !entry->view.characterization_pending;
+    }
+
     rebuild_order();
 }
 
@@ -224,6 +249,53 @@ static characterization_ap_view_t *find_present_view( const uint8_t a_bssid[ 6 ]
 {
     characterization_entry_t *entry = find_entry( a_bssid );
     return NULL != entry && entry->present ? &entry->view : NULL;
+}
+
+static characterization_entry_t *find_next_queued_entry( void )
+{
+    characterization_entry_t *selected = NULL;
+    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    {
+        characterization_entry_t *entry = &entries[ index ];
+        if( !entry->occupied || !entry->present || !entry->view.characterization_queued )
+            continue;
+
+        if( NULL == selected )
+        {
+            selected = entry;
+            continue;
+        }
+
+        const bool better =
+            entry->view.user_added != selected->view.user_added
+                ? entry->view.user_added
+                : entry->view.rssi_dbm > selected->view.rssi_dbm;
+        if( better )
+            selected = entry;
+    }
+    return selected;
+}
+
+static esp_err_t start_request( characterization_entry_t *a_entry )
+{
+    if( NULL == a_entry || !a_entry->present || !a_entry->view.eligible )
+        return ESP_ERR_INVALID_STATE;
+    if( active_request || connectivity_probe_active() )
+        return ESP_ERR_INVALID_STATE;
+
+    const esp_err_t result = connectivity_service_request_target(
+        CONNECTIVITY_CLIENT_CHARACTERIZATION, a_entry->view.bssid );
+    if( ESP_OK != result )
+        return result;
+
+    active_request = true;
+    probe_started = false;
+    probe_invalidated = false;
+    memcpy( active_bssid, a_entry->view.bssid, sizeof( active_bssid ) );
+    a_entry->attempted_while_present = true;
+    a_entry->view.characterization_queued = false;
+    a_entry->view.characterization_pending = true;
+    return ESP_OK;
 }
 
 static void finish_active_request( characterization_ap_view_t *a_view )
@@ -364,6 +436,14 @@ void characterization_service_poll( void )
     {
         if( ESP_OK == wifi_service_passive_scan_start() )
             last_scan_request_us = now;
+        return;
+    }
+
+    if( !active_request && !wifi_service_scan_active() )
+    {
+        characterization_entry_t *next = find_next_queued_entry();
+        if( NULL != next )
+            (void)start_request( next );
     }
 }
 
@@ -400,26 +480,12 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
 {
     if( !initialized || NULL == a_bssid )
         return ESP_ERR_INVALID_ARG;
-    if( active_request || connectivity_probe_active() )
-        return ESP_ERR_INVALID_STATE;
 
-    characterization_ap_view_t *view = find_present_view( a_bssid );
-    if( NULL == view )
+    characterization_entry_t *entry = find_entry( a_bssid );
+    if( NULL == entry || !entry->present )
         return ESP_ERR_NOT_FOUND;
-    if( !view->eligible )
-        return ESP_ERR_INVALID_STATE;
 
-    const esp_err_t result =
-        connectivity_service_request_target( CONNECTIVITY_CLIENT_CHARACTERIZATION, view->bssid );
-    if( ESP_OK != result )
-        return result;
-
-    active_request = true;
-    probe_started = false;
-    probe_invalidated = false;
-    memcpy( active_bssid, view->bssid, sizeof( active_bssid ) );
-    view->characterization_pending = true;
-    return ESP_OK;
+    return start_request( entry );
 }
 
 bool characterization_service_busy( void )

@@ -18,9 +18,7 @@ Future/unimplemented work belongs in [ROADMAP.md](docs/ROADMAP.md).
 
 ## Toolchain and checks
 
-Hotspotter intends to standardize on ESP-IDF 6.x targeting esp32s3, clang-format 18, deterministic full-tree format checking, and ESP-IDF CI.
-
-Until implementation/tooling lands, documentation must not claim those checks are already automated.
+Hotspotter uses clang-format 18 with deterministic full-tree formatting CI. The workflow also contains the ESP-IDF 6.1 ESP32-S3 build job; it activates once the firmware skeleton is present and skips draft pull requests, matching the RFScout/CaMo development pattern.
 
 ## Change checklist
 
@@ -33,7 +31,7 @@ Until implementation/tooling lands, documentation must not claim those checks ar
 - UI behavior does not silently redefine characterization policy.
 - Relevant documentation is updated.
 - Planned behavior is not described as implemented.
-- Once formatting/build CI exists, all required checks pass.
+- All applicable formatting/build CI checks pass.
 
 ## Documentation rule
 

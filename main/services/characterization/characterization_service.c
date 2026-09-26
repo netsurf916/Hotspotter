@@ -18,13 +18,16 @@
 #include <string.h>
 
 #define PASSIVE_SCAN_INTERVAL_US 5000000LL
+#define OBSERVATION_MISS_GRACE_SCANS 2U
 
 typedef struct
 {
     characterization_ap_view_t view;
     bool occupied;
     bool present;
-    bool attempted_while_present;
+    bool session_active;
+    uint8_t missed_scans;
+    bool attempted_in_session;
 } characterization_entry_t;
 
 static characterization_entry_t *entries;
@@ -38,6 +41,8 @@ static bool active_request;
 static uint8_t active_bssid[ 6 ];
 static bool probe_started;
 static bool probe_invalidated;
+static bool manual_request_pending;
+static uint8_t manual_bssid[ 6 ];
 
 static const char *security_label( wifi_auth_mode_t a_mode )
 {
@@ -90,7 +95,7 @@ static characterization_entry_t *find_reusable_entry( void )
             return &entries[ index ];
 
     for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
-        if( !entries[ index ].present )
+        if( !entries[ index ].session_active )
             return &entries[ index ];
 
     return NULL;
@@ -156,7 +161,9 @@ static void update_observation( characterization_entry_t *a_entry,
     if( a_new_entry )
     {
         memset( view, 0, sizeof( *view ) );
-        a_entry->attempted_while_present = false;
+        a_entry->session_active = true;
+        a_entry->missed_scans = 0U;
+        a_entry->attempted_in_session = false;
     }
 
     memset( view->ssid, 0, sizeof( view->ssid ) );
@@ -183,15 +190,9 @@ static void refresh_observations( void )
     if( NULL == entries )
         return;
 
-    bool previously_present[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ] = { false };
     for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
-    {
         if( entries[ index ].occupied )
-        {
-            previously_present[ index ] = entries[ index ].present;
             entries[ index ].present = false;
-        }
-    }
 
     bool matched[ HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ] = { false };
     size_t count = wifi_service_scan_count();
@@ -208,9 +209,12 @@ static void refresh_observations( void )
         if( NULL == entry )
             continue;
 
-        const size_t entry_index = (size_t)( entry - entries );
-        if( !previously_present[ entry_index ] )
-            entry->attempted_while_present = false;
+        if( !entry->session_active )
+        {
+            entry->session_active = true;
+            entry->attempted_in_session = false;
+        }
+        entry->missed_scans = 0U;
         update_observation( entry, observation, false );
         matched[ index ] = true;
     }
@@ -237,9 +241,20 @@ static void refresh_observations( void )
         if( !entry->occupied )
             continue;
 
+        if( !entry->present && entry->session_active )
+        {
+            if( entry->missed_scans < UINT8_MAX )
+                ++entry->missed_scans;
+            if( entry->missed_scans > OBSERVATION_MISS_GRACE_SCANS )
+            {
+                entry->session_active = false;
+                entry->missed_scans = 0U;
+            }
+        }
+
         entry->view.characterization_queued =
-            entry->present && entry->view.eligible && !entry->view.characterized &&
-            !entry->attempted_while_present && !entry->view.characterization_pending;
+            entry->present && entry->view.eligible && !entry->attempted_in_session &&
+            !entry->view.characterization_pending;
     }
 
     rebuild_order();
@@ -291,7 +306,7 @@ static esp_err_t start_request( characterization_entry_t *a_entry )
     probe_started = false;
     probe_invalidated = false;
     memcpy( active_bssid, a_entry->view.bssid, sizeof( active_bssid ) );
-    a_entry->attempted_while_present = true;
+    a_entry->attempted_in_session = true;
     a_entry->view.characterization_queued = false;
     a_entry->view.characterization_pending = true;
     return ESP_OK;
@@ -413,6 +428,8 @@ esp_err_t characterization_service_init( void )
     probe_started = false;
     probe_invalidated = false;
     memset( active_bssid, 0, sizeof( active_bssid ) );
+    manual_request_pending = false;
+    memset( manual_bssid, 0, sizeof( manual_bssid ) );
     initialized = true;
 
     const esp_err_t result = wifi_service_passive_scan_start();
@@ -436,6 +453,18 @@ void characterization_service_poll( void )
         if( ESP_OK == wifi_service_passive_scan_start() )
             last_scan_request_us = now;
         return;
+    }
+
+    if( !active_request && !wifi_service_scan_active() && manual_request_pending )
+    {
+        characterization_entry_t *entry = find_entry( manual_bssid );
+        manual_request_pending = false;
+        memset( manual_bssid, 0, sizeof( manual_bssid ) );
+        if( NULL != entry && entry->present && entry->view.eligible )
+        {
+            (void)start_request( entry );
+            return;
+        }
     }
 
     if( !active_request && !wifi_service_scan_active() )
@@ -483,6 +512,19 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
     characterization_entry_t *entry = find_entry( a_bssid );
     if( NULL == entry || !entry->present )
         return ESP_ERR_NOT_FOUND;
+    if( !entry->view.eligible )
+        return ESP_ERR_INVALID_STATE;
+
+    if( active_request || connectivity_probe_active() )
+    {
+        if( 0 == memcmp( active_bssid, a_bssid, sizeof( active_bssid ) ) )
+            return ESP_OK;
+
+        manual_request_pending = true;
+        memcpy( manual_bssid, a_bssid, sizeof( manual_bssid ) );
+        entry->view.characterization_queued = true;
+        return ESP_OK;
+    }
 
     return start_request( entry );
 }

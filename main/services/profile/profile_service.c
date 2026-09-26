@@ -160,7 +160,7 @@ esp_err_t profile_service_init( void )
 esp_err_t profile_service_save( const char *a_ssid,
                                 wifi_auth_mode_t a_auth_mode,
                                 const char *a_password,
-                                hotspotter_network_profile_t *a_profile )
+                                const hotspotter_network_profile_t **a_profile )
 {
     if( NULL == a_ssid || '\0' == a_ssid[ 0 ] || NULL == a_password )
         return ESP_ERR_INVALID_ARG;
@@ -198,44 +198,33 @@ esp_err_t profile_service_save( const char *a_ssid,
 
     const esp_err_t result = persist_profiles();
     if( ESP_OK == result && NULL != a_profile )
-        *a_profile = *target;
+        *a_profile = target;
     return result;
 }
 
-esp_err_t profile_service_find( const char *a_ssid,
-                                wifi_auth_mode_t a_auth_mode,
-                                hotspotter_network_profile_t *a_profile )
+const hotspotter_network_profile_t *
+profile_service_find( const char *a_ssid, wifi_auth_mode_t a_auth_mode )
 {
-    if( NULL == a_ssid || NULL == a_profile )
-        return ESP_ERR_INVALID_ARG;
+    if( NULL == a_ssid )
+        return NULL;
 
     for( size_t index = 0U; index < profile_count; ++index )
-    {
         if( profile_matches( &profiles[ index ], a_ssid, a_auth_mode ) )
-        {
-            *a_profile = profiles[ index ];
-            return ESP_OK;
-        }
-    }
+            return &profiles[ index ];
 
-    return ESP_ERR_NOT_FOUND;
+    return NULL;
 }
 
-esp_err_t profile_service_get( const char *a_profile_id, hotspotter_network_profile_t *a_profile )
+const hotspotter_network_profile_t *profile_service_get( const char *a_profile_id )
 {
-    if( NULL == a_profile_id || NULL == a_profile )
-        return ESP_ERR_INVALID_ARG;
+    if( NULL == a_profile_id )
+        return NULL;
 
     for( size_t index = 0U; index < profile_count; ++index )
-    {
         if( 0 == strcmp( profiles[ index ].id, a_profile_id ) )
-        {
-            *a_profile = profiles[ index ];
-            return ESP_OK;
-        }
-    }
+            return &profiles[ index ];
 
-    return ESP_ERR_NOT_FOUND;
+    return NULL;
 }
 
 esp_err_t profile_service_remove( const char *a_profile_id )

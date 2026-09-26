@@ -17,11 +17,8 @@ void ui_button_draw( const ui_button_t *a_button )
     if( a_button->enabled )
     {
         display_fill_rect( a_button->x, a_button->y, a_button->width, 2, BUTTON_BORDER );
-        display_fill_rect( a_button->x,
-                           a_button->y + a_button->height - 2,
-                           a_button->width,
-                           2,
-                           BUTTON_BORDER );
+        display_fill_rect(
+            a_button->x, a_button->y + a_button->height - 2, a_button->width, 2, BUTTON_BORDER );
     }
     if( NULL != a_button->label )
         ui_draw_text( a_button->x + 8, a_button->y + 9, a_button->label, BUTTON_TEXT, 1U );

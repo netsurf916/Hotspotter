@@ -8,6 +8,7 @@ idf_component_register(
         "bsp/bsp.c"
         "bsp/i2c.c"
         "bsp/spi.c"
+        "services/characterization/characterization_service.c"
         "services/config/config_store.c"
         "services/display/display.c"
         "services/gps/gps.c"

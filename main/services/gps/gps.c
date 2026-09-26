@@ -1,6 +1,7 @@
 #include "gps.h"
 
 #include "bsp/tdeck.h"
+#include "core/event.h"
 #include "services/time/time_service.h"
 #include "driver/uart.h"
 #include "esp_log.h"
@@ -296,6 +297,9 @@ void gps_poll( void )
         snapshot.time_valid = false;
     if( snapshot.location_valid != fix_was_valid )
     {
+        event_emit( snapshot.location_valid ? EVENT_GPS_FIX_ACQUIRED : EVENT_GPS_FIX_LOST,
+                    EVENT_SOURCE_SYSTEM,
+                    0 );
         fix_was_valid = snapshot.location_valid;
     }
 }

@@ -133,6 +133,12 @@ static void apply_record( const uint8_t a_bssid[ 6 ],
         row->entry.validated_at = 0LL;
         row->entry.success_count = 0U;
         row->entry.rssi_last = 0;
+        row->latitude_sum = 0.0;
+        row->longitude_sum = 0.0;
+        row->geo_count = 0U;
+        row->entry.location_valid = false;
+        row->entry.centroid_latitude_deg = 0.0;
+        row->entry.centroid_longitude_deg = 0.0;
     }
 
     snprintf( row->entry.ssid, sizeof( row->entry.ssid ), "%s", a_ssid );

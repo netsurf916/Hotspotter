@@ -10,6 +10,7 @@
 #include "esp_err.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 
 typedef enum
 {
@@ -19,11 +20,16 @@ typedef enum
     CONNECTIVITY_PROBE_FAILED
 } connectivity_probe_state_t;
 
+#define CONNECTIVITY_PROBE_PUBLIC_IP_MAX_LENGTH 45U
+#define CONNECTIVITY_PROBE_COLO_MAX_LENGTH 15U
+
 typedef struct
 {
     connectivity_probe_state_t state;
     esp_err_t error;
     int http_status;
+    char public_ip[ CONNECTIVITY_PROBE_PUBLIC_IP_MAX_LENGTH + 1U ];
+    char cloudflare_colo[ CONNECTIVITY_PROBE_COLO_MAX_LENGTH + 1U ];
 } connectivity_probe_status_t;
 
 esp_err_t connectivity_probe_start( uint32_t a_timeout_ms );

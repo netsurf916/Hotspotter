@@ -1430,13 +1430,6 @@ static void draw_update_builds( void )
             continue;
 
         const int y = 54 + (int)( row * UPDATE_ROW_HEIGHT );
-        display_fill_rect( 8,
-                           y,
-                           SCROLLBAR_X - 12,
-                           UPDATE_ROW_HEIGHT - 2,
-                           0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
-                                          : HOTSPOTTER_COLOR_SURFACE_ALT );
-
         char source[ 18 ];
         update_build_source( &build, source, sizeof( source ) );
         ui_draw_text( 14, y + 8, source, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );

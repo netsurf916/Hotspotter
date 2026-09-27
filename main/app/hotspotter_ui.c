@@ -1118,7 +1118,7 @@ static void draw_bssid_detail( void )
 
     const characterization_ap_view_t *ap =
         characterization_service_known_access_point_find( bssid_detail_bssid );
-    if( NULL == ap )
+    if( NULL == ap || !wifi_view_retained( ap ) )
     {
         bssid_detail_open = false;
         return;
@@ -1127,8 +1127,8 @@ static void draw_bssid_detail( void )
     characterization_history_entry_t history = { 0 };
     characterization_network_config_t network = { 0 };
     const bool have_history =
-        ESP_OK == characterization_history_detail(
-                      ap->bssid, ap->ssid, ap->auth_mode, &history, &network );
+        ESP_OK ==
+        characterization_history_detail( ap->bssid, ap->ssid, ap->auth_mode, &history, &network );
 
     char lines[ 16 ][ 64 ];
     size_t count = 0U;
@@ -1208,7 +1208,7 @@ static void draw_bssid_detail( void )
                       BSSID_DETAIL_LIST_TOP + (int)( row * BSSID_DETAIL_LINE_HEIGHT ),
                       lines[ bssid_detail_scroll_offset + row ],
                       0U == row && 0U == bssid_detail_scroll_offset ? status_color( ap->status )
-                                                                  : HOTSPOTTER_COLOR_TEXT,
+                                                                    : HOTSPOTTER_COLOR_TEXT,
                       1U );
 
     draw_vertical_scrollbar( count,
@@ -2407,6 +2407,13 @@ static void handle_input_event( const input_event_t *a_event )
         {
             if( INPUT_BACK == a_event->type )
                 close_credential_view();
+        }
+        else if( bssid_detail_open )
+        {
+            if( GESTURE_SWIPE_UP == gesture.type )
+                ++bssid_detail_scroll_offset;
+            else if( GESTURE_SWIPE_DOWN == gesture.type && bssid_detail_scroll_offset > 0U )
+                --bssid_detail_scroll_offset;
         }
         else if( detail_open )
         {

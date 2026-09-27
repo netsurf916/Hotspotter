@@ -43,10 +43,10 @@
 #define LIST_BOTTOM ( UI_TABS_Y - 2 )
 #define ROW_HEIGHT 26
 #define VISIBLE_ROWS 6U
-#define WIFI_DETAIL_VISIBLE_ROWS 4U
-#define WIFI_DETAIL_ROW_HEIGHT 20
+#define WIFI_DETAIL_VISIBLE_ROWS 3U
+#define WIFI_DETAIL_ROW_HEIGHT 28
 #define WIFI_DETAIL_LIST_TOP 104
-#define WIFI_DETAIL_LIST_BOTTOM 184
+#define WIFI_DETAIL_LIST_BOTTOM 188
 #define PASSWORD_MASK_MAX 34U
 #define UPDATE_VISIBLE_ROWS 5U
 #define UPDATE_ROW_HEIGHT 28
@@ -1130,7 +1130,7 @@ static void draw_wifi_detail( void )
             continue;
 
         const int y = WIFI_DETAIL_LIST_TOP + (int)( row * WIFI_DETAIL_ROW_HEIGHT );
-        draw_status_dot( 8, y + 5, status_color( member->status ) );
+        draw_status_dot( 8, y + 4, status_color( member->status ) );
 
         snprintf( line,
                   sizeof( line ),
@@ -1141,20 +1141,29 @@ static void draw_wifi_detail( void )
                   member->bssid[ 3 ],
                   member->bssid[ 4 ],
                   member->bssid[ 5 ] );
-        ui_draw_text( 20, y + 4, line, HOTSPOTTER_COLOR_TEXT, 1U );
+        ui_draw_text( 20, y + 3, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
         if( member->currently_observed )
             snprintf( line, sizeof( line ), "%d", member->rssi_dbm );
         else
             snprintf( line, sizeof( line ), "REC" );
-        ui_draw_text( 132, y + 4, line, HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 132, y + 3, line, HOTSPOTTER_COLOR_MUTED, 1U );
 
         snprintf( line, sizeof( line ), "%u", member->channel );
-        ui_draw_text( 184, y + 4, line, HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 184, y + 3, line, HOTSPOTTER_COLOR_MUTED, 1U );
 
         char activity[ 8 ];
         format_bssid_activity( member, activity );
-        ui_draw_text( 216, y + 4, activity, HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 216, y + 3, activity, HOTSPOTTER_COLOR_MUTED, 1U );
+
+        const char *vendor = oui_database_lookup( member->bssid );
+        if( NULL != vendor )
+            snprintf( line, sizeof( line ), "%.42s", vendor );
+        else if( 0U != ( member->bssid[ 0 ] & 0x02U ) )
+            snprintf( line, sizeof( line ), "LOCAL/RANDOMIZED MAC" );
+        else
+            snprintf( line, sizeof( line ), "UNKNOWN MANUFACTURER" );
+        ui_draw_text( 20, y + 15, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
 
     draw_vertical_scrollbar( bssid_count,

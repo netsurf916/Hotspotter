@@ -52,7 +52,7 @@ See [Characterization policy](docs/CHARACTERIZATION.md) for the domain contract.
 
 ## Persistence and identity
 
-Durable successful characterization history is stored on removable SD as append-only JSON Lines and replayed into a PSRAM-backed runtime index. The current journal records BSSID/SSID/security identity, validated status/time, successful-characterization count, latest successful RSSI, network-configuration epochs, and aggregate location samples from successful characterizations.
+Durable successful characterization history is stored on removable SD as append-only JSON Lines and replayed into a PSRAM-backed runtime index. The current journal records BSSID/SSID/security identity, validated status/time, successful-characterization count, latest successful RSSI, network-configuration epochs, Cloudflare-reported public egress metadata when available, and aggregate location samples from successful characterizations.
 
 Credentials and user-added network profiles are stored separately in internal LittleFS. Secrets are not written into normal SD characterization history or logs.
 

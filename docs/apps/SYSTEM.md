@@ -23,7 +23,7 @@ The Settings screen currently edits:
 - Wi-Fi list retention distance; and
 - touch-screen recalibration.
 
-Selecting **CALIBRATE TOUCH** reruns the same five-point calibration used when no valid stored calibration is available. The new calibration replaces the persisted touch calibration after it passes geometry validation.
+Selecting **CALIBRATE TOUCH** reruns the same five-point calibration used when no valid stored calibration is available. The new calibration replaces the persisted touch calibration after it passes geometry validation. The action is temporarily disabled while characterization or shared connectivity work is active so calibration cannot pause an in-flight network operation.
 
 Display policy is owned and persisted by `display_idle`. Wi-Fi list-retention policy is UI-owned and persisted separately through the internal persistent store.
 

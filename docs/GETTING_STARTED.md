@@ -4,9 +4,12 @@ Hotspotter targets the **LILYGO T-Deck Plus / ESP32-S3** and uses ESP-IDF 6.1 fo
 
 Before changing source, read:
 
-- [Architecture](ARCHITECTURE.md)
-- [Characterization policy](CHARACTERIZATION.md)
-- [Coding style](CODING_STYLE.md)
+- [README](../README.md) for the current product/documentation map;
+- [Architecture](ARCHITECTURE.md) for shared service/platform contracts;
+- [Characterization policy](CHARACTERIZATION.md) for domain behavior;
+- the relevant page under [apps](apps/) for user-facing behavior;
+- [Coding style](CODING_STYLE.md) for required source/documentation conventions; and
+- [Roadmap](ROADMAP.md) for unfinished work rather than inferring intended behavior from current-state docs.
 
 ## Fedora host packages
 
@@ -85,17 +88,17 @@ Target hardware:
 - trackball/select hardware retained as a supported input path;
 - GPS;
 - Wi-Fi/BLE hardware;
-- LoRa/Meshtastic-capable radio present but outside initial characterization scope;
+- LoRa/Meshtastic-capable radio present but outside the current Hotspotter product scope;
 - SD storage;
 - external PSRAM.
 
 The BSP owns exact pins, buses, controllers, and board-specific details.
 
-## Implemented baseline and next work
+## Current implementation
 
 The BSP, display/input, GPS/time foundation, passive Wi-Fi scanner, PSRAM-backed AP model, characterization scheduler, association/DHCP/HTTPS viability probe, profile/credential flow, JSONL history, OTA delivery path, and primary UI are implemented.
 
-Hardware validation, richer characterization evidence, retry/traffic budgeting, history retention/compaction, and other unfinished behavior are tracked in [ROADMAP.md](ROADMAP.md).
+User-facing details live in [Wi-Fi](apps/WIFI.md), [Hotspots](apps/HOTSPOTS.md), [Updates](apps/UPDATES.md), and [System](apps/SYSTEM.md). Unfinished behavior and validation work are tracked only in [ROADMAP.md](ROADMAP.md).
 
 ## Security during development
 

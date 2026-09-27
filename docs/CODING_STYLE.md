@@ -96,29 +96,36 @@ Rules:
 
 ## Persistence
 
-- Keep database schemas versioned and migration-capable.
-- Use prepared statements rather than runtime-built SQL.
-- Batch scan/GPS aggregate writes rather than writing every observation.
-- Treat SD/card loss and transaction errors as recoverable product states.
-- Keep secrets outside AP/history tables.
-- Geographic units/representation are explicit and consistent.
+- Services own their persistent schemas and serialization; do not introduce a generic database/serialization layer without a demonstrated shared contract.
+- Internal device configuration uses the atomic `persistent_store` abstraction on LittleFS.
+- Durable characterization history uses the characterization-owned append-only JSONL journal on removable SD.
+- Persistent formats carry explicit format/schema versions where replay or compatibility depends on structure.
+- Do not write every passive scan/GPS observation to storage; persist the bounded semantic aggregates the product actually needs.
+- Treat initial SD absence and write failures as recoverable where the owning service supports deferred work. Do not silently remount underneath consumers after mounted media is lost.
+- Keep credentials/secrets out of SD history and logs.
+- Geographic units and representation are explicit and consistent.
 
 ## UI/input expectations
 
 - Touch is a primary interaction path.
 - Keyboard support remains first-class where practical.
-- Trackball/select plumbing is not removed merely because initial screens do not require it.
+- Trackball/select plumbing is retained even where current screens do not require it.
 - UI consumes normalized/semantic input rather than raw GPIO/controller data.
 - Status colors are domain-derived and are not recomputed independently by widgets.
 - Textual badges are metadata, not substitutes for characterization state.
 
 ## Documentation maintenance
 
-- README.md owns product intent/current accepted behavior.
-- docs/ARCHITECTURE.md owns shared architectural contracts.
-- docs/CHARACTERIZATION.md owns characterization behavior/policy.
-- docs/ROADMAP.md owns future work and unresolved choices.
-- docs/GETTING_STARTED.md owns contributor ramp-up.
-- this file owns source/interface conventions.
+Documentation ownership is deliberate:
 
-A change that alters these contracts updates the owning document in the same change.
+- `README.md` is the main current-product anchor and documentation map.
+- `docs/ARCHITECTURE.md` owns implemented shared platform/service contracts and invariants.
+- `docs/CHARACTERIZATION.md` owns implemented characterization-domain behavior and policy.
+- `docs/apps/*.md` own implemented user-facing tab behavior, controls, data interpretation, and current limitations.
+- `docs/ROADMAP.md` is the single authoritative location for future design, priorities, unfinished work, and open questions.
+- `docs/GETTING_STARTED.md` owns contributor ramp-up, and this file owns source/style conventions.
+- `docs/operations/RELEASING.md` is the operational release runbook.
+
+Changes that alter user-visible behavior, characterization policy, supported hardware, persistence, memory ownership, resource lifecycle, storage behavior, or release operations must update the owning documentation in the same pull request.
+
+Do not describe planned behavior as implemented in README, Architecture, Characterization, or an app page. Conversely, once behavior is implemented, move its lasting factual description out of roadmap design prose and into the appropriate current-state document; git history and pull requests remain the implementation history.

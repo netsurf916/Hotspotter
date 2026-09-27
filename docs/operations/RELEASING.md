@@ -17,8 +17,6 @@ The bundle contains a combined image for ordinary installation, the application/
 
 `ota-image.json` describes the application image for both release and candidate bundles: normalized embedded version, packaged build commit, project ID, stable hardware target ID, ESP-IDF target, partition-layout generation, size, and SHA-256. Release packaging rejects a build when ESP-IDF's generated `project_description.json` does not report the same embedded project version being packaged. Compatibility policy is intentionally not encoded as a pre-1.0 version-range or waypoint field; compatibility is bounded by the currently published build set plus hard identity/layout/image checks on the device.
 
-Hotspotter logs the running application's exact on-flash artifact byte length and SHA-256 during startup. For an application image flashed without modification, that startup digest should match the SHA-256 recorded for the corresponding `*-app.bin` in `ota-image.json` and `SHA256SUMS`. This startup diagnostic deliberately hashes the complete stored application artifact rather than using ESP-IDF's separate app-content digest returned by `esp_partition_get_sha256()`.
-
 `manifest.web.json` is consumed by the browser flasher. The Pages deployment mirrors the manifest and referenced combined image onto the same HTTPS origin so flashing does not depend on cross-origin access to GitHub release or Actions URLs.
 
 ## Candidate artifacts
@@ -55,9 +53,9 @@ Release events are relay-only. GitHub executes a `release`-triggered workflow in
 
 Each completed Pages deployment is rebuilt from the current repository state rather than incrementally editing the previous deployment. Current `main`, current PR heads, and currently visible GitHub Releases are rediscovered each time. This means expired candidate artifacts, closed PR candidates, and withdrawn releases disappear from the next successful reconciliation rather than remaining as permanent Pages content.
 
-Candidate publication is intentionally atomic with respect to in-flight builds. Before replacing the deployed Pages snapshot, the workflow verifies that the current `main` HEAD has a Build and formatting run and is no longer building, and it performs equivalent checks for every open non-draft PR current head. If a required build is missing or still queued/in progress, the refresh is deferred and the previously deployed flasher remains untouched.
+Candidate publication is intentionally atomic around the current repository snapshot. Before replacing the deployed Pages site, the workflow requires the current `main` HEAD to have a completed Build and formatting run; otherwise the refresh is deferred and the previously deployed flasher remains untouched. Open PR candidates are opportunistic: only current PR heads with a live successful candidate artifact are included, while PRs with missing, pending, failed, skipped, or expired candidate builds are omitted from that refresh.
 
-The workflow captures the exact `main` and open-PR head/draft snapshot used for that stability decision and revalidates it immediately before Pages deployment. If `main`, any PR head, draft state, or open/closed membership changes while the site is being assembled, publication is deferred rather than deploying a mixed snapshot.
+The workflow captures the exact `main` and open-PR head/draft snapshot and revalidates it immediately before Pages deployment. If `main`, any PR head, draft state, or open/closed membership changes while the site is being assembled, publication is deferred rather than deploying a mixed repository snapshot.
 
 Candidate discovery searches successful workflow runs for the requested source head until it finds a live `hotspotter-candidate-*` artifact instead of assuming the newest successful run necessarily contains firmware. Pull-request lookup additionally filters runs by PR number so two PRs sharing a head SHA cannot cross-select each other's merge-ref firmware.
 
@@ -93,7 +91,7 @@ The same Pages deployment builds `ota/catalog.json` from the same normalized bui
 
 The default **Check for update** path considers only published, non-prerelease releases and applies ordinary semantic-version ordering. Explicit/manual build selection is different: it selects the exact main/PR/release build requested by the user and does not pretend candidate identifiers participate in SemVer ordering.
 
-Before a build is emitted into the OTA catalog, the Pages builder verifies that its OTA metadata agrees with the browser-catalog version/commit and that project, hardware target, ESP-IDF target, partition-layout generation, application size, and SHA-256 are exactly what Hotspotter expects. Device-facing labels are generated as bounded ASCII rather than copying arbitrary release titles. Pages caps the serialized OTA catalog at 8 KiB, retaining the newest official stable releases first and then the newest remaining builds. The device does not mirror that publication limit: catalog data is grown in app-owned PSRAM as needed and reclaimed with the Update/Home application lifecycle. The application image itself remains under the same `firmware/...` Pages path used by the mirrored build; the OTA catalog points to that exact artifact rather than maintaining a second copy.
+Before a build is emitted into the OTA catalog, the Pages builder verifies that its OTA metadata agrees with the browser-catalog version/commit and that project, hardware target, ESP-IDF target, partition-layout generation, application size, and SHA-256 are exactly what Hotspotter expects. Device-facing labels are generated as bounded ASCII rather than copying arbitrary release titles. Pages caps the serialized OTA catalog at 8 KiB, retaining the newest official stable releases first and then the newest remaining builds. On-device acquisition grows the incoming catalog buffer in managed PSRAM; the update service then parses it through its bounded working storage. The application image itself remains under the same `firmware/...` Pages path used by the mirrored build; the OTA catalog points to that exact artifact rather than maintaining a second copy.
 
 Legacy browser-flasher releases that predate `ota-image.json` may be skipped temporarily during the transition. Once the first OTA-capable release is published, the intended pre-1.0 policy is to remove incompatible legacy releases rather than preserve upgrade shims for them.
 
@@ -145,11 +143,11 @@ This policy does **not** remove installation sanity checks. Every device-side in
 
 ## Installation behavior
 
-The combined image is a clean installation/recovery image flashed at `0x0`. It contains the bootloader, A/B partition table, initialized OTA metadata, and application. It can replace internal NVS and LittleFS state, including Hotspotter configuration, calibration, and other persistent system/app records. Removable SD contents such as logs and recordings are not part of the image and are not erased by flashing internal storage.
+The combined image is a clean installation/recovery image flashed at `0x0`. It contains the bootloader, A/B partition table, initialized OTA metadata, and application. Flashing it rewrites the internal-flash regions covered by that combined image, including NVS/OTA metadata, but does not itself include or erase the separate LittleFS storage partition. A partition-layout change can still make prior internal state incompatible. Removable SD contents are not part of the image and are not erased by flashing internal storage.
 
-The A/B partition/rollback foundation is present in the published v0.3.3 line. Releases that predate the A/B/OTA contract are outside the active pre-1.0 install universe when they are incompatible with the current layout; devices crossing an incompatible boundary use the combined clean-install/recovery image.
+The current firmware baseline includes the A/B partition and rollback foundation. Any pre-1.0 release that predates or intentionally breaks the active A/B/OTA contract is outside the supported install universe when incompatible with the current layout; devices crossing such a boundary use the combined clean-install/recovery image.
 
-Separate component images remain development/recovery artifacts. The in-device installer, explicit build-selection UI, and first-boot rollback-confirmation path are implemented; remaining OTA fault-injection and hardware-validation work is maintained in [ROADMAP.md](../ROADMAP.md#ota-and-release-hardening).
+Separate component images remain development/recovery artifacts. The in-device installer, explicit build-selection UI, and first-boot rollback-confirmation path are implemented; remaining OTA fault-injection and hardware-validation work is maintained in [ROADMAP.md](../ROADMAP.md#phase-3---profiles-and-identity).
 
 ## Reproducibility
 

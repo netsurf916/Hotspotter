@@ -1,133 +1,91 @@
 # Hotspotter
 
-Hotspotter is a travel-oriented Wi-Fi characterization tool for the **LILYGO T-Deck Plus / ESP32-S3**.
+Hotspotter is a travel-oriented Wi-Fi characterization tool for the **LILYGO T-Deck Plus / ESP32-S3**. It passively observes nearby Wi-Fi access points, selectively characterizes networks the device can legitimately join, preserves useful successful results, and presents current and historical connectivity information on the T-Deck.
 
-Its purpose is not broad network reconnaissance. Hotspotter passively observes nearby Wi-Fi access points, selectively characterizes networks the device can legitimately join, remembers useful results, and presents the most interesting connectivity options first.
-
-The central product abstraction is the **characterization service**. It owns the characterization engine and exposes semantic AP/network state to the rest of the firmware. Wi-Fi scanning, GPS, credentials, connectivity probes, and persistence feed that service; the UI consumes its curated state and issues service-level requests rather than touching wireless mechanisms directly.
-
-## Product principles
-
-- **Benign by default.** Passive observation is cheap and continuous; active network interaction is deliberately constrained.
-- **Only characterize eligible networks.** Hotspotter may actively test an open network or a secured network for which the user has supplied credentials.
-- **Characterization is persistent evidence.** A later failed connection attempt does not immediately erase a previously successful characterization.
-- **Observation continuity matters more than wall-clock age.** A continuously visible AP does not need periodic active traffic merely because time has passed.
-- **Leaving and returning is meaningful.** When an AP has been absent long enough to end an observation session and later reappears, it becomes eligible for a fresh characterization attempt.
-- **Useful results lead the UI.** Green and yellow networks are the primary display content; green receives priority when screen space is constrained.
-- **Network properties and usability are separate.** OPEN/WEP/WPA/WPA2/WPA3/KNOWN/PORTAL are textual badges or metadata. Green/yellow/red describes observed usability.
-- **Historical knowledge is persistent.** Green/yellow BSSID history is stored on SD in the append-only JSONL journal and can be rehydrated when an AP is rediscovered.
-- **Credentials are policy input, not characterization state.**
-- **AP identity and logical network identity are distinct.** BSSID-specific radio/location history rolls up beneath logical network/profile information such as SSID, security, credentials, and policy.
-
-## Status model
-
-| Status | Meaning |
-| --- | --- |
-| **Green** | The device successfully joined the network and required outbound connectivity checks passed. |
-| **Yellow** | The device joined or otherwise reached a meaningful intermediate state, but unrestricted outbound connectivity was not confirmed; examples include captive portal or restricted connectivity. |
-| **Red** | Hotspotter does not yet have a usable characterization for the AP, including connection/authentication/DHCP failure or an eligible network that has not yet succeeded. |
-
-Red is intentionally not equivalent to secured. A known WPA/WPA2/WPA3 AP uses the same green/yellow/red usability model as an open network.
-
-A failed recharacterization of a historically green/yellow AP is recorded as attempt evidence rather than immediately replacing the prior successful characterization.
-
-## Characterization policy
-
-Hotspotter may automatically:
-
-- perform passive Wi-Fi scans;
-- update RSSI and observation metadata;
-- associate GPS observations with visible APs;
-- rehydrate matching stored green/yellow history for rediscovered APs;
-- characterize a newly observed eligible AP; and
-- characterize a previously successful AP again after its prior observation session ends and the AP later reappears.
-
-The current baseline allows one automatic attempt per eligible BSSID per observation session. Conservative same-session retry/backoff remains planned.
-
-A green/yellow AP that remains continuously observable is **not periodically recharacterized merely because time passes**. The user can explicitly request recharacterization from the AP detail view with **RECHECK**.
-
-A BSSID begins an observation session when visible. The baseline tolerates two consecutive missed completed scans and ends the session on the third miss. Queue membership still requires current visibility, so a missed scan immediately removes pending automatic work without prematurely ending the observation session. GPS-assisted departure refinement remains planned.
-
-## Characterization workflow
-
-The executable baseline currently performs:
-
-1. association/authentication;
-2. DHCP completion; and
-3. one certificate-validated HTTPS request to the configured Hotspotter endpoint.
-
-HTTP 200 produces green. Association/DHCP success followed by a failed verified HTTPS viability probe produces yellow. More detailed DHCP configuration evidence, decomposed DNS/TCP evidence, captive-portal classification, configured TLS identity expectations, and GPS/NTP comparison remain planned extensions.
-
-Routine testing uses the minimum traffic necessary to establish usability. Hotspotter does not scan hosts, enumerate local subnets, or probe unrelated LAN services.
-
-## Persistent history
-
-Persistent characterization history is stored on removable SD as a human-readable append-only JSON Lines journal (`/sdcard/history/hotspotter.jsonl`) and replayed into a PSRAM-backed runtime index at startup.
-
-Transient scan state remains in RAM/PSRAM. Durable persistence is intentionally selective: a BSSID enters durable history after it produces meaningful green or yellow characterization. Passive-only/red noise is not retained indefinitely. The current journal preserves validated status, validation time, successful-characterization count, latest successful RSSI, configuration epochs, and successful-characterization geographic samples. Failed-attempt summaries and broader passive-observation aggregation remain roadmap work.
-
-Persistent data is reserved for useful historical knowledge such as:
-
-- AP identity (BSSID) and logical network relationship;
-- SSID/security metadata;
-- first/last seen and observation counts;
-- last validated characterization;
-- latest/recent attempt summary;
-- RSSI aggregates;
-- GPS observation bounds and centroid;
-- successful/failed characterization counts;
-- known-network/profile relationship; and
-- freshness/session metadata.
-
-GPS history is summarized rather than logged indefinitely. The current journal aggregates valid location samples captured with successful green/yellow characterizations; broader passive-observation updates can extend those aggregates later without retaining every raw point.
-
-## User experience
-
-The primary screen is status-first by default, with RSSI as the tie-breaker within a status. Green and yellow results therefore rise above red/uncharacterized candidates, which remain reachable by scrolling. Additional sorting modes remain planned.
-
-~~~text
-● Hotel_Guest      -58 dBm   [OPEN] [PORTAL]
-● PhoneHotspot     -61 dBm   [WPA2] [KNOWN]
-● Cafe_Free        -67 dBm   [OPEN]
-~~~
-
-The color indicator represents characterization status. Textual badges represent security/profile facts. Firmware UI and the browser flasher share the visual language established by the Hotspotter logo: dark charcoal/green surfaces, vivid green as the primary accent, yellow for caution/limited states, and red reserved for unavailable/error semantics.
-
-Touch is a primary interaction. Selecting an AP opens its detail view; **RECHECK** explicitly requests recharacterization. Detail views can expose association/DHCP/DNS/TLS evidence, timestamps, recent failed attempts, historical bounds, and profile information.
+Hotspotter is intentionally narrow in scope. It does not scan LAN hosts, enumerate subnets, or probe unrelated local services.
 
 ## Documentation map
 
+This README is the main anchor for **what Hotspotter contains today**. Detailed current behavior is split only where a focused page is useful; future design and priorities belong in the roadmap.
+
 | Area | Document | Purpose |
 | --- | --- | --- |
-| Product | **README.md** | Product intent, accepted baseline behavior, and documentation map |
-| Architecture | [Architecture](docs/ARCHITECTURE.md) | Layering, ownership, engine contracts, persistence, hardware/platform abstractions, and UI/service boundaries |
-| Characterization | [Characterization policy](docs/CHARACTERIZATION.md) | Detailed eligibility, observation-session, retry, recharacterization, status, and probe semantics |
-| Development | [Getting started](docs/GETTING_STARTED.md) | Toolchain and contributor ramp-up |
-| Development policy | [Coding style](docs/CODING_STYLE.md) | Source, formatting, module-boundary, memory, and documentation conventions |
-| Planning | [Roadmap](docs/ROADMAP.md) | Authoritative future implementation plan and unresolved design work |
-| Operations | [Firmware releases](docs/operations/RELEASING.md) | Candidate bundles, browser flashing, GitHub Releases, Pages catalogs, and OTA publication |
-| Contribution | [Contributing](CONTRIBUTING.md) | Change checklist and contributor expectations |
+| Product | **README.md** | Current supported hardware, primary surfaces, major behavior, and navigation |
+| Development | [Getting started](docs/GETTING_STARTED.md) | Development environment, build/flash workflow, and contributor ramp-up |
+| Development policy | [Coding style](docs/CODING_STYLE.md) | Required source, formatting, module-boundary, memory, persistence, and documentation conventions |
+| Platform | [Architecture](docs/ARCHITECTURE.md) | Implemented service boundaries, memory, storage, input/display, connectivity, and OTA invariants |
+| Domain | [Characterization policy](docs/CHARACTERIZATION.md) | Implemented eligibility, observation-session, status, retry, recharacterization, and persistence semantics |
+| Applications | [Wi-Fi](docs/apps/WIFI.md), [Hotspots](docs/apps/HOTSPOTS.md), [Updates](docs/apps/UPDATES.md), [System](docs/apps/SYSTEM.md) | Implemented user-facing behavior, controls, data interpretation, and current limitations |
+| Planning | [Roadmap](docs/ROADMAP.md) | **Authoritative future planning**, unfinished work, and open design questions |
+| Operations | [Firmware releases](docs/operations/RELEASING.md) | Candidate, release, browser-flasher, OTA-catalog, and publication runbook |
+| Contribution | [Contributing](CONTRIBUTING.md) | Change checklist and architectural expectations |
 
-## Platform direction
+The boundary is intentional: **README/app/domain/architecture pages describe current implementation; ROADMAP describes intended work.** Git history and pull requests remain the implementation history.
 
-Hotspotter targets the **LILYGO T-Deck Plus** and ESP32-S3. It intentionally borrows the clean platform separation used by the sibling CaMo project where appropriate:
+## Primary surfaces
 
-- board-specific physical facts behind a T-Deck BSP;
-- semantic services instead of application access to GPIO/buses/device handles;
-- normalized keyboard/touch/gesture input;
-- GPS as a reusable service;
-- managed Wi-Fi mechanism separated from product connection policy;
-- SD/removable storage separated from internal configuration storage;
-- PSRAM for retained/growable application state; and
-- explicit lifecycle/ownership for asynchronous work.
+Hotspotter has four bottom-tab surfaces:
 
-Hotspotter uses ESP-IDF 6.1 for CI/release builds.
+1. **Wi-Fi** — nearby named networks grouped by SSID/security, current/recent signal presentation, AP detail, IEEE manufacturer lookup, credential entry, and explicit recheck.
+2. **Hotspots** — read-only durable green/yellow characterization history from SD, grouped by SSID/security with validation and aggregate location information.
+3. **Updates** — stable release checks plus explicit compatible main/PR/draft/prerelease/release build browsing and A/B OTA installation.
+4. **System** — battery/GPS/SD status and display/list-retention settings.
+
+See the linked app pages in the [documentation map](#documentation-map) for exact current behavior and limitations.
+
+## Characterization model
+
+Active characterization is permitted only for:
+
+- open networks; or
+- secured networks with a matching user-supplied profile.
+
+The current characterization sequence performs association/authentication, DHCP, and one certificate-validated HTTPS viability request. HTTP 200 produces **green**. A successful join/DHCP followed by a failed verified HTTPS viability request produces **yellow**. APs without a usable successful result remain **red/uncharacterized**.
+
+Characterization freshness follows observation continuity rather than periodic wall-clock retesting. A BSSID receives at most one automatic characterization attempt per observation session. Two consecutive missed completed scans are tolerated; the third ends the session. Reappearance after an ended session permits a fresh automatic attempt. **RECHECK** provides explicit user-triggered recharacterization while the AP is observed and eligible.
+
+A failed later attempt does not erase an already validated green/yellow result. Failed-attempt summaries are not currently retained as a separate model.
+
+See [Characterization policy](docs/CHARACTERIZATION.md) for the domain contract.
+
+## Persistence and identity
+
+Durable successful characterization history is stored on removable SD as append-only JSON Lines and replayed into a PSRAM-backed runtime index. The current journal records BSSID/SSID/security identity, validated status/time, successful-characterization count, latest successful RSSI, network-configuration epochs, and aggregate location samples from successful characterizations.
+
+Credentials and user-added network profiles are stored separately in internal LittleFS. Secrets are not written into normal SD characterization history or logs.
+
+Hidden SSIDs are retained internally but are not actionable in the Wi-Fi list unless an authoritative AP-originated probe response exposes the SSID for the matching BSSID. Client probe requests alone are not treated as authoritative identity evidence.
+
+AP detail uses compiled IEEE MA-L, MA-M, MA-S, and legacy IAB data for manufacturer lookup.
+
+## Platform overview
+
+Hotspotter currently targets one hardware profile: **LILYGO T-Deck Plus / ESP32-S3**, with a 320x240 display, GT911 touch, physical keyboard, retained trackball/select input path, GPS, Wi-Fi, SD storage, battery telemetry, and external PSRAM.
+
+Board-specific physical facts stay behind the BSP. Product code consumes semantic services for Wi-Fi, GPS/time, display/input, storage, profiles, connectivity, characterization, updates, and memory instead of configuring hardware directly.
+
+Large/growable retained working sets use owner-managed PSRAM where practical. Internal RAM remains reserved for stacks, RTOS/driver state, DMA/peripheral-constrained buffers, and small fixed/latency-sensitive state.
+
+## Build and flashing
+
+Hotspotter targets ESP32-S3 with **ESP-IDF 6.1** and enforces **clang-format 18**.
+
+~~~sh
+idf.py set-target esp32s3
+idf.py build
+idf.py flash monitor
+~~~
+
+For complete setup, generated IEEE-data workflow, formatting commands, and development guidance, see [Getting started](docs/GETTING_STARTED.md). Contributors should also read [Coding style](docs/CODING_STYLE.md).
+
+## Releases and OTA
+
+Ready-for-review pull requests and `main` can produce short-lived candidate bundles. Durable releases use SemVer `vX.Y.Z` tags and are prepared deliberately. GitHub Pages hosts both the browser flasher and the bounded on-device OTA catalog.
+
+The OTA installer streams an application image into the inactive A/B slot, verifies expected size and SHA-256, validates embedded application identity, re-reads flash and verifies the stored bytes, then selects the new slot for boot. ESP-IDF rollback remains active until mandatory startup initialization succeeds and Hotspotter confirms the image.
+
+See [Firmware releases](docs/operations/RELEASING.md) for the operational workflow.
 
 ## License
 
 MIT
-
-## Firmware delivery
-
-Hotspotter uses the same release lifecycle pattern as RFScout: successful main/PR builds produce short-lived candidate bundles, GitHub Releases provide durable versioned bundles, GitHub Pages hosts the browser flasher, and the same Pages inventory generates the on-device OTA catalog. The Updates tab performs ordinary stable-release checks and also exposes explicit compatible build selection for current main, open PR candidates, prepared drafts, prereleases, and published releases. OTA streams the application-only image into the inactive A/B slot, verifies it before boot selection, then reboots; first-boot confirmation preserves ESP-IDF rollback behavior. Clean installs and recovery use the combined image from offset 0.
-

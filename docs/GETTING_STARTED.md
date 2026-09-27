@@ -4,9 +4,12 @@ Hotspotter targets the **LILYGO T-Deck Plus / ESP32-S3** and uses ESP-IDF 6.1 fo
 
 Before changing source, read:
 
-- [Architecture](ARCHITECTURE.md)
-- [Characterization policy](CHARACTERIZATION.md)
-- [Coding style](CODING_STYLE.md)
+- [README](../README.md) for the current product/documentation map;
+- [Architecture](ARCHITECTURE.md) for shared service/platform contracts;
+- [Characterization policy](CHARACTERIZATION.md) for domain behavior;
+- the relevant page under [apps](apps/) for user-facing behavior;
+- [Coding style](CODING_STYLE.md) for required source/documentation conventions; and
+- [Roadmap](ROADMAP.md) for unfinished work rather than inferring intended behavior from current-state docs.
 
 ## Fedora host packages
 
@@ -52,7 +55,7 @@ idf.py flash monitor
 
 ## Formatting
 
-Hotspotter uses the same deterministic clang-format 18 policy as RFScout. Pull-request and main-branch CI run the full-tree formatting audit. The ESP-IDF build job becomes active once the firmware skeleton is present.
+Hotspotter uses deterministic clang-format 18 formatting. Pull-request and main-branch CI run the full-tree formatting audit, packaging tests, and ESP-IDF 6.1 build for eligible non-draft firmware runs.
 
 Run locally:
 
@@ -75,7 +78,7 @@ The generated files under `main/services/wireless/` should not be edited manuall
 
 ## Hardware assumptions
 
-Initial target:
+Target hardware:
 
 - LILYGO T-Deck Plus;
 - ESP32-S3;
@@ -85,28 +88,17 @@ Initial target:
 - trackball/select hardware retained as a supported input path;
 - GPS;
 - Wi-Fi/BLE hardware;
-- LoRa/Meshtastic-capable radio present but outside initial characterization scope;
+- LoRa/Meshtastic-capable radio present but outside the current Hotspotter product scope;
 - SD storage;
 - external PSRAM.
 
 The BSP owns exact pins, buses, controllers, and board-specific details.
 
-## Initial bring-up order
+## Current implementation
 
-1. minimal ESP-IDF/T-Deck BSP skeleton;
-2. display + normalized input;
-3. GPS/time;
-4. passive Wi-Fi scanner;
-5. in-memory AP/network model;
-6. characterization engine + scheduler;
-7. station association/DHCP/basic probes;
-8. UI list/status/detail interactions;
-9. profile/credential input;
-10. SD + JSONL characterization history;
-11. observation-session/geographic aggregation;
-12. hardening, traffic budgeting, and recovery.
+The BSP, display/input, GPS/time foundation, passive Wi-Fi scanner, PSRAM-backed AP model, characterization scheduler, association/DHCP/HTTPS viability probe, profile/credential flow, JSONL history, OTA delivery path, and primary UI are implemented.
 
-See [ROADMAP.md](ROADMAP.md) for authoritative planning.
+User-facing details live in [Wi-Fi](apps/WIFI.md), [Hotspots](apps/HOTSPOTS.md), [Updates](apps/UPDATES.md), and [System](apps/SYSTEM.md). Unfinished behavior and validation work are tracked only in [ROADMAP.md](ROADMAP.md).
 
 ## Security during development
 

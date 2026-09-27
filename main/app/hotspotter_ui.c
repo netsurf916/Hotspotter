@@ -469,6 +469,9 @@ static uint16_t battery_status_color( const battery_status_t *a_battery )
 
 static void draw_status_bar( void )
 {
+    if( input_locked() )
+        ui_draw_text( 138, 10, "LOCK", HOTSPOTTER_COLOR_STATUS_YELLOW, 1U );
+
     gps_snapshot_t gps;
     char text[ 16 ];
     if( gps_snapshot_get( &gps ) && gps.available )
@@ -2817,11 +2820,14 @@ void hotspotter_ui_poll( void )
 
     input_event_t input_event;
     while( input_get( &input_event ) )
-        handle_input_event( &input_event );
+        if( !input_locked() )
+            handle_input_event( &input_event );
 
     gesture_t gesture;
     while( gesture_get( &gesture ) )
     {
+        if( input_locked() )
+            continue;
         if( GESTURE_TAP == gesture.type )
             handle_tap( gesture.end_x, gesture.end_y );
         else if( update_builds_open )

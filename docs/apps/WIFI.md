@@ -39,9 +39,11 @@ Selecting a grouped SSID/security row opens a network detail view. The top of th
 - IEEE manufacturer (including local/randomized and unknown fallbacks); and
 - characterization activity such as `JOIN`, `HTTPS`, `Q`, a signal gate such as `< -80`, or `DONE` when that BSSID already has a successful green/yellow result and no work is pending.
 
-The per-BSSID list is scrollable when more than three radios are retained. Grouping remains presentation-only: the characterization service continues to own independent BSSID-specific observation sessions, status, retries, and evidence.
+The per-BSSID list is scrollable when more than three radios are retained. Tapping a BSSID opens a second, scrollable detail view for that radio. The BSSID detail exposes the retained characterization evidence, including client IP, netmask, gateway, DNS servers, public IP, Cloudflare colo, and retained location when available.
 
-**RECHECK** still targets the current representative BSSID and is available only while that AP is currently observed and eligible. Credential actions continue to apply to the SSID/security profile shared by the group.
+**RECHECK** lives on the BSSID detail screen and explicitly targets that BSSID. It is available only while that radio is currently observed and eligible. Credential actions remain on the grouped network detail because credentials belong to the SSID/security profile shared by the group.
+
+Grouping remains presentation-only: the characterization service continues to own independent BSSID-specific observation sessions, status, retries, and evidence.
 
 ## Credentials
 

@@ -147,7 +147,7 @@ Failed-attempt summaries, broad passive first/last-seen statistics, and observat
 
 Characterization consumes the shared connectivity service rather than owning the Wi-Fi station directly.
 
-The connectivity service arbitrates product consumers. Foreground Updates work can take priority over background characterization without changing characterization truth; active characterization waits/resumes through the shared ownership path.
+The connectivity service arbitrates product consumers. Foreground Updates work can take priority over background characterization without changing characterization truth. While Update is actively connecting or connected, characterization yields new scan/association work; if Update has no usable candidate, passive scanning continues so a future green candidate can still be discovered. Active characterization waits/resumes through the shared ownership path.
 
 Networks explicitly added by the user are exposed as such so connectivity selection can prefer them where otherwise suitable.
 

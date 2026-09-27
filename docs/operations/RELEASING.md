@@ -101,7 +101,7 @@ Legacy browser-flasher releases that predate `ota-image.json` may be skipped tem
 
 From the repository **Actions** page, select **Prepare firmware release**, choose **Run workflow**, and provide:
 
-- a release version in `vX.Y.Z` form, for example `v0.3.0`;
+- a release version in `vX.Y.Z` form, for example `v0.0.1`;
 - a source ref, normally `main`; and
 - whether the release should be marked prerelease.
 

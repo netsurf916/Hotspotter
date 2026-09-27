@@ -62,26 +62,19 @@ static esp_err_t execute_sql( const char *a_sql )
     return ESP_OK;
 }
 
-static esp_err_t
-table_definition( const char *a_table, char *a_definition, size_t a_capacity, bool *a_found )
+static esp_err_t table_exists( const char *a_table, bool *a_exists )
 {
-    if( NULL == a_table || NULL == a_definition || 0U == a_capacity || NULL == a_found )
+    if( NULL == a_table || NULL == a_exists )
         return ESP_ERR_INVALID_ARG;
 
-    *a_found = false;
-    a_definition[ 0 ] = '\0';
-
+    *a_exists = false;
     sqlite3_stmt *statement = NULL;
-    int result =
-        sqlite3_prepare_v2( database,
-                            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?1 LIMIT 1;",
-                            -1,
-                            &statement,
-                            NULL );
+    int result = sqlite3_prepare_v2(
+        database, "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1 LIMIT 1;", -1, &statement, NULL );
     if( SQLITE_OK != result )
     {
         ESP_LOGE(
-            TAG, "failed to prepare schema lookup (%d): %s", result, sqlite3_errmsg( database ) );
+            TAG, "failed to prepare table lookup (%d): %s", result, sqlite3_errmsg( database ) );
         return ESP_FAIL;
     }
 
@@ -91,17 +84,54 @@ table_definition( const char *a_table, char *a_definition, size_t a_capacity, bo
 
     if( SQLITE_ROW == result )
     {
-        const unsigned char *definition = sqlite3_column_text( statement, 0 );
-        if( NULL != definition )
-            snprintf( a_definition, a_capacity, "%s", (const char *)definition );
-        *a_found = true;
+        *a_exists = true;
         result = SQLITE_OK;
     }
     else if( SQLITE_DONE == result )
         result = SQLITE_OK;
 
     if( SQLITE_OK != result )
-        ESP_LOGE( TAG, "failed to inspect schema (%d): %s", result, sqlite3_errmsg( database ) );
+        ESP_LOGE( TAG, "failed to inspect table (%d): %s", result, sqlite3_errmsg( database ) );
+
+    sqlite3_finalize( statement );
+    return SQLITE_OK == result ? ESP_OK : ESP_FAIL;
+}
+
+static esp_err_t config_epochs_is_v2( bool *a_is_v2 )
+{
+    if( NULL == a_is_v2 )
+        return ESP_ERR_INVALID_ARG;
+
+    *a_is_v2 = false;
+    sqlite3_stmt *statement = NULL;
+    int result = sqlite3_prepare_v2(
+        database,
+        "SELECT sql LIKE '%network_config_valid%' FROM sqlite_master "
+        "WHERE type='table' AND name='config_epochs' LIMIT 1;",
+        -1,
+        &statement,
+        NULL );
+    if( SQLITE_OK != result )
+    {
+        ESP_LOGE( TAG,
+                  "failed to prepare config schema lookup (%d): %s",
+                  result,
+                  sqlite3_errmsg( database ) );
+        return ESP_FAIL;
+    }
+
+    result = sqlite3_step( statement );
+    if( SQLITE_ROW == result )
+    {
+        *a_is_v2 = 0 != sqlite3_column_int( statement, 0 );
+        result = SQLITE_OK;
+    }
+    else if( SQLITE_DONE == result )
+        result = SQLITE_OK;
+
+    if( SQLITE_OK != result )
+        ESP_LOGE(
+            TAG, "failed to inspect config schema (%d): %s", result, sqlite3_errmsg( database ) );
 
     sqlite3_finalize( statement );
     return SQLITE_OK == result ? ESP_OK : ESP_FAIL;
@@ -115,10 +145,8 @@ static esp_err_t read_schema_version( int *a_version, bool *a_metadata_present )
     *a_version = 0;
     *a_metadata_present = false;
 
-    char definition[ 512 ];
     bool found = false;
-    esp_err_t result =
-        table_definition( "history_metadata", definition, sizeof( definition ), &found );
+    esp_err_t result = table_exists( "history_metadata", &found );
     if( ESP_OK != result )
         return result;
 
@@ -154,13 +182,16 @@ static esp_err_t read_schema_version( int *a_version, bool *a_metadata_present )
         return SQLITE_ROW == sqlite_result_code ? ESP_OK : ESP_FAIL;
     }
 
-    result = table_definition( "config_epochs", definition, sizeof( definition ), &found );
+    result = table_exists( "config_epochs", &found );
+    if( ESP_OK != result || !found )
+        return result;
+
+    bool is_v2 = false;
+    result = config_epochs_is_v2( &is_v2 );
     if( ESP_OK != result )
         return result;
-    if( !found )
-        return ESP_OK;
 
-    *a_version = NULL != strstr( definition, "network_config_valid" ) ? 2 : 1;
+    *a_version = is_v2 ? 2 : 1;
     ESP_LOGW( TAG, "history schema metadata absent; inferred schema version %d", *a_version );
     return ESP_OK;
 }

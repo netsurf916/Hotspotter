@@ -39,7 +39,7 @@ Selecting a grouped SSID/security row opens a network detail view. The top of th
 - IEEE manufacturer (including local/randomized and unknown fallbacks); and
 - characterization activity such as `JOIN`, `HTTPS`, `Q`, a signal gate such as `< -80`, or `DONE` when that BSSID already has a successful green/yellow result and no work is pending.
 
-The per-BSSID list is scrollable when more than three radios are retained. Tapping a BSSID opens a second, scrollable detail view for that radio. The BSSID detail exposes the retained characterization evidence, including client IP, netmask, gateway, DNS servers, public IP, Cloudflare colo, and retained location when available.
+The per-BSSID list is scrollable when more than three radios are retained. Tapping a BSSID opens a second, scrollable detail view for that radio. The BSSID detail exposes the retained characterization evidence, including client IP, netmask, gateway, DNS servers, public IP, Cloudflare colo, and the retained successful-characterization location centroid when available. Touch swipes and trackball up/down both provide vertical scrolling on Wi-Fi lists/detail views.
 
 **RECHECK** lives on the BSSID detail screen and explicitly targets that BSSID. It is available only while that radio is currently observed and eligible. Credential actions remain on the grouped network detail because credentials belong to the SSID/security profile shared by the group.
 

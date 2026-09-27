@@ -442,6 +442,57 @@ static void refresh_observations( void )
     characterization_window_deadline_us = esp_timer_get_time() + CHARACTERIZATION_WINDOW_US;
 }
 
+static void refresh_activity_state( void )
+{
+    connectivity_status_t connectivity = { 0 };
+    connectivity_service_status( &connectivity );
+
+    for( size_t index = 0U; index < entry_count; ++index )
+    {
+        characterization_entry_t *entry = &entries[ index ];
+        characterization_ap_view_t *view = &entry->view;
+        view->characterization_activity = CHARACTERIZATION_ACTIVITY_NONE;
+        view->characterization_threshold_dbm = 0;
+
+        if( !entry->occupied || !entry->present || !view->eligible )
+            continue;
+
+        if( view->characterization_pending &&
+            0 == memcmp( view->bssid, active_bssid, sizeof( view->bssid ) ) )
+        {
+            if( CONNECTIVITY_CLIENT_CHARACTERIZATION != connectivity.client )
+                view->characterization_activity = CHARACTERIZATION_ACTIVITY_PREEMPTED;
+            else if( CONNECTIVITY_CONNECTED != connectivity.state || !probe_started )
+                view->characterization_activity = CHARACTERIZATION_ACTIVITY_JOIN;
+            else
+                view->characterization_activity = CHARACTERIZATION_ACTIVITY_HTTPS;
+            continue;
+        }
+
+        if( view->characterization_queued )
+        {
+            view->characterization_activity = CHARACTERIZATION_ACTIVITY_QUEUED;
+            continue;
+        }
+
+        if( !entry->attempted_in_session && view->rssi_dbm < AUTOMATIC_MIN_RSSI_DBM )
+        {
+            view->characterization_activity = CHARACTERIZATION_ACTIVITY_SIGNAL_GATE;
+            view->characterization_threshold_dbm = AUTOMATIC_MIN_RSSI_DBM;
+        }
+        else if( entry->failed_auto_rssi_valid )
+        {
+            const int threshold =
+                entry->failed_auto_rssi_dbm + AUTOMATIC_RETRY_IMPROVEMENT_DB;
+            if( view->rssi_dbm < threshold )
+            {
+                view->characterization_activity = CHARACTERIZATION_ACTIVITY_SIGNAL_GATE;
+                view->characterization_threshold_dbm = (int8_t)threshold;
+            }
+        }
+    }
+}
+
 static characterization_ap_view_t *find_present_view( const uint8_t a_bssid[ 6 ] )
 {
     characterization_entry_t *entry = find_entry( a_bssid );
@@ -851,6 +902,7 @@ void characterization_service_poll( void )
         {
             manual_request_pending = false;
             memset( manual_bssid, 0, sizeof( manual_bssid ) );
+            refresh_activity_state();
             return;
         }
     }
@@ -862,12 +914,15 @@ void characterization_service_poll( void )
         if( NULL != next )
         {
             (void)start_request( next, false );
+            refresh_activity_state();
             return;
         }
     }
 
     if( !active_request && !wifi_service_scan_active() )
         (void)wifi_service_passive_scan_start();
+
+    refresh_activity_state();
 }
 
 size_t characterization_service_access_point_count( void )

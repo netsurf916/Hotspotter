@@ -97,7 +97,7 @@ For green/yellow APs, remaining continuously observable does not cause periodic 
 
 Reappearance after an ended session permits a new characterization attempt because the device has left and returned to the AP's observable environment.
 
-The current baseline performs at most one automatic attempt per eligible BSSID per observation session.
+The current baseline starts automatic characterization at -80 dBm or stronger. A failed automatic attempt can retry within the same observation session only after RSSI improves by at least 4 dB from the previous failed-attempt level; a successful green/yellow result stops further automatic retries for that session. Reappearance after session end permits a fresh first attempt even when historical green/yellow state is retained.
 
 ## Probe architecture
 

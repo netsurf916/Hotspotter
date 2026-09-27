@@ -15,12 +15,13 @@
 #include <string.h>
 
 #define CONNECTIVITY_PROBE_URL "https://netsurf916.github.io/Hotspotter/ota/catalog.json"
-#define CONNECTIVITY_PROBE_TIMEOUT_MS 10000
+#define CONNECTIVITY_PROBE_DEFAULT_TIMEOUT_MS 10000U
 #define CONNECTIVITY_PROBE_TASK_STACK 6144U
 
 static portMUX_TYPE state_lock = portMUX_INITIALIZER_UNLOCKED;
 static connectivity_probe_status_t status;
 static TaskHandle_t worker_task;
+static uint32_t request_timeout_ms = CONNECTIVITY_PROBE_DEFAULT_TIMEOUT_MS;
 
 static void set_result( connectivity_probe_state_t a_state, esp_err_t a_error, int a_http_status )
 {
@@ -39,7 +40,7 @@ static void probe_worker( void *a_context )
     const esp_http_client_config_t config = {
         .url = CONNECTIVITY_PROBE_URL,
         .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = CONNECTIVITY_PROBE_TIMEOUT_MS,
+        .timeout_ms = (int)request_timeout_ms,
         .disable_auto_redirect = true,
         .user_agent = "Hotspotter Connectivity Probe",
     };
@@ -64,8 +65,11 @@ static void probe_worker( void *a_context )
     vTaskDelete( NULL );
 }
 
-esp_err_t connectivity_probe_start( void )
+esp_err_t connectivity_probe_start( uint32_t a_timeout_ms )
 {
+    if( 0U == a_timeout_ms )
+        return ESP_ERR_INVALID_ARG;
+
     portENTER_CRITICAL( &state_lock );
     if( NULL != worker_task || CONNECTIVITY_PROBE_RUNNING == status.state )
     {
@@ -75,6 +79,7 @@ esp_err_t connectivity_probe_start( void )
 
     memset( &status, 0, sizeof( status ) );
     status.state = CONNECTIVITY_PROBE_RUNNING;
+    request_timeout_ms = a_timeout_ms;
     portEXIT_CRITICAL( &state_lock );
 
     if( pdPASS !=

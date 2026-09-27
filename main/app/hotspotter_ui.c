@@ -659,7 +659,7 @@ static const characterization_ap_view_t *selected_access_point( void )
 
 static void close_stale_wifi_views( void )
 {
-    if( bssid_detail_open )
+    if( bssid_detail_open && !bssid_detail_historical )
     {
         const characterization_ap_view_t *ap =
             characterization_service_known_access_point_find( bssid_detail_bssid );
@@ -1326,17 +1326,19 @@ static void draw_bssid_detail( void )
                              BSSID_DETAIL_LIST_BOTTOM );
 
     const ui_button_t back = { 10, 204, 96, 28, "BACK", true };
-    const ui_button_t recheck = {
-        204,
-        204,
-        106,
-        28,
-        NULL != ap && ap->characterization_pending ? "CHECKING" : "RECHECK",
-        !bssid_detail_historical && NULL != ap && !ap->characterization_pending && ap->eligible &&
-            ap->currently_observed,
-    };
     ui_button_draw( &back );
-    ui_button_draw( &recheck );
+    if( !bssid_detail_historical )
+    {
+        const ui_button_t recheck = {
+            204,
+            204,
+            106,
+            28,
+            NULL != ap && ap->characterization_pending ? "CHECKING" : "RECHECK",
+            NULL != ap && !ap->characterization_pending && ap->eligible && ap->currently_observed,
+        };
+        ui_button_draw( &recheck );
+    }
 }
 
 static void draw_wifi_detail( void )
@@ -2805,7 +2807,22 @@ void hotspotter_ui_poll( void )
             else if( GESTURE_SWIPE_DOWN == gesture.type && bssid_detail_scroll_offset > 0U )
                 --bssid_detail_scroll_offset;
         }
-        else if( !hotspot_detail_open && UI_TAB_HOTSPOTS == active_tab )
+        else if( hotspot_detail_open )
+        {
+            const hotspot_group_t *group =
+                hotspot_selected_index < hotspot_group_count
+                    ? &hotspot_groups[ hotspot_selected_index ]
+                    : NULL;
+            const size_t max_offset =
+                NULL != group && group->bssid_count > HOTSPOT_DETAIL_VISIBLE_ROWS
+                    ? group->bssid_count - HOTSPOT_DETAIL_VISIBLE_ROWS
+                    : 0U;
+            if( GESTURE_SWIPE_UP == gesture.type && hotspot_detail_scroll_offset < max_offset )
+                ++hotspot_detail_scroll_offset;
+            else if( GESTURE_SWIPE_DOWN == gesture.type && hotspot_detail_scroll_offset > 0U )
+                --hotspot_detail_scroll_offset;
+        }
+        else if( UI_TAB_HOTSPOTS == active_tab )
         {
             if( GESTURE_SWIPE_UP == gesture.type )
                 scroll_hotspots( 1 );

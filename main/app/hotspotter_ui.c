@@ -963,7 +963,7 @@ static void draw_wifi_detail( void )
     else
         snprintf( line,
                   sizeof( line ),
-                  "LATEST BSSID: %02X:%02X:%02X:%02X:%02X:%02X",
+                  "BSSID: %02X:%02X:%02X:%02X:%02X:%02X",
                   ap->bssid[ 0 ],
                   ap->bssid[ 1 ],
                   ap->bssid[ 2 ],
@@ -1065,11 +1065,11 @@ static void format_hotspot_distance( char *a_buffer,
         snprintf( a_buffer, a_capacity, "%.0fkm %s", a_distance_m / 1000.0, a_direction );
 }
 
-static const characterization_history_entry_t *
-hotspot_group_nearest_entry( const hotspot_group_t *a_group,
-                             const gps_snapshot_t *a_gps,
-                             double *a_distance_m,
-                             const char **a_direction )
+static const characterization_history_entry_t *hotspot_group_nearest_entry(
+    const hotspot_group_t *a_group,
+    const gps_snapshot_t *a_gps,
+    double *a_distance_m,
+    const char **a_direction )
 {
     if( NULL == a_group )
         return NULL;
@@ -1175,11 +1175,8 @@ static void draw_hotspots( void )
         ui_draw_text( 264, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
 
-    draw_vertical_scrollbar( hotspot_group_count,
-                             HOTSPOT_VISIBLE_ROWS,
-                             hotspot_scroll_offset,
-                             TAB_BOTTOM,
-                             DISPLAY_HEIGHT );
+    draw_vertical_scrollbar(
+        hotspot_group_count, HOTSPOT_VISIBLE_ROWS, hotspot_scroll_offset, TAB_BOTTOM, DISPLAY_HEIGHT );
 }
 
 static void draw_hotspot_detail( void )

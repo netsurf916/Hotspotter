@@ -14,11 +14,14 @@
 #include "services/update/ota_installer.h"
 
 #include "esp_system.h"
+#include "esp_timer.h"
 
 #include <stdio.h>
 #include <string.h>
 
 #define UPDATE_CATALOG_MAX_BYTES 32768U
+#define UPDATE_VALIDATED_DISPLAY_US 1500000LL
+#define UPDATE_REBOOTING_DISPLAY_US 500000LL
 
 typedef enum
 {
@@ -37,6 +40,7 @@ static ota_catalog_candidate_t pending_candidate;
 static bool pending_candidate_valid;
 static uint32_t last_acquisition_generation;
 static uint32_t last_installer_generation;
+static int64_t state_entered_us;
 
 static void release_connectivity( void )
 {
@@ -176,11 +180,11 @@ static esp_err_t finish_install( void )
     if( ESP_OK != result )
         return result;
 
-    status.state = UPDATE_STATE_REBOOTING;
+    status.state = UPDATE_STATE_VALIDATED;
     status.error = ESP_OK;
+    state_entered_us = esp_timer_get_time();
     (void)ota_acquisition_stop();
     release_connectivity();
-    esp_restart();
     return ESP_OK;
 }
 
@@ -194,6 +198,7 @@ esp_err_t update_service_init( void )
     operation = UPDATE_OPERATION_NONE;
     last_acquisition_generation = 0U;
     last_installer_generation = 0U;
+    state_entered_us = 0LL;
     status.state = UPDATE_STATE_IDLE;
 
     const hotspotter_firmware_identity_t *identity = firmware_identity();
@@ -286,6 +291,23 @@ void update_service_poll( void )
 {
     if( UPDATE_OPERATION_NONE == operation )
         return;
+
+    const int64_t now = esp_timer_get_time();
+    if( UPDATE_STATE_VALIDATED == status.state )
+    {
+        if( now - state_entered_us >= UPDATE_VALIDATED_DISPLAY_US )
+        {
+            status.state = UPDATE_STATE_REBOOTING;
+            state_entered_us = now;
+        }
+        return;
+    }
+    if( UPDATE_STATE_REBOOTING == status.state )
+    {
+        if( now - state_entered_us >= UPDATE_REBOOTING_DISPLAY_US )
+            esp_restart();
+        return;
+    }
 
     connectivity_status_t connectivity;
     connectivity_service_status( &connectivity );

@@ -73,6 +73,7 @@
 #define SCROLLBAR_WIDTH 22
 #define SCROLLBAR_BUTTON_HEIGHT 22
 #define SCROLLBAR_TRACK_WIDTH 4
+#define SCROLLBAR_TRACK_X_OFFSET 7
 #define SCROLLBAR_MIN_THUMB_HEIGHT 12
 
 typedef enum
@@ -848,7 +849,7 @@ static void draw_vertical_scrollbar(
     if( track_height <= 0 )
         return;
 
-    const int track_x = SCROLLBAR_X + ( SCROLLBAR_WIDTH - SCROLLBAR_TRACK_WIDTH ) / 2;
+    const int track_x = SCROLLBAR_X + SCROLLBAR_TRACK_X_OFFSET;
     display_fill_rect(
         track_x, track_top, SCROLLBAR_TRACK_WIDTH, track_height, HOTSPOTTER_COLOR_BORDER );
 

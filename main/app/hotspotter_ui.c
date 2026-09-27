@@ -1220,9 +1220,8 @@ static void draw_bssid_detail( void )
     snprintf( lines[ count++ ],
               sizeof( lines[ 0 ] ),
               "SECURITY: %s",
-              bssid_detail_historical
-                  ? ( WIFI_AUTH_OPEN == detail_auth_mode ? "OPEN" : "SECURED" )
-                  : ap->security_label );
+              bssid_detail_historical ? ( WIFI_AUTH_OPEN == detail_auth_mode ? "OPEN" : "SECURED" )
+                                      : ap->security_label );
 
     const char *vendor = oui_database_lookup( bssid_detail_bssid );
     if( NULL != vendor )
@@ -1234,10 +1233,7 @@ static void draw_bssid_detail( void )
 
     if( bssid_detail_historical )
     {
-        snprintf( lines[ count++ ],
-                  sizeof( lines[ 0 ] ),
-                  "LAST RSSI: %d dBm",
-                  history.rssi_last );
+        snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "LAST RSSI: %d dBm", history.rssi_last );
         snprintf( lines[ count++ ],
                   sizeof( lines[ 0 ] ),
                   "STATUS: %s",
@@ -1590,13 +1586,12 @@ static void sort_hotspot_groups_by_distance( void )
                 double value_distance = 0.0;
                 const char *direction = NULL;
                 const bool left_has_distance =
-                    NULL != hotspot_group_nearest_entry(
-                                left, &gps, &left_distance, &direction ) &&
+                    NULL != hotspot_group_nearest_entry( left, &gps, &left_distance, &direction ) &&
                     NULL != direction;
                 direction = NULL;
                 const bool value_has_distance =
-                    NULL != hotspot_group_nearest_entry(
-                                &value, &gps, &value_distance, &direction ) &&
+                    NULL !=
+                        hotspot_group_nearest_entry( &value, &gps, &value_distance, &direction ) &&
                     NULL != direction;
 
                 if( left_has_distance != value_has_distance )
@@ -1711,10 +1706,9 @@ static void draw_hotspot_detail( void )
     gps_snapshot_t gps = { 0 };
     const bool have_gps = gps_snapshot_get( &gps ) && gps.location_valid;
 
-    const size_t max_offset =
-        group->bssid_count > HOTSPOT_DETAIL_VISIBLE_ROWS
-            ? group->bssid_count - HOTSPOT_DETAIL_VISIBLE_ROWS
-            : 0U;
+    const size_t max_offset = group->bssid_count > HOTSPOT_DETAIL_VISIBLE_ROWS
+                                  ? group->bssid_count - HOTSPOT_DETAIL_VISIBLE_ROWS
+                                  : 0U;
     if( hotspot_detail_scroll_offset > max_offset )
         hotspot_detail_scroll_offset = max_offset;
 
@@ -1745,8 +1739,7 @@ static void draw_hotspot_detail( void )
 
         double distance_m = 0.0;
         const char *direction = NULL;
-        if( have_gps &&
-            hotspot_distance_and_direction( &gps, entry, &distance_m, &direction ) )
+        if( have_gps && hotspot_distance_and_direction( &gps, entry, &distance_m, &direction ) )
         {
             char distance[ 20 ];
             format_hotspot_distance( distance, sizeof( distance ), distance_m, direction );
@@ -2263,9 +2256,9 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 
     if( hotspot_detail_open )
     {
-        const hotspot_group_t *group =
-            hotspot_selected_index < hotspot_group_count ? &hotspot_groups[ hotspot_selected_index ]
-                                                        : NULL;
+        const hotspot_group_t *group = hotspot_selected_index < hotspot_group_count
+                                           ? &hotspot_groups[ hotspot_selected_index ]
+                                           : NULL;
         const ui_button_t back = { 18, 204, 116, 28, "BACK", true };
         if( ui_button_hit( &back, a_x, a_y ) )
         {
@@ -2281,10 +2274,9 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
                                                        HOTSPOT_DETAIL_LIST_BOTTOM,
                                                        a_x,
                                                        a_y );
-            const size_t max_offset =
-                group->bssid_count > HOTSPOT_DETAIL_VISIBLE_ROWS
-                    ? group->bssid_count - HOTSPOT_DETAIL_VISIBLE_ROWS
-                    : 0U;
+            const size_t max_offset = group->bssid_count > HOTSPOT_DETAIL_VISIBLE_ROWS
+                                          ? group->bssid_count - HOTSPOT_DETAIL_VISIBLE_ROWS
+                                          : 0U;
             if( scroll < 0 && hotspot_detail_scroll_offset > 0U )
                 --hotspot_detail_scroll_offset;
             else if( scroll > 0 && hotspot_detail_scroll_offset < max_offset )
@@ -2298,8 +2290,7 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
                 if( NULL != entry )
                 {
                     memcpy( bssid_detail_bssid, entry->bssid, sizeof( bssid_detail_bssid ) );
-                    snprintf(
-                        bssid_detail_ssid, sizeof( bssid_detail_ssid ), "%s", entry->ssid );
+                    snprintf( bssid_detail_ssid, sizeof( bssid_detail_ssid ), "%s", entry->ssid );
                     bssid_detail_auth_mode = entry->auth_mode;
                     bssid_detail_historical = true;
                     bssid_detail_scroll_offset = 0U;
@@ -2590,10 +2581,9 @@ static void handle_input_event( const input_event_t *a_event )
         const hotspot_group_t *group =
             hotspot_selected_index < hotspot_group_count ? &hotspot_groups[ hotspot_selected_index ]
                                                         : NULL;
-        const size_t max_offset =
-            NULL != group && group->bssid_count > HOTSPOT_DETAIL_VISIBLE_ROWS
-                ? group->bssid_count - HOTSPOT_DETAIL_VISIBLE_ROWS
-                : 0U;
+        const size_t max_offset = NULL != group && group->bssid_count > HOTSPOT_DETAIL_VISIBLE_ROWS
+                                      ? group->bssid_count - HOTSPOT_DETAIL_VISIBLE_ROWS
+                                      : 0U;
         if( INPUT_BACK == a_event->type )
         {
             hotspot_detail_open = false;

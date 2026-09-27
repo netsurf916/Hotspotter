@@ -26,10 +26,10 @@ The boundary is intentional: **README/app/domain/architecture pages describe cur
 
 Hotspotter has four bottom-tab surfaces:
 
-1. **Wi-Fi** — nearby named networks grouped by SSID/security, current/recent signal presentation, AP detail, IEEE manufacturer lookup, credential entry, and explicit recheck.
+1. **Wi-Fi** — nearby named networks grouped by SSID/security, current/recent signal presentation, grouped detail with per-BSSID status/activity, credential entry, and explicit recheck.
 2. **Hotspots** — read-only durable green/yellow characterization history from SD, grouped by SSID/security with validation and aggregate location information.
 3. **Updates** — stable release checks plus explicit compatible main/PR/draft/prerelease/release build browsing and A/B OTA installation.
-4. **System** — battery/GPS/SD status and display/list-retention settings.
+4. **System** — battery/GPS/SD status, display/list-retention settings, and touch-screen recalibration.
 
 See the linked app pages in the [documentation map](#documentation-map) for exact current behavior and limitations.
 

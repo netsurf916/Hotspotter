@@ -62,7 +62,7 @@ BSSID detail uses compiled IEEE MA-L, MA-M, MA-S, and legacy IAB data for manufa
 
 ## Platform overview
 
-Hotspotter currently targets one hardware profile: **LILYGO T-Deck Plus / ESP32-S3**, with a 320x240 display, GT911 touch, physical keyboard, trackball up/down scrolling with retained select plumbing, GPS, Wi-Fi, SD storage, battery telemetry, and external PSRAM.
+Hotspotter currently targets one hardware profile: **LILYGO T-Deck Plus / ESP32-S3**, with a 320x240 display, GT911 touch, physical keyboard, trackball up/down scrolling with center-hold input lock, GPS, Wi-Fi, SD storage, battery telemetry, and external PSRAM.
 
 Board-specific physical facts stay behind the BSP. Product code consumes semantic services for Wi-Fi, GPS/time, display/input, storage, profiles, connectivity, characterization, updates, and memory instead of configuring hardware directly.
 

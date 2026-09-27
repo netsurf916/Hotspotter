@@ -39,8 +39,8 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - [x] Baseline certificate-validated HTTPS viability probe.
 - [x] Baseline green/yellow/red derivation.
 - [ ] Captive portal/restriction characterization.
-- [ ] Conservative same-session retry/backoff for red/uncharacterized eligible APs.
-- [ ] Global traffic/concurrency budget beyond single-flight scheduling.
+- [ ] Implement aggressive signal-driven same-session retries: first automatic attempt at >= -80 dBm, then retry only after >= +4 dB RSSI improvement from the most recent failed automatic attempt.
+- [ ] Replace the fixed 5-second scan cadence with 200 ms/channel passive sweeps followed by a 2.8-second nominal characterization phase; cap each automatic association/DHCP/HTTPS attempt at 2.8 seconds, allow the in-flight attempt to finish after budget expiry, then return immediately to scanning.
 - [x] Route detail-view recharacterization requests through the characterization service API.
 - [x] Preserve prior in-memory green/yellow after transient recharacterization failure; durable latest-attempt history remains Phase 4/5.
 
@@ -105,8 +105,8 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - How many failed recharacterizations across later sessions should eventually expire/demote an old green/yellow result?
 - Should the baseline two-missed-scan grace window be tuned or made configurable?
 - How should GPS distance and reported accuracy accelerate departure detection?
-- What retry/backoff curve should red/uncharacterized eligible APs use?
-- What global automatic-characterization budget is appropriate in dense environments?
+- After hardware testing, should the -80 dBm first-attempt floor or +4 dB failed-retry improvement gate be adjusted?
+- After hardware testing, should the 200 ms/channel dwell or 2.8-second characterization window be adjusted?
 - How much attempt history should be retained versus aggregated?
 - Should GPS bounds be literal observation bounds, accuracy-expanded bounds, or both?
 - What retention/aging rules should bound long-term history growth?

@@ -48,9 +48,9 @@ Green means association/authentication succeeded, DHCP/network configuration suc
 
 ### Yellow
 
-Yellow means Hotspotter established useful connectivity but did not confirm unrestricted outbound viability. Examples include a captive portal, blocked outbound access, DNS/HTTPS restriction, or another explicitly characterized restricted state.
+In the current baseline, yellow means association/authentication and DHCP succeeded but the certificate-validated HTTPS viability request did not pass. A captive portal or another restriction may cause that outcome, but the baseline does not yet classify the specific cause.
 
-Yellow is not unknown; it is meaningful characterization.
+Yellow is not unknown; it records a meaningful intermediate connectivity result.
 
 ## Continuously visible green/yellow APs
 
@@ -80,7 +80,7 @@ This is the preferred automatic freshness mechanism because leaving and returnin
 
 Pressing **RECHECK** in an AP detail view sends an explicit request to the characterization service for a new characterization run.
 
-The user action authorizes the normal characterization sequence for that AP; separate approval is not required for DNS/TLS/NTP within that run.
+The user action authorizes the normal characterization sequence for that AP. Future staged DNS/TCP, portal, TLS-identity, or time checks may extend that sequence without changing the user-facing authorization model.
 
 Manual recharacterization bypasses the no-periodic-refresh rule but still respects single-flight/global concurrency and credential eligibility. It does not preempt an in-flight characterization; instead it is retained as the next characterization request ahead of automatic background work.
 
@@ -99,7 +99,7 @@ A future policy may eventually expire/demote old green/yellow after repeated fai
 
 ## Status and badges are separate
 
-Color represents usability. Independent textual metadata may include OPEN, WEP, WPA, WPA2, WPA3, KNOWN, and PORTAL.
+Color represents usability. Current independent textual metadata includes security type and profile/user-network state. Dedicated portal classification and a corresponding portal badge remain future work.
 
 Security type never directly chooses green/yellow/red.
 
@@ -111,13 +111,13 @@ Authenticate/associate, obtain DHCP configuration, and capture gateway/DNS/timin
 
 ### Stage 2: basic outbound viability
 
-Resolve one or more known names and perform one minimal TCP/HTTPS request to a configured known endpoint. Passing this stage is enough for baseline green.
+Perform one certificate-validated HTTPS request to the configured Hotspotter endpoint. HTTP 200 is enough for baseline green; a failed verified request after a successful join produces baseline yellow.
 
-### Stage 3: restriction characterization
+### Planned Stage 3: restriction characterization
 
 When basic viability does not cleanly pass, gather only enough additional evidence to distinguish captive portal, DNS restriction, outbound restriction, TLS identity mismatch, or another supported yellow/failure reason.
 
-### Stage 4: identity/time
+### Planned Stage 4: identity/time
 
 Where configured, validate expected TLS identity, use GPS UTC as an independent reference, compare/obtain NTP time, and record meaningful disagreement/failure.
 

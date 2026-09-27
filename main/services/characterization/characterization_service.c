@@ -372,7 +372,10 @@ static void refresh_observations( void )
 
     for( size_t index = 0U; index < entry_count; ++index )
         if( entries[ index ].occupied )
+        {
             entries[ index ].present = false;
+            entries[ index ].view.currently_observed = false;
+        }
 
     bool matched[ HOTSPOTTER_WIFI_SCAN_MAX_RESULTS ] = { false };
     size_t count = wifi_service_scan_count();
@@ -428,7 +431,6 @@ static void refresh_observations( void )
             if( entry->missed_scans > OBSERVATION_MISS_GRACE_SCANS )
             {
                 entry->session_active = false;
-                entry->view.currently_observed = false;
                 entry->missed_scans = 0U;
             }
         }

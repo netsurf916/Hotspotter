@@ -1,10 +1,5 @@
 # Hotspotter ESP-IDF defaults
 #
-# SQLite schema parsing and history persistence run synchronously on app_main().
-# The pinned ESP32 SQLite SD examples use 6 KiB worker stacks; give the main
-# task additional headroom for SQLite plus Hotspotter's normal service call depth.
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
-
 # Supported Hotspotter ESP32-S3 boards provide external OPI PSRAM. Large working
 # sets such as observation history live there rather than consuming the SoC's
 # limited internal DRAM.

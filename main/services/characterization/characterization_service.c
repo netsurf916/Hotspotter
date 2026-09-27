@@ -891,8 +891,16 @@ void characterization_service_poll( void )
     poll_active_request();
 
     const int64_t now = esp_timer_get_time();
+    connectivity_status_t connectivity;
+    connectivity_service_status( &connectivity );
+    const bool radio_owned_by_other_client =
+        CONNECTIVITY_CLIENT_NONE != connectivity.client &&
+        CONNECTIVITY_CLIENT_CHARACTERIZATION != connectivity.client &&
+        ( CONNECTIVITY_CONNECTING == connectivity.state ||
+          CONNECTIVITY_CONNECTED == connectivity.state );
 
-    if( !active_request && !wifi_service_scan_active() && manual_request_pending )
+    if( !radio_owned_by_other_client && !active_request && !wifi_service_scan_active() &&
+        manual_request_pending )
     {
         characterization_entry_t *entry = find_entry( manual_bssid );
         if( NULL == entry || !entry->present || !entry->view.eligible )
@@ -911,7 +919,7 @@ void characterization_service_poll( void )
         }
     }
 
-    if( !active_request && !wifi_service_scan_active() &&
+    if( !radio_owned_by_other_client && !active_request && !wifi_service_scan_active() &&
         now < characterization_window_deadline_us )
     {
         characterization_entry_t *next = find_next_queued_entry();
@@ -923,7 +931,7 @@ void characterization_service_poll( void )
         }
     }
 
-    if( !active_request && !wifi_service_scan_active() )
+    if( !radio_owned_by_other_client && !active_request && !wifi_service_scan_active() )
         (void)wifi_service_passive_scan_start();
 
     refresh_activity_state();

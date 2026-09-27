@@ -39,8 +39,8 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - [x] Baseline certificate-validated HTTPS viability probe.
 - [x] Baseline green/yellow/red derivation.
 - [ ] Captive portal/restriction characterization.
-- [ ] Implement aggressive signal-driven same-session retries: first automatic attempt at >= -80 dBm, then retry only after >= +4 dB RSSI improvement from the most recent failed automatic attempt.
-- [ ] Replace the fixed 5-second scan cadence with 200 ms/channel passive sweeps followed by a 2.8-second nominal characterization phase; cap each automatic association/DHCP/HTTPS attempt at 2.8 seconds, allow the in-flight attempt to finish after budget expiry, then return immediately to scanning.
+- [x] Implement aggressive signal-driven same-session retries: first automatic attempt at >= -80 dBm, then retry only after >= +4 dB RSSI improvement from the most recent failed automatic attempt.
+- [x] Replace the fixed 5-second scan cadence with 200 ms/channel passive sweeps followed by a 2.8-second nominal characterization phase; cap each automatic association/DHCP/HTTPS attempt at 2.8 seconds, allow the in-flight attempt to finish after budget expiry, then return immediately to scanning.
 - [x] Route detail-view recharacterization requests through the characterization service API.
 - [x] Preserve prior in-memory green/yellow after transient recharacterization failure; durable latest-attempt history remains Phase 4/5.
 

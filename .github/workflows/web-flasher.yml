@@ -42,8 +42,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'pull_request' ||
-      github.event_name == 'workflow_run' ||
-      github.event_name == 'schedule'
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
     outputs:
       ready: ${{ steps.stability.outputs.ready }}
@@ -77,7 +77,7 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" \
             --jq '.[] | [.number, .head.sha, .draft] | @tsv' | sort -n -k1,1 >> heads.tsv
 
-          while IFS=$'\t' read -r pr sha draft; do
+          while read -r pr sha draft; do
             [[ "$pr" == "main" ]] && continue
             runs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs" \
               -f event=pull_request -f head_sha="$sha" -f per_page=100)
@@ -85,11 +85,9 @@ jobs:
             count=$(jq 'length' <<< "$matching")
             pending=$(jq '[.[] | select(.status != "completed")] | length' <<< "$matching")
             if [[ "$draft" != "true" && "$count" -eq 0 ]]; then
-              echo "Deferring Pages refresh: PR #$pr current head has no build"
-              ready=false
+              echo "PR #$pr current head has no build yet; omitting it from this refresh"
             elif [[ "$pending" -ne 0 ]]; then
-              echo "Deferring Pages refresh: PR #$pr current head is still building"
-              ready=false
+              echo "PR #$pr current head is still building; omitting it from this refresh"
             fi
           done < heads.tsv
 

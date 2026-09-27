@@ -137,7 +137,8 @@ static void drive_target_connection( connectivity_client_t a_client,
     select_status_target( a_target );
 
     if( HOTSPOTTER_WIFI_CONNECTED == a_wifi->state &&
-        0 == memcmp( a_wifi->bssid, a_target->bssid, sizeof( a_wifi->bssid ) ) )
+        0 == memcmp( a_wifi->bssid, a_target->bssid, sizeof( a_wifi->bssid ) ) &&
+        0 == strncmp( a_wifi->ssid, a_target->ssid, sizeof( a_wifi->ssid ) ) )
     {
         status.state = CONNECTIVITY_CONNECTED;
         status.error = ESP_OK;

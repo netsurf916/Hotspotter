@@ -8,17 +8,20 @@
 #include "hotspotter_ui.h"
 
 #include "services/characterization/characterization_service.h"
+#include "services/characterization/characterization_history.h"
 #include "services/connectivity/connectivity_service.h"
 #include "services/display/display.h"
 #include "services/display/display_idle.h"
 #include "services/gps/gps.h"
 #include "services/input/gesture.h"
 #include "services/input/input.h"
+#include "services/memory/memory.h"
 #include "services/power/battery.h"
 #include "services/profile/profile_service.h"
 #include "services/storage/storage.h"
 #include "services/storage/persistent_store.h"
 #include "services/update/update_service.h"
+#include "services/time/time_service.h"
 #include "ui/button.h"
 #include "ui/tabs.h"
 #include "ui/text.h"
@@ -36,16 +39,29 @@
 #define ROW_HEIGHT 30
 #define VISIBLE_ROWS 6U
 #define PASSWORD_MASK_MAX 34U
+#define UPDATE_VISIBLE_ROWS 5U
+#define UPDATE_ROW_HEIGHT 28
+#define HOTSPOT_VISIBLE_ROWS 6U
+#define HOTSPOT_ROW_HEIGHT 28
+#define HOTSPOT_REFRESH_INTERVAL_US 5000000LL
 #define UI_WIFI_SETTINGS_STORE_KEY "ui/wifi"
 #define UI_WIFI_SETTINGS_VERSION 1U
 #define UI_WIFI_DEFAULT_RETENTION_SECONDS 90U
 #define UI_WIFI_DEFAULT_RETENTION_DISTANCE_M 150U
 #define DEG_TO_RAD 0.017453292519943295
 #define METERS_PER_DEGREE_LATITUDE 111320.0
+#define EARTH_RADIUS_M 6371000.0
+#define RAD_TO_DEG 57.29577951308232
+#define SCROLLBAR_X 296
+#define SCROLLBAR_WIDTH 22
+#define SCROLLBAR_BUTTON_HEIGHT 22
+#define SCROLLBAR_TRACK_WIDTH 10
+#define SCROLLBAR_MIN_THUMB_HEIGHT 12
 
 typedef enum
 {
     UI_TAB_WIFI = 0,
+    UI_TAB_HOTSPOTS,
     UI_TAB_UPDATES,
     UI_TAB_SYSTEM,
     UI_TAB_COUNT
@@ -54,9 +70,18 @@ typedef enum
 typedef struct
 {
     uint8_t representative_bssid[ 6 ];
-    uint8_t visible_bssid_count;
+    size_t visible_bssid_count;
     bool hidden;
 } wifi_list_row_t;
+
+typedef struct
+{
+    char ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
+    wifi_auth_mode_t auth_mode;
+    size_t representative_index;
+    size_t bssid_count;
+    uint32_t success_count;
+} hotspot_group_t;
 
 typedef struct
 {
@@ -70,18 +95,37 @@ typedef struct
     ui_wifi_settings_t settings;
 } ui_wifi_settings_record_t;
 
-static const char *const tab_labels[] = { "WI-FI", "UPDATES", "SYSTEM" };
+static const char *const tab_labels[] = { "WI-FI", "HOTSPOTS", "UPDATES", "SYSTEM" };
 static ui_tab_t active_tab;
 static bool detail_open;
 static uint8_t selected_bssid[ 6 ];
 static bool selected_bssid_valid;
 static char selected_ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
 static wifi_auth_mode_t selected_auth_mode;
-static wifi_list_row_t wifi_rows[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
+static wifi_list_row_t *wifi_rows;
+static size_t wifi_row_capacity;
 static size_t wifi_count;
 static size_t wifi_scroll_offset;
+static characterization_history_entry_t *hotspot_rows;
+static size_t hotspot_row_capacity;
+static size_t hotspot_count;
+static hotspot_group_t *hotspot_groups;
+static size_t hotspot_group_capacity;
+static size_t hotspot_group_count;
+static size_t hotspot_scroll_offset;
+static bool hotspot_detail_open;
+static size_t hotspot_selected_index;
+static char hotspot_selected_ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
+static wifi_auth_mode_t hotspot_selected_auth_mode;
+static bool hotspot_selection_valid;
+static int64_t hotspot_last_refresh_us;
 static bool settings_open;
 static ui_wifi_settings_t wifi_settings;
+static bool update_builds_open;
+static bool update_build_detail_open;
+static size_t update_selected_build;
+static size_t update_build_scroll_offset;
+static bool update_open_builds_after_check;
 
 static bool credential_editor_open;
 static bool credential_view_open;
@@ -169,6 +213,159 @@ step_setting( uint16_t a_value, const uint16_t *a_options, size_t a_count, int a
     return closest + 1U >= a_count ? a_options[ a_count - 1U ] : a_options[ closest + 1U ];
 }
 
+static bool ensure_hotspot_row_capacity( size_t a_required )
+{
+    if( a_required <= hotspot_row_capacity )
+        return true;
+
+    size_t capacity = 32U;
+    if( 0U < hotspot_row_capacity )
+        capacity = hotspot_row_capacity;
+    while( capacity < a_required )
+    {
+        if( capacity > SIZE_MAX / 2U )
+            return false;
+        capacity *= 2U;
+    }
+
+    characterization_history_entry_t *resized =
+        memory_resize( MEMORY_OWNER_UI, hotspot_rows, capacity, sizeof( *hotspot_rows ) );
+    if( NULL == resized )
+        return false;
+
+    hotspot_rows = resized;
+    hotspot_row_capacity = capacity;
+    return true;
+}
+
+static bool ensure_hotspot_group_capacity( size_t a_required )
+{
+    if( a_required <= hotspot_group_capacity )
+        return true;
+
+    size_t capacity = 16U;
+    if( 0U < hotspot_group_capacity )
+        capacity = hotspot_group_capacity;
+    while( capacity < a_required )
+    {
+        if( capacity > SIZE_MAX / 2U )
+            return false;
+        capacity *= 2U;
+    }
+
+    hotspot_group_t *resized =
+        memory_resize( MEMORY_OWNER_UI, hotspot_groups, capacity, sizeof( *hotspot_groups ) );
+    if( NULL == resized )
+        return false;
+
+    hotspot_groups = resized;
+    hotspot_group_capacity = capacity;
+    return true;
+}
+
+static void rebuild_hotspot_groups( void )
+{
+    hotspot_group_count = 0U;
+    if( 0U == hotspot_count || !ensure_hotspot_group_capacity( hotspot_count ) )
+        return;
+
+    for( size_t index = 0U; index < hotspot_count; ++index )
+    {
+        const characterization_history_entry_t *entry = &hotspot_rows[ index ];
+        size_t group = hotspot_group_count;
+        for( size_t candidate = 0U; candidate < hotspot_group_count; ++candidate )
+        {
+            if( hotspot_groups[ candidate ].auth_mode == entry->auth_mode &&
+                0 == strcmp( hotspot_groups[ candidate ].ssid, entry->ssid ) )
+            {
+                group = candidate;
+                break;
+            }
+        }
+
+        if( group == hotspot_group_count )
+        {
+            hotspot_group_t *created = &hotspot_groups[ hotspot_group_count++ ];
+            memset( created, 0, sizeof( *created ) );
+            snprintf( created->ssid, sizeof( created->ssid ), "%s", entry->ssid );
+            created->auth_mode = entry->auth_mode;
+            created->representative_index = index;
+        }
+
+        ++hotspot_groups[ group ].bssid_count;
+        hotspot_groups[ group ].success_count += entry->success_count;
+    }
+}
+
+static void refresh_hotspots( bool a_force )
+{
+    const int64_t now = esp_timer_get_time();
+    if( !a_force && now - hotspot_last_refresh_us < HOTSPOT_REFRESH_INTERVAL_US )
+        return;
+
+    hotspot_last_refresh_us = now;
+    if( !ensure_hotspot_row_capacity( 32U ) )
+    {
+        hotspot_count = 0U;
+        return;
+    }
+
+    while( true )
+    {
+        size_t count = 0U;
+        if( ESP_OK != characterization_history_list( hotspot_rows, hotspot_row_capacity, &count ) )
+        {
+            hotspot_count = 0U;
+            break;
+        }
+
+        hotspot_count = count;
+        if( count < hotspot_row_capacity )
+            break;
+        if( !ensure_hotspot_row_capacity( hotspot_row_capacity + 1U ) )
+            break;
+    }
+
+    rebuild_hotspot_groups();
+
+    if( hotspot_detail_open && hotspot_selection_valid )
+    {
+        bool found = false;
+        for( size_t index = 0U; index < hotspot_group_count; ++index )
+        {
+            if( hotspot_groups[ index ].auth_mode == hotspot_selected_auth_mode &&
+                0 == strcmp( hotspot_groups[ index ].ssid, hotspot_selected_ssid ) )
+            {
+                hotspot_selected_index = index;
+                found = true;
+                break;
+            }
+        }
+        if( !found )
+        {
+            hotspot_detail_open = false;
+            hotspot_selection_valid = false;
+        }
+    }
+
+    const size_t max_offset = hotspot_group_count > HOTSPOT_VISIBLE_ROWS
+                                  ? hotspot_group_count - HOTSPOT_VISIBLE_ROWS
+                                  : 0U;
+    if( hotspot_scroll_offset > max_offset )
+        hotspot_scroll_offset = max_offset;
+}
+
+static void scroll_hotspots( int a_direction )
+{
+    const size_t max_offset = hotspot_group_count > HOTSPOT_VISIBLE_ROWS
+                                  ? hotspot_group_count - HOTSPOT_VISIBLE_ROWS
+                                  : 0U;
+    if( a_direction < 0 && hotspot_scroll_offset > 0U )
+        --hotspot_scroll_offset;
+    else if( a_direction > 0 && hotspot_scroll_offset < max_offset )
+        ++hotspot_scroll_offset;
+}
+
 static uint16_t status_color( characterization_status_t a_status )
 {
     switch( a_status )
@@ -203,11 +400,54 @@ static const char *status_text( const characterization_ap_view_t *a_ap )
     }
 }
 
+static uint16_t battery_status_color( const battery_status_t *a_battery )
+{
+    if( NULL == a_battery || !a_battery->available || !a_battery->fresh )
+        return HOTSPOTTER_COLOR_MUTED;
+    if( a_battery->percentage <= 15U )
+        return HOTSPOTTER_COLOR_STATUS_RED;
+    if( a_battery->percentage <= 30U )
+        return HOTSPOTTER_COLOR_STATUS_YELLOW;
+    return HOTSPOTTER_COLOR_TEXT;
+}
+
+static void draw_status_bar( void )
+{
+    gps_snapshot_t gps;
+    char text[ 16 ];
+    if( gps_snapshot_get( &gps ) && gps.available )
+    {
+        if( gps.location_valid )
+        {
+            snprintf( text, sizeof( text ), "GPS%u", gps.satellites );
+            ui_draw_text( 176, 10, text, HOTSPOTTER_COLOR_STATUS_GREEN, 1U );
+        }
+        else
+            ui_draw_text( 176, 10, "GPS--", HOTSPOTTER_COLOR_STATUS_YELLOW, 1U );
+    }
+    else
+        ui_draw_text( 176, 10, "GPS X", HOTSPOTTER_COLOR_MUTED, 1U );
+
+    ui_draw_text( 222,
+                  10,
+                  storage_is_available() ? "SD" : "SD X",
+                  storage_is_available() ? HOTSPOTTER_COLOR_STATUS_GREEN : HOTSPOTTER_COLOR_MUTED,
+                  1U );
+
+    battery_status_t battery = { 0 };
+    if( battery_get_status( &battery ) && battery.available )
+        snprintf( text, sizeof( text ), "%u%%", battery.percentage );
+    else
+        snprintf( text, sizeof( text ), "BAT--" );
+    ui_draw_text( 270, 10, text, battery_status_color( &battery ), 1U );
+}
+
 static void draw_header( const char *a_title )
 {
     display_fill_rect( 0, 0, DISPLAY_WIDTH, HEADER_HEIGHT, HOTSPOTTER_COLOR_HEADER );
     display_fill_rect( 0, HEADER_HEIGHT - 1, DISPLAY_WIDTH, 1, HOTSPOTTER_COLOR_BORDER );
     ui_draw_text( 8, 10, a_title, HOTSPOTTER_COLOR_BRAND_GREEN, 1U );
+    draw_status_bar();
 }
 
 static bool better_wifi_representative( const characterization_ap_view_t *a_candidate,
@@ -222,12 +462,39 @@ static bool better_wifi_representative( const characterization_ap_view_t *a_cand
     return a_candidate->rssi_dbm > a_current->rssi_dbm;
 }
 
+static bool ensure_wifi_row_capacity( size_t a_required )
+{
+    if( a_required <= wifi_row_capacity )
+        return true;
+
+    size_t capacity = 16U;
+    if( 0U < wifi_row_capacity )
+        capacity = wifi_row_capacity;
+    while( capacity < a_required )
+    {
+        if( capacity > SIZE_MAX / 2U )
+            return false;
+        capacity *= 2U;
+    }
+
+    wifi_list_row_t *resized =
+        memory_resize( MEMORY_OWNER_UI, wifi_rows, capacity, sizeof( *wifi_rows ) );
+    if( NULL == resized )
+        return false;
+
+    wifi_rows = resized;
+    wifi_row_capacity = capacity;
+    return true;
+}
+
 static void refresh_wifi_count( void )
 {
     wifi_count = 0U;
-    memset( wifi_rows, 0, sizeof( wifi_rows ) );
 
     const size_t ap_count = characterization_service_known_access_point_count();
+    if( !ensure_wifi_row_capacity( 0U < ap_count ? ap_count : 1U ) )
+        return;
+    memset( wifi_rows, 0, wifi_row_capacity * sizeof( *wifi_rows ) );
     for( size_t index = 0U; index < ap_count; ++index )
     {
         const characterization_ap_view_t *ap =
@@ -249,13 +516,11 @@ static void refresh_wifi_count( void )
 
             if( hidden_row == wifi_count )
             {
-                if( wifi_count >= HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS )
-                    continue;
                 wifi_rows[ wifi_count ].hidden = true;
                 wifi_rows[ wifi_count ].visible_bssid_count = 1U;
                 ++wifi_count;
             }
-            else if( wifi_rows[ hidden_row ].visible_bssid_count < UINT8_MAX )
+            else
                 ++wifi_rows[ hidden_row ].visible_bssid_count;
             continue;
         }
@@ -279,8 +544,6 @@ static void refresh_wifi_count( void )
 
         if( group == wifi_count )
         {
-            if( wifi_count >= HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS )
-                continue;
 
             memcpy( wifi_rows[ wifi_count ].representative_bssid,
                     ap->bssid,
@@ -290,8 +553,7 @@ static void refresh_wifi_count( void )
             continue;
         }
 
-        if( wifi_rows[ group ].visible_bssid_count < UINT8_MAX )
-            ++wifi_rows[ group ].visible_bssid_count;
+        ++wifi_rows[ group ].visible_bssid_count;
 
         const characterization_ap_view_t *representative =
             characterization_service_known_access_point_find(
@@ -388,6 +650,70 @@ static void draw_status_dot( int a_x, int a_y, uint16_t a_color )
     display_fill_rect( a_x, a_y, 8, 8, a_color );
 }
 
+static void draw_vertical_scrollbar(
+    size_t a_total, size_t a_visible, size_t a_offset, int a_top, int a_bottom )
+{
+    if( a_total <= a_visible || 0U == a_visible || a_bottom <= a_top )
+        return;
+
+    const ui_button_t up = {
+        SCROLLBAR_X, a_top, SCROLLBAR_WIDTH, SCROLLBAR_BUTTON_HEIGHT, "^", true };
+    const ui_button_t down = { SCROLLBAR_X,
+                               a_bottom - SCROLLBAR_BUTTON_HEIGHT,
+                               SCROLLBAR_WIDTH,
+                               SCROLLBAR_BUTTON_HEIGHT,
+                               "v",
+                               true };
+    ui_button_draw( &up );
+    ui_button_draw( &down );
+
+    const int track_top = a_top + SCROLLBAR_BUTTON_HEIGHT + 2;
+    const int track_bottom = a_bottom - SCROLLBAR_BUTTON_HEIGHT - 2;
+    const int track_height = track_bottom - track_top;
+    if( track_height <= 0 )
+        return;
+
+    const int track_x = SCROLLBAR_X + ( SCROLLBAR_WIDTH - SCROLLBAR_TRACK_WIDTH ) / 2;
+    display_fill_rect(
+        track_x, track_top, SCROLLBAR_TRACK_WIDTH, track_height, HOTSPOTTER_COLOR_SURFACE_ALT );
+
+    int thumb_height = (int)( (size_t)track_height * a_visible / a_total );
+    if( thumb_height < SCROLLBAR_MIN_THUMB_HEIGHT )
+        thumb_height = SCROLLBAR_MIN_THUMB_HEIGHT;
+    if( thumb_height > track_height )
+        thumb_height = track_height;
+
+    const size_t max_offset = a_total - a_visible;
+    const int travel = track_height - thumb_height;
+    const int thumb_y =
+        track_top + ( 0U == max_offset ? 0 : (int)( (size_t)travel * a_offset / max_offset ) );
+
+    display_fill_rect(
+        track_x, thumb_y, SCROLLBAR_TRACK_WIDTH, thumb_height, HOTSPOTTER_COLOR_BRAND_GREEN );
+}
+
+static int vertical_scrollbar_hit(
+    size_t a_total, size_t a_visible, int a_top, int a_bottom, uint16_t a_x, uint16_t a_y )
+{
+    if( a_total <= a_visible || 0U == a_visible )
+        return 0;
+
+    const ui_button_t up = {
+        SCROLLBAR_X, a_top, SCROLLBAR_WIDTH, SCROLLBAR_BUTTON_HEIGHT, "^", true };
+    const ui_button_t down = { SCROLLBAR_X,
+                               a_bottom - SCROLLBAR_BUTTON_HEIGHT,
+                               SCROLLBAR_WIDTH,
+                               SCROLLBAR_BUTTON_HEIGHT,
+                               "v",
+                               true };
+
+    if( ui_button_hit( &up, a_x, a_y ) )
+        return -1;
+    if( ui_button_hit( &down, a_x, a_y ) )
+        return 1;
+    return 0;
+}
+
 static void draw_wifi_list( void )
 {
     draw_header( "HOTSPOTTER" );
@@ -400,7 +726,7 @@ static void draw_wifi_list( void )
         int y = TAB_BOTTOM + (int)( row * ROW_HEIGHT );
         display_fill_rect( 0,
                            y,
-                           DISPLAY_WIDTH,
+                           SCROLLBAR_X - 2,
                            ROW_HEIGHT - 1,
                            0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
                                           : HOTSPOTTER_COLOR_SURFACE_ALT );
@@ -423,7 +749,7 @@ static void draw_wifi_list( void )
 
         draw_status_dot( 8, y + 10, status_color( ap->status ) );
 
-        char name[ 25 ];
+        char name[ 32 ];
         if( list_row->visible_bssid_count > 1U )
             snprintf( name,
                       sizeof( name ),
@@ -450,18 +776,9 @@ static void draw_wifi_list( void )
 
     if( 0U == wifi_count )
         ui_draw_text( 64, 112, "LOOKING FOR ACCESS POINTS", HOTSPOTTER_COLOR_MUTED, 1U );
-    else if( wifi_count > VISIBLE_ROWS )
-    {
-        char range[ 24 ];
-        const size_t end = wifi_scroll_offset + visible;
-        snprintf( range,
-                  sizeof( range ),
-                  "%u-%u/%u",
-                  (unsigned)( wifi_scroll_offset + 1U ),
-                  (unsigned)end,
-                  (unsigned)wifi_count );
-        ui_draw_text( 270, 12, range, HOTSPOTTER_COLOR_MUTED, 1U );
-    }
+    else
+        draw_vertical_scrollbar(
+            wifi_count, VISIBLE_ROWS, wifi_scroll_offset, TAB_BOTTOM, DISPLAY_HEIGHT );
 }
 
 static void begin_credential_editor( const characterization_ap_view_t *a_ap )
@@ -622,7 +939,7 @@ static void draw_wifi_detail( void )
     snprintf( line, sizeof( line ), "SSID: %.44s", '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
     ui_draw_text( 10, 66, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
-    uint8_t visible_bssid_count = 1U;
+    size_t visible_bssid_count = 1U;
     for( size_t row = 0U; row < wifi_count; ++row )
     {
         if( !wifi_rows[ row ].hidden &&
@@ -637,7 +954,7 @@ static void draw_wifi_detail( void )
         snprintf( line,
                   sizeof( line ),
                   "PREFERRED BSSID (%u APs): %02X:%02X:%02X:%02X:%02X:%02X",
-                  visible_bssid_count,
+                  (unsigned)visible_bssid_count,
                   ap->bssid[ 0 ],
                   ap->bssid[ 1 ],
                   ap->bssid[ 2 ],
@@ -695,6 +1012,262 @@ static void draw_wifi_detail( void )
     ui_button_draw( &action );
 }
 
+static bool hotspot_distance_and_direction( const gps_snapshot_t *a_gps,
+                                            const characterization_history_entry_t *a_entry,
+                                            double *a_distance_m,
+                                            const char **a_direction )
+{
+    static const char *const directions[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+
+    if( NULL == a_gps || NULL == a_entry || NULL == a_distance_m || NULL == a_direction ||
+        !a_gps->location_valid || !a_entry->location_valid )
+        return false;
+
+    const double latitude1 = a_gps->latitude_deg * DEG_TO_RAD;
+    const double latitude2 = a_entry->centroid_latitude_deg * DEG_TO_RAD;
+    const double delta_latitude =
+        ( a_entry->centroid_latitude_deg - a_gps->latitude_deg ) * DEG_TO_RAD;
+    const double delta_longitude =
+        ( a_entry->centroid_longitude_deg - a_gps->longitude_deg ) * DEG_TO_RAD;
+
+    const double sin_half_latitude = sin( delta_latitude * 0.5 );
+    const double sin_half_longitude = sin( delta_longitude * 0.5 );
+    const double haversine =
+        sin_half_latitude * sin_half_latitude +
+        cos( latitude1 ) * cos( latitude2 ) * sin_half_longitude * sin_half_longitude;
+    const double arc = 2.0 * atan2( sqrt( haversine ), sqrt( 1.0 - haversine ) );
+    *a_distance_m = EARTH_RADIUS_M * arc;
+
+    double bearing = atan2( sin( delta_longitude ) * cos( latitude2 ),
+                            cos( latitude1 ) * sin( latitude2 ) -
+                                sin( latitude1 ) * cos( latitude2 ) * cos( delta_longitude ) ) *
+                     RAD_TO_DEG;
+    if( bearing < 0.0 )
+        bearing += 360.0;
+
+    const unsigned direction_index = (unsigned)( ( bearing + 22.5 ) / 45.0 ) % 8U;
+    *a_direction = directions[ direction_index ];
+    return true;
+}
+
+static void format_hotspot_distance( char *a_buffer,
+                                     size_t a_capacity,
+                                     double a_distance_m,
+                                     const char *a_direction )
+{
+    if( NULL == a_buffer || 0U == a_capacity || NULL == a_direction )
+        return;
+
+    if( a_distance_m < 1000.0 )
+        snprintf( a_buffer, a_capacity, "%.0fm %s", a_distance_m, a_direction );
+    else if( a_distance_m < 10000.0 )
+        snprintf( a_buffer, a_capacity, "%.1fkm %s", a_distance_m / 1000.0, a_direction );
+    else
+        snprintf( a_buffer, a_capacity, "%.0fkm %s", a_distance_m / 1000.0, a_direction );
+}
+
+static const characterization_history_entry_t *
+hotspot_group_nearest_entry( const hotspot_group_t *a_group,
+                             const gps_snapshot_t *a_gps,
+                             double *a_distance_m,
+                             const char **a_direction )
+{
+    if( NULL == a_group )
+        return NULL;
+
+    const characterization_history_entry_t *nearest =
+        &hotspot_rows[ a_group->representative_index ];
+    if( NULL == a_gps || !a_gps->location_valid )
+        return nearest;
+
+    double nearest_distance = 0.0;
+    const char *nearest_direction = NULL;
+    bool have_distance = false;
+    for( size_t index = 0U; index < hotspot_count; ++index )
+    {
+        const characterization_history_entry_t *entry = &hotspot_rows[ index ];
+        if( entry->auth_mode != a_group->auth_mode || 0 != strcmp( entry->ssid, a_group->ssid ) )
+            continue;
+
+        double distance = 0.0;
+        const char *direction = NULL;
+        if( !hotspot_distance_and_direction( a_gps, entry, &distance, &direction ) )
+            continue;
+        if( !have_distance || distance < nearest_distance )
+        {
+            nearest = entry;
+            nearest_distance = distance;
+            nearest_direction = direction;
+            have_distance = true;
+        }
+    }
+
+    if( have_distance )
+    {
+        if( NULL != a_distance_m )
+            *a_distance_m = nearest_distance;
+        if( NULL != a_direction )
+            *a_direction = nearest_direction;
+    }
+    return nearest;
+}
+
+static void draw_hotspots( void )
+{
+    draw_header( "HOTSPOTTER" );
+    ui_tabs_draw( tab_labels, UI_TAB_COUNT, active_tab );
+
+    if( !characterization_history_is_available() )
+    {
+        ui_draw_text( 66, 118, "SD HISTORY UNAVAILABLE", HOTSPOTTER_COLOR_MUTED, 1U );
+        return;
+    }
+
+    if( 0U == hotspot_group_count )
+    {
+        ui_draw_text( 72, 118, "NO KNOWN HOTSPOTS", HOTSPOTTER_COLOR_MUTED, 1U );
+        return;
+    }
+
+    gps_snapshot_t gps = { 0 };
+    const bool current_location_valid = gps_snapshot_get( &gps ) && gps.location_valid;
+
+    const size_t visible = hotspot_group_count - hotspot_scroll_offset < HOTSPOT_VISIBLE_ROWS
+                               ? hotspot_group_count - hotspot_scroll_offset
+                               : HOTSPOT_VISIBLE_ROWS;
+    for( size_t row = 0U; row < visible; ++row )
+    {
+        const size_t index = hotspot_scroll_offset + row;
+        const hotspot_group_t *group = &hotspot_groups[ index ];
+        const characterization_history_entry_t *entry =
+            &hotspot_rows[ group->representative_index ];
+        const int y = TAB_BOTTOM + (int)( row * HOTSPOT_ROW_HEIGHT );
+
+        display_fill_rect( 6,
+                           y,
+                           SCROLLBAR_X - 10,
+                           HOTSPOT_ROW_HEIGHT - 2,
+                           0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
+                                          : HOTSPOTTER_COLOR_SURFACE_ALT );
+
+        ui_draw_text( 12,
+                      y + 8,
+                      CHARACTERIZATION_STATUS_GREEN == entry->status ? "GREEN" : "YELLOW",
+                      status_color( (characterization_status_t)entry->status ),
+                      1U );
+
+        char line[ 34 ];
+        snprintf( line, sizeof( line ), "%.20s", entry->ssid );
+        ui_draw_text( 66, y + 8, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+        double distance_m = 0.0;
+        const char *direction = NULL;
+        if( current_location_valid )
+        {
+            (void)hotspot_group_nearest_entry( group, &gps, &distance_m, &direction );
+            if( NULL != direction )
+            {
+                format_hotspot_distance( line, sizeof( line ), distance_m, direction );
+                ui_draw_text( 198, y + 8, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+            }
+        }
+
+        snprintf( line, sizeof( line ), "%u AP", (unsigned)group->bssid_count );
+        ui_draw_text( 264, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
+    }
+
+    draw_vertical_scrollbar( hotspot_group_count,
+                             HOTSPOT_VISIBLE_ROWS,
+                             hotspot_scroll_offset,
+                             TAB_BOTTOM,
+                             DISPLAY_HEIGHT );
+}
+
+static void draw_hotspot_detail( void )
+{
+    display_clear( HOTSPOTTER_COLOR_BACKGROUND );
+    draw_header( "HOTSPOT" );
+
+    if( hotspot_selected_index >= hotspot_group_count )
+    {
+        hotspot_detail_open = false;
+        return;
+    }
+
+    const hotspot_group_t *group = &hotspot_groups[ hotspot_selected_index ];
+    const characterization_history_entry_t *entry = &hotspot_rows[ group->representative_index ];
+    char line[ 80 ];
+
+    snprintf( line, sizeof( line ), "SSID: %.32s", entry->ssid );
+    ui_draw_text( 12, 42, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    snprintf( line,
+              sizeof( line ),
+              "BSSID: %02X:%02X:%02X:%02X:%02X:%02X",
+              entry->bssid[ 0 ],
+              entry->bssid[ 1 ],
+              entry->bssid[ 2 ],
+              entry->bssid[ 3 ],
+              entry->bssid[ 4 ],
+              entry->bssid[ 5 ] );
+    ui_draw_text( 12, 64, line, HOTSPOTTER_COLOR_MUTED, 1U );
+
+    snprintf( line,
+              sizeof( line ),
+              "STATUS: %s   APS: %u",
+              CHARACTERIZATION_STATUS_GREEN == entry->status ? "GREEN" : "YELLOW",
+              (unsigned)group->bssid_count );
+    ui_draw_text( 12, 86, line, status_color( (characterization_status_t)entry->status ), 1U );
+
+    snprintf( line,
+              sizeof( line ),
+              "SUCCESSES: %lu   LAST RSSI: %d dBm",
+              (unsigned long)group->success_count,
+              entry->rssi_last );
+    ui_draw_text( 12, 108, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    char timestamp[ 32 ];
+    if( 0 < entry->validated_at && time_service_format_iso8601_utc( (time_t)entry->validated_at,
+                                                                    timestamp,
+                                                                    sizeof( timestamp ) ) )
+        snprintf( line, sizeof( line ), "VALIDATED: %.24s", timestamp );
+    else
+        snprintf( line, sizeof( line ), "VALIDATED: unknown" );
+    ui_draw_text( 12, 130, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    gps_snapshot_t gps = { 0 };
+    double distance_m = 0.0;
+    const char *direction = NULL;
+    if( gps_snapshot_get( &gps ) && gps.location_valid )
+    {
+        entry = hotspot_group_nearest_entry( group, &gps, &distance_m, &direction );
+    }
+    if( NULL != direction )
+    {
+        char distance[ 24 ];
+        format_hotspot_distance( distance, sizeof( distance ), distance_m, direction );
+        snprintf( line, sizeof( line ), "DISTANCE: %s", distance );
+        ui_draw_text( 12, 152, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+    }
+    else if( entry->location_valid )
+        ui_draw_text( 12, 152, "DISTANCE: current GPS unavailable", HOTSPOTTER_COLOR_MUTED, 1U );
+    else
+        ui_draw_text( 12, 152, "DISTANCE: no GPS history", HOTSPOTTER_COLOR_MUTED, 1U );
+
+    if( entry->location_valid )
+    {
+        snprintf( line,
+                  sizeof( line ),
+                  "CENTER: %.5f, %.5f",
+                  entry->centroid_latitude_deg,
+                  entry->centroid_longitude_deg );
+        ui_draw_text( 12, 170, line, HOTSPOTTER_COLOR_MUTED, 1U );
+    }
+
+    const ui_button_t back = { 18, 190, 116, 36, "BACK", true };
+    ui_button_draw( &back );
+}
+
 static const char *update_state_text( update_state_t a_state )
 {
     switch( a_state )
@@ -709,14 +1282,42 @@ static const char *update_state_text( update_state_t a_state )
             return "UPDATE AVAILABLE";
         case UPDATE_STATE_DOWNLOADING:
             return "DOWNLOADING";
-        case UPDATE_STATE_READY_TO_REBOOT:
-            return "READY TO REBOOT";
+        case UPDATE_STATE_VERIFYING:
+            return "VERIFYING";
+        case UPDATE_STATE_REBOOTING:
+            return "REBOOTING";
         case UPDATE_STATE_FAILED:
-            return "UPDATE CHECK FAILED";
+            return "UPDATE FAILED";
         case UPDATE_STATE_IDLE:
         default:
             return "IDLE";
     }
+}
+
+static bool update_active( update_state_t a_state )
+{
+    return UPDATE_STATE_WAITING_FOR_NETWORK == a_state || UPDATE_STATE_CHECKING == a_state ||
+           UPDATE_STATE_DOWNLOADING == a_state || UPDATE_STATE_VERIFYING == a_state ||
+           UPDATE_STATE_REBOOTING == a_state;
+}
+
+static const char *
+update_build_source( const update_build_info_t *a_build, char *a_buffer, size_t a_capacity )
+{
+    if( NULL == a_build || NULL == a_buffer || 0U == a_capacity )
+        return "";
+
+    if( UPDATE_BUILD_MAIN == a_build->kind )
+        snprintf( a_buffer, a_capacity, "MAIN" );
+    else if( UPDATE_BUILD_PULL_REQUEST == a_build->kind )
+        snprintf( a_buffer, a_capacity, "PR #%ld", (long)a_build->pull_request );
+    else if( a_build->draft )
+        snprintf( a_buffer, a_capacity, "DRAFT" );
+    else if( a_build->prerelease )
+        snprintf( a_buffer, a_capacity, "PRERELEASE" );
+    else
+        snprintf( a_buffer, a_capacity, "RELEASE" );
+    return a_buffer;
 }
 
 static void draw_updates( void )
@@ -726,13 +1327,14 @@ static void draw_updates( void )
 
     update_status_t update;
     update_service_status( &update );
+    const bool active = update_active( update.state );
 
-    char line[ 64 ];
+    char line[ 72 ];
     snprintf( line, sizeof( line ), "CURRENT: %.30s", update.current_version );
-    ui_draw_text( 18, 82, line, HOTSPOTTER_COLOR_TEXT, 1U );
+    ui_draw_text( 18, 76, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     ui_draw_text( 18,
-                  106,
+                  98,
                   update_state_text( update.state ),
                   UPDATE_STATE_AVAILABLE == update.state ? HOTSPOTTER_COLOR_BRAND_YELLOW
                                                          : HOTSPOTTER_COLOR_BRAND_GREEN,
@@ -741,19 +1343,128 @@ static void draw_updates( void )
     if( UPDATE_STATE_AVAILABLE == update.state )
     {
         snprintf( line, sizeof( line ), "AVAILABLE: %.28s", update.available_version );
-        ui_draw_text( 18, 128, line, HOTSPOTTER_COLOR_TEXT, 1U );
+        ui_draw_text( 18, 120, line, HOTSPOTTER_COLOR_TEXT, 1U );
     }
     else if( UPDATE_STATE_WAITING_FOR_NETWORK == update.state )
+        ui_draw_text( 18, 120, "Selecting characterized network", HOTSPOTTER_COLOR_MUTED, 1U );
+    else if( UPDATE_STATE_DOWNLOADING == update.state && 0U < update.expected_bytes )
     {
-        ui_draw_text( 18, 128, "Selecting best characterized network", HOTSPOTTER_COLOR_MUTED, 1U );
-        ui_draw_text( 18, 145, "User-added networks are preferred", HOTSPOTTER_COLOR_MUTED, 1U );
+        const unsigned percent =
+            (unsigned)( (uint64_t)update.bytes_downloaded * 100U / update.expected_bytes );
+        snprintf( line,
+                  sizeof( line ),
+                  "%u%%  %lu / %lu KB",
+                  percent,
+                  (unsigned long)( update.bytes_downloaded / 1024U ),
+                  (unsigned long)( update.expected_bytes / 1024U ) );
+        ui_draw_text( 18, 120, line, HOTSPOTTER_COLOR_TEXT, 1U );
+    }
+    else if( UPDATE_STATE_FAILED == update.state )
+    {
+        snprintf( line, sizeof( line ), "%s", esp_err_to_name( update.error ) );
+        ui_draw_text( 18, 120, line, HOTSPOTTER_COLOR_STATUS_RED, 1U );
     }
 
-    const bool active = UPDATE_STATE_WAITING_FOR_NETWORK == update.state ||
-                        UPDATE_STATE_CHECKING == update.state ||
-                        UPDATE_STATE_DOWNLOADING == update.state;
-    const ui_button_t check = { 18, 184, 284, 40, "CHECK FOR UPDATES", !active };
-    ui_button_draw( &check );
+    if( UPDATE_STATE_AVAILABLE == update.state && !active )
+    {
+        const ui_button_t check = { 10, 184, 92, 40, "CHECK", true };
+        const ui_button_t builds = { 112, 184, 92, 40, "BUILDS", update.catalog_ready };
+        const ui_button_t install = { 214, 184, 96, 40, "INSTALL", true };
+        ui_button_draw( &check );
+        ui_button_draw( &builds );
+        ui_button_draw( &install );
+    }
+    else
+    {
+        const ui_button_t check = { 18, 184, 136, 40, "CHECK", !active };
+        const ui_button_t builds = { 166, 184, 136, 40, "BUILDS", !active };
+        ui_button_draw( &check );
+        ui_button_draw( &builds );
+    }
+}
+
+static void draw_update_builds( void )
+{
+    display_clear( HOTSPOTTER_COLOR_BACKGROUND );
+    draw_header( "OTA BUILDS" );
+
+    update_status_t update;
+    update_service_status( &update );
+    char line[ 72 ];
+    snprintf( line, sizeof( line ), "CURRENT: %.30s", update.current_version );
+    ui_draw_text( 12, 38, line, HOTSPOTTER_COLOR_MUTED, 1U );
+
+    const size_t count = update_service_build_count();
+    const size_t max_offset = count > UPDATE_VISIBLE_ROWS ? count - UPDATE_VISIBLE_ROWS : 0U;
+    if( update_build_scroll_offset > max_offset )
+        update_build_scroll_offset = max_offset;
+
+    const size_t visible = count - update_build_scroll_offset < UPDATE_VISIBLE_ROWS
+                               ? count - update_build_scroll_offset
+                               : UPDATE_VISIBLE_ROWS;
+    for( size_t row = 0U; row < visible; ++row )
+    {
+        const size_t index = update_build_scroll_offset + row;
+        update_build_info_t build;
+        if( !update_service_build_at( index, &build ) )
+            continue;
+
+        const int y = 54 + (int)( row * UPDATE_ROW_HEIGHT );
+        display_fill_rect( 8,
+                           y,
+                           SCROLLBAR_X - 12,
+                           UPDATE_ROW_HEIGHT - 2,
+                           0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
+                                          : HOTSPOTTER_COLOR_SURFACE_ALT );
+
+        char source[ 18 ];
+        update_build_source( &build, source, sizeof( source ) );
+        ui_draw_text( 14, y + 8, source, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+        snprintf( line, sizeof( line ), "%.24s", build.version );
+        ui_draw_text( 92, y + 8, line, HOTSPOTTER_COLOR_TEXT, 1U );
+    }
+
+    if( 0U == count )
+        ui_draw_text( 68, 110, "NO COMPATIBLE BUILDS", HOTSPOTTER_COLOR_MUTED, 1U );
+
+    const ui_button_t back = { 12, 204, 82, 28, "BACK", true };
+    ui_button_draw( &back );
+
+    draw_vertical_scrollbar( count, UPDATE_VISIBLE_ROWS, update_build_scroll_offset, 54, 198 );
+}
+
+static void draw_update_build_detail( void )
+{
+    display_clear( HOTSPOTTER_COLOR_BACKGROUND );
+    draw_header( "OTA BUILD" );
+
+    update_build_info_t build;
+    if( !update_service_build_at( update_selected_build, &build ) )
+    {
+        update_build_detail_open = false;
+        update_builds_open = true;
+        return;
+    }
+
+    char line[ 96 ];
+    char source[ 18 ];
+    update_build_source( &build, source, sizeof( source ) );
+    snprintf( line, sizeof( line ), "SOURCE: %s", source );
+    ui_draw_text( 12, 52, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+
+    snprintf( line, sizeof( line ), "VERSION: %.30s", build.version );
+    ui_draw_text( 12, 76, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    snprintf( line, sizeof( line ), "LABEL: %.42s", build.label );
+    ui_draw_text( 12, 100, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+    snprintf( line, sizeof( line ), "COMMIT: %.12s", build.commit );
+    ui_draw_text( 12, 124, line, HOTSPOTTER_COLOR_MUTED, 1U );
+
+    const ui_button_t back = { 18, 184, 116, 40, "BACK", true };
+    const ui_button_t install = { 166, 184, 136, 40, "INSTALL", true };
+    ui_button_draw( &back );
+    ui_button_draw( &install );
 }
 
 static void draw_setting_row( int a_y, const char *a_label, const char *a_value )
@@ -955,7 +1666,13 @@ static void draw_system( void )
 static void render( void )
 {
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
-    if( settings_open )
+    if( hotspot_detail_open )
+        draw_hotspot_detail();
+    else if( update_build_detail_open )
+        draw_update_build_detail();
+    else if( update_builds_open )
+        draw_update_builds();
+    else if( settings_open )
         draw_settings();
     else if( credential_editor_open )
         draw_credential_editor();
@@ -965,6 +1682,8 @@ static void render( void )
         draw_wifi_detail();
     else if( UI_TAB_WIFI == active_tab )
         draw_wifi_list();
+    else if( UI_TAB_HOTSPOTS == active_tab )
+        draw_hotspots();
     else if( UI_TAB_UPDATES == active_tab )
         draw_updates();
     else
@@ -989,6 +1708,73 @@ static void handle_credential_tap( uint16_t a_x, uint16_t a_y )
 
 static void handle_tap( uint16_t a_x, uint16_t a_y )
 {
+    if( hotspot_detail_open )
+    {
+        const ui_button_t back = { 18, 190, 116, 36, "BACK", true };
+        if( ui_button_hit( &back, a_x, a_y ) )
+        {
+            hotspot_detail_open = false;
+            hotspot_selection_valid = false;
+        }
+        return;
+    }
+
+    if( update_build_detail_open )
+    {
+        const ui_button_t back = { 18, 184, 116, 40, "BACK", true };
+        const ui_button_t install = { 166, 184, 136, 40, "INSTALL", true };
+        if( ui_button_hit( &back, a_x, a_y ) )
+        {
+            update_build_detail_open = false;
+            update_builds_open = true;
+        }
+        else if( ui_button_hit( &install, a_x, a_y ) )
+        {
+            if( ESP_OK == update_service_install_build( update_selected_build ) )
+            {
+                update_build_detail_open = false;
+                update_builds_open = false;
+            }
+        }
+        return;
+    }
+
+    if( update_builds_open )
+    {
+        const ui_button_t back = { 12, 204, 82, 28, "BACK", true };
+        if( ui_button_hit( &back, a_x, a_y ) )
+        {
+            update_builds_open = false;
+            return;
+        }
+
+        const size_t count = update_service_build_count();
+        const int scroll = vertical_scrollbar_hit( count, UPDATE_VISIBLE_ROWS, 54, 198, a_x, a_y );
+        if( 0 != scroll )
+        {
+            const size_t max_offset =
+                count > UPDATE_VISIBLE_ROWS ? count - UPDATE_VISIBLE_ROWS : 0U;
+            if( scroll < 0 && update_build_scroll_offset > 0U )
+                --update_build_scroll_offset;
+            else if( scroll > 0 && update_build_scroll_offset < max_offset )
+                ++update_build_scroll_offset;
+            return;
+        }
+
+        if( a_y >= 54 && a_y < 54 + UPDATE_VISIBLE_ROWS * UPDATE_ROW_HEIGHT )
+        {
+            const size_t row = ( a_y - 54 ) / UPDATE_ROW_HEIGHT;
+            const size_t index = update_build_scroll_offset + row;
+            if( index < update_service_build_count() )
+            {
+                update_selected_build = index;
+                update_builds_open = false;
+                update_build_detail_open = true;
+            }
+        }
+        return;
+    }
+
     if( settings_open )
     {
         handle_settings_tap( a_x, a_y );
@@ -1052,16 +1838,34 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     size_t tab = ui_tabs_hit( UI_TAB_COUNT, a_x, a_y );
     if( tab < UI_TAB_COUNT )
     {
+        const ui_tab_t previous = active_tab;
         active_tab = (ui_tab_t)tab;
+        if( UI_TAB_UPDATES == previous && UI_TAB_UPDATES != active_tab )
+        {
+            (void)update_service_cancel();
+            update_builds_open = false;
+            update_build_detail_open = false;
+            update_open_builds_after_check = false;
+        }
         connectivity_service_set_visible( CONNECTIVITY_CLIENT_CHARACTERIZATION,
                                           UI_TAB_WIFI == active_tab );
         connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE,
                                           UI_TAB_UPDATES == active_tab );
+        if( UI_TAB_HOTSPOTS == active_tab )
+            refresh_hotspots( true );
         return;
     }
 
     if( UI_TAB_WIFI == active_tab && a_y >= TAB_BOTTOM )
     {
+        const int scroll = vertical_scrollbar_hit(
+            wifi_count, VISIBLE_ROWS, TAB_BOTTOM, DISPLAY_HEIGHT, a_x, a_y );
+        if( 0 != scroll )
+        {
+            scroll_wifi_list( scroll );
+            return;
+        }
+
         size_t row = ( a_y - TAB_BOTTOM ) / ROW_HEIGHT;
         if( row < VISIBLE_ROWS && wifi_scroll_offset + row < wifi_count )
         {
@@ -1078,11 +1882,66 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             detail_open = true;
         }
     }
+    else if( UI_TAB_HOTSPOTS == active_tab && a_y >= TAB_BOTTOM )
+    {
+        const int scroll = vertical_scrollbar_hit(
+            hotspot_group_count, HOTSPOT_VISIBLE_ROWS, TAB_BOTTOM, DISPLAY_HEIGHT, a_x, a_y );
+        if( 0 != scroll )
+        {
+            scroll_hotspots( scroll );
+            return;
+        }
+
+        const size_t row = ( a_y - TAB_BOTTOM ) / HOTSPOT_ROW_HEIGHT;
+        const size_t index = hotspot_scroll_offset + row;
+        if( row < HOTSPOT_VISIBLE_ROWS && index < hotspot_group_count )
+        {
+            const hotspot_group_t *group = &hotspot_groups[ index ];
+            hotspot_selected_index = index;
+            snprintf( hotspot_selected_ssid, sizeof( hotspot_selected_ssid ), "%s", group->ssid );
+            hotspot_selected_auth_mode = group->auth_mode;
+            hotspot_selection_valid = true;
+            hotspot_detail_open = true;
+        }
+    }
     else if( UI_TAB_UPDATES == active_tab )
     {
-        const ui_button_t check = { 18, 184, 284, 40, "CHECK FOR UPDATES", true };
-        if( ui_button_hit( &check, a_x, a_y ) )
-            (void)update_service_check();
+        update_status_t update;
+        update_service_status( &update );
+        if( update_active( update.state ) )
+            return;
+
+        if( UPDATE_STATE_AVAILABLE == update.state )
+        {
+            const ui_button_t check = { 10, 184, 92, 40, "CHECK", true };
+            const ui_button_t builds = { 112, 184, 92, 40, "BUILDS", update.catalog_ready };
+            const ui_button_t install = { 214, 184, 96, 40, "INSTALL", true };
+            if( ui_button_hit( &check, a_x, a_y ) )
+                (void)update_service_check();
+            else if( ui_button_hit( &builds, a_x, a_y ) )
+            {
+                if( update.catalog_ready )
+                    update_builds_open = true;
+                else if( ESP_OK == update_service_check() )
+                    update_open_builds_after_check = true;
+            }
+            else if( ui_button_hit( &install, a_x, a_y ) )
+                (void)update_service_install_available();
+        }
+        else
+        {
+            const ui_button_t check = { 18, 184, 136, 40, "CHECK", true };
+            const ui_button_t builds = { 166, 184, 136, 40, "BUILDS", true };
+            if( ui_button_hit( &check, a_x, a_y ) )
+                (void)update_service_check();
+            else if( ui_button_hit( &builds, a_x, a_y ) )
+            {
+                if( update.catalog_ready )
+                    update_builds_open = true;
+                else if( ESP_OK == update_service_check() )
+                    update_open_builds_after_check = true;
+            }
+        }
     }
     else if( UI_TAB_SYSTEM == active_tab )
     {
@@ -1096,6 +1955,39 @@ static void handle_input_event( const input_event_t *a_event )
 {
     if( NULL == a_event )
         return;
+
+    if( hotspot_detail_open )
+    {
+        if( INPUT_BACK == a_event->type )
+        {
+            hotspot_detail_open = false;
+            hotspot_selection_valid = false;
+        }
+        return;
+    }
+
+    if( update_build_detail_open )
+    {
+        if( INPUT_BACK == a_event->type )
+        {
+            update_build_detail_open = false;
+            update_builds_open = true;
+        }
+        return;
+    }
+
+    if( update_builds_open )
+    {
+        const size_t count = update_service_build_count();
+        const size_t max_offset = count > UPDATE_VISIBLE_ROWS ? count - UPDATE_VISIBLE_ROWS : 0U;
+        if( INPUT_BACK == a_event->type )
+            update_builds_open = false;
+        else if( INPUT_UP == a_event->type && update_build_scroll_offset > 0U )
+            --update_build_scroll_offset;
+        else if( INPUT_DOWN == a_event->type && update_build_scroll_offset < max_offset )
+            ++update_build_scroll_offset;
+        return;
+    }
 
     if( settings_open )
     {
@@ -1112,6 +2004,13 @@ static void handle_input_event( const input_event_t *a_event )
                 scroll_wifi_list( -1 );
             else if( INPUT_DOWN == a_event->type )
                 scroll_wifi_list( 1 );
+        }
+        else if( UI_TAB_HOTSPOTS == active_tab )
+        {
+            if( INPUT_UP == a_event->type )
+                scroll_hotspots( -1 );
+            else if( INPUT_DOWN == a_event->type )
+                scroll_hotspots( 1 );
         }
         return;
     }
@@ -1155,6 +2054,24 @@ esp_err_t hotspotter_ui_init( void )
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_CHARACTERIZATION, true );
     connectivity_service_set_visible( CONNECTIVITY_CLIENT_UPDATE, false );
     detail_open = false;
+    hotspot_detail_open = false;
+    hotspot_rows = NULL;
+    hotspot_row_capacity = 0U;
+    hotspot_groups = NULL;
+    hotspot_group_capacity = 0U;
+    hotspot_group_count = 0U;
+    hotspot_selected_index = 0U;
+    memset( hotspot_selected_ssid, 0, sizeof( hotspot_selected_ssid ) );
+    hotspot_selected_auth_mode = WIFI_AUTH_OPEN;
+    hotspot_selection_valid = false;
+    hotspot_scroll_offset = 0U;
+    hotspot_count = 0U;
+    hotspot_last_refresh_us = 0LL;
+    update_builds_open = false;
+    update_build_detail_open = false;
+    update_selected_build = 0U;
+    update_build_scroll_offset = 0U;
+    update_open_builds_after_check = false;
     settings_open = false;
     credential_editor_open = false;
     credential_view_open = false;
@@ -1162,9 +2079,12 @@ esp_err_t hotspotter_ui_init( void )
     selected_bssid_valid = false;
     memset( selected_ssid, 0, sizeof( selected_ssid ) );
     selected_auth_mode = WIFI_AUTH_OPEN;
+    wifi_rows = NULL;
+    wifi_row_capacity = 0U;
     wifi_scroll_offset = 0U;
     load_wifi_settings();
     refresh_wifi_count();
+    refresh_hotspots( true );
     render();
     return ESP_OK;
 }
@@ -1173,6 +2093,22 @@ void hotspotter_ui_poll( void )
 {
     refresh_wifi_count();
     close_stale_wifi_views();
+    if( UI_TAB_HOTSPOTS == active_tab )
+        refresh_hotspots( false );
+
+    if( update_open_builds_after_check )
+    {
+        update_status_t update;
+        update_service_status( &update );
+        if( update.catalog_ready && !update_active( update.state ) )
+        {
+            update_open_builds_after_check = false;
+            update_build_scroll_offset = 0U;
+            update_builds_open = true;
+        }
+        else if( UPDATE_STATE_FAILED == update.state )
+            update_open_builds_after_check = false;
+    }
 
     input_event_t input_event;
     while( input_get( &input_event ) )
@@ -1183,6 +2119,23 @@ void hotspotter_ui_poll( void )
     {
         if( GESTURE_TAP == gesture.type )
             handle_tap( gesture.end_x, gesture.end_y );
+        else if( update_builds_open )
+        {
+            const size_t count = update_service_build_count();
+            const size_t max_offset =
+                count > UPDATE_VISIBLE_ROWS ? count - UPDATE_VISIBLE_ROWS : 0U;
+            if( GESTURE_SWIPE_UP == gesture.type && update_build_scroll_offset < max_offset )
+                ++update_build_scroll_offset;
+            else if( GESTURE_SWIPE_DOWN == gesture.type && update_build_scroll_offset > 0U )
+                --update_build_scroll_offset;
+        }
+        else if( !hotspot_detail_open && UI_TAB_HOTSPOTS == active_tab )
+        {
+            if( GESTURE_SWIPE_UP == gesture.type )
+                scroll_hotspots( 1 );
+            else if( GESTURE_SWIPE_DOWN == gesture.type )
+                scroll_hotspots( -1 );
+        }
         else if( !settings_open && !detail_open && !credential_editor_open &&
                  !credential_view_open && UI_TAB_WIFI == active_tab )
         {

@@ -11,6 +11,7 @@
 #include "esp_wifi_types_generic.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct
@@ -22,6 +23,21 @@ typedef struct
 
 typedef struct
 {
+    char ssid[ 33 ];
+    uint8_t bssid[ 6 ];
+    wifi_auth_mode_t auth_mode;
+    uint8_t status;
+    int64_t validated_at;
+    int64_t last_seen;
+    uint32_t success_count;
+    int8_t rssi_last;
+    bool location_valid;
+    double centroid_latitude_deg;
+    double centroid_longitude_deg;
+} characterization_history_entry_t;
+
+typedef struct
+{
     uint32_t client_ip;
     uint32_t netmask;
     uint32_t gateway;
@@ -30,10 +46,10 @@ typedef struct
     uint32_t dns_fallback;
 } characterization_network_config_t;
 
-/** Initialize SQLite when SD media is available; absence of media is non-fatal. */
+/** Initialize the SD-backed JSONL history journal; absence of media is non-fatal. */
 esp_err_t characterization_history_init( void );
 
-/** Retry deferred database initialization after later SD insertion. */
+/** Retry deferred journal initialization after later SD insertion. */
 void characterization_history_poll( void );
 
 bool characterization_history_is_available( void );
@@ -60,4 +76,18 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
                                            wifi_auth_mode_t a_auth_mode,
                                            uint8_t a_status,
                                            int8_t a_rssi_dbm,
-                                           const characterization_network_config_t *a_network );
+                                           const characterization_network_config_t *a_network,
+                                           int64_t a_validated_at,
+                                           bool a_location_valid,
+                                           double a_latitude_deg,
+                                           double a_longitude_deg );
+
+/**
+ * List durable yellow/green BSSID history, ordered green-first then newest validation.
+ *
+ * The caller owns the destination array. This is a read-only semantic history query;
+ * presentation code never receives filesystem handles or journal ownership.
+ */
+esp_err_t characterization_history_list( characterization_history_entry_t *a_entries,
+                                         size_t a_capacity,
+                                         size_t *a_count );

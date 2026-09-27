@@ -16,7 +16,7 @@ Everything else either:
 4. persists/restores engine knowledge; or
 5. presents a curated view of engine state.
 
-The characterization service must not become a god object. Wi-Fi drivers, credential storage, GPS, SQLite, UI rendering, and transport/probe implementations remain independent services/adapters with explicit contracts. Presentation code depends on the characterization service's semantic view contract, not on raw `wifi_service` scan records.
+The characterization service must not become a god object. Wi-Fi drivers, credential storage, GPS, history persistence, UI rendering, and transport/probe implementations remain independent services/adapters with explicit contracts. Presentation code depends on the characterization service's semantic view contract, not on raw `wifi_service` scan records.
 
 ~~~text
 Wi-Fi scan ─┐
@@ -214,7 +214,7 @@ Expected reusable capabilities include the 320x240 display, GT911 touch, keyboar
 
 ## Memory policy
 
-Large/growable observation/model buffers belong in PSRAM. Internal RAM remains preferred for task stacks, driver/RTOS state, latency-sensitive state, DMA/peripheral-constrained buffers, and small fixed metadata.
+Large/growable observation/model buffers belong in PSRAM. The characterization working set is capacity-managed and grows dynamically in owner-managed PSRAM rather than imposing a fixed AP-result ceiling; only actual PSRAM exhaustion may force recycling of an inactive departed entry. Internal RAM remains preferred for task stacks, driver/RTOS state, latency-sensitive state, DMA/peripheral-constrained buffers, and small fixed metadata.
 
 Avoid large automatic stack objects. Public APIs make ownership/lifetime explicit.
 
@@ -229,6 +229,8 @@ The UI is a projection of characterization-service state. The data path and acti
 - the service decides whether credentials/policy allow the request and owns all association/probe work.
 
 The UI is a projection of characterization/model state. It may sort/filter APs, prioritize useful results, show badges/freshness/attempt state, request manual recharacterization, and request profile editing. Presentation retention is intentionally separate from observation truth: the characterization service marks whether a BSSID is currently observed and retains last-observation time/location metadata, while the UI may keep a recently absent row visible according to its own persisted time/distance thresholds. A retained row must not be treated as currently observable for queueing, connectivity selection, RSSI truth, or location evidence.
+
+The **HOTSPOTS** tab is a read-only projection of durable characterization history, not another observation list. It enumerates only BSSID records that have reached meaningful yellow or green characterization, ordered green-first and then by validation recency. Detail presentation may show historical validation time, success count, last RSSI, BSSID identity, and aggregate geographic centroid; it does not imply the hotspot is currently visible or usable.
 
 It must not independently decide status colors, characterize networks, or manipulate credentials/SQL.
 
@@ -277,7 +279,7 @@ GitHub Pages publishes the static browser flasher plus a bounded OTA catalog der
 - IDF target: esp32s3; and
 - partition layout: ab-v1.
 
-The embedded updater separates catalog selection, HTTPS acquisition, and image installation. The installer streams into the inactive OTA partition, verifies the downloaded SHA-256, validates ESP-IDF application metadata/project identity, re-reads flash and verifies the stored image hash, then marks the verified slot as the next boot target.
+The embedded updater separates catalog selection, HTTPS acquisition, and image installation. The normal check path considers only newer published non-prerelease releases using semantic-version ordering. The explicit build browser exposes every compatible entry retained in the Pages OTA catalog, including current main, open PR candidates, prepared drafts, prereleases, and published releases; exact-build installation does not pretend candidate identifiers participate in SemVer ordering. The installer streams into the inactive OTA partition, verifies the downloaded SHA-256, validates ESP-IDF application metadata/project identity, re-reads flash and verifies the stored image hash, marks the verified slot as the next boot target, and reboots. Leaving the Updates tab before commit cancels acquisition/install and leaves the current slot bootable.
 
 ESP-IDF rollback is enabled. A newly booted OTA image remains pending until mandatory startup checks succeed and Hotspotter calls the OTA confirmation hook. As additional T-Deck services become mandatory, that confirmation point must remain after those checks so rollback preserves its intended safety property.
 
@@ -316,20 +318,22 @@ LittleFS
      -> profile_service    owns profile schema and JSON serialization
 ```
 
-Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service`. Each profile has a stable profile ID plus only enough network identity context to match a visible network and map back to the SD-resident network/history dataset. Passwords/PSKs do not belong in the SD characterization database.
+Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service`. Each profile has a stable profile ID plus only enough network identity context to match a visible network and map back to the SD-resident network/history dataset. Passwords/PSKs do not belong in the SD characterization history.
 
 ### SD card
 
+The removable SD card is the home for larger/historical product data. Completed green/yellow characterizations that cannot be appended immediately are retained as ordered PSRAM-backed pending history records containing the original validation timestamp, network configuration, RSSI, status, and GPS snapshot; the characterization service flushes them once the history journal becomes available.
+
 The removable SD card is the home for larger/historical product data:
 
-- characterization/network/AP database;
+- human-readable JSONL characterization/network/AP history;
 - geographic aggregates/history;
 - logs and diagnostics; and
 - other retained datasets that should not consume internal flash.
 
 The SD-side network/profile relationship stores a stable profile/credential reference, not the secret itself.
 
-This separation means removal or corruption of the SD card does not erase user credentials/configuration, while replacing or exporting the SD card does not expose the internal credential document through the normal history database.
+This separation means removal or corruption of the SD card does not erase user credentials/configuration, while replacing or exporting the SD card does not expose the internal credential document through the normal history journal.
 
 ## RFScout platform parity
 

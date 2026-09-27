@@ -14,7 +14,9 @@
 #include "services/memory/memory.h"
 #include "services/gps/gps.h"
 #include "services/profile/profile_service.h"
+#include "services/time/time_service.h"
 #include "services/wireless/wifi_service.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 
 #include <stdio.h>
@@ -22,6 +24,8 @@
 
 #define PASSIVE_SCAN_INTERVAL_US 5000000LL
 #define OBSERVATION_MISS_GRACE_SCANS 2U
+#define CHARACTERIZATION_INITIAL_CAPACITY 32U
+#define HISTORY_PENDING_INITIAL_CAPACITY 8U
 
 typedef struct
 {
@@ -34,9 +38,29 @@ typedef struct
     bool history_checked;
 } characterization_entry_t;
 
+typedef struct
+{
+    uint8_t bssid[ 6 ];
+    char ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
+    wifi_auth_mode_t auth_mode;
+    uint8_t status;
+    int8_t rssi_dbm;
+    characterization_network_config_t network;
+    int64_t validated_at;
+    bool location_valid;
+    double latitude_deg;
+    double longitude_deg;
+} pending_history_write_t;
+
+static const char *TAG = "characterization";
 static characterization_entry_t *entries;
-static uint8_t view_order[ HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS ];
+static size_t entry_count;
+static size_t entry_capacity;
+static size_t *view_order;
 static size_t view_count;
+static pending_history_write_t *pending_history_writes;
+static size_t pending_history_count;
+static size_t pending_history_capacity;
 static uint32_t scan_generation;
 static int64_t last_scan_request_us;
 static bool initialized;
@@ -75,12 +99,78 @@ static bool is_open( wifi_auth_mode_t a_mode )
     return WIFI_AUTH_OPEN == a_mode;
 }
 
+static bool grow_capacity( size_t a_current, size_t a_required, size_t *a_capacity )
+{
+    if( NULL == a_capacity )
+        return false;
+
+    size_t capacity = 0U < a_current ? a_current : CHARACTERIZATION_INITIAL_CAPACITY;
+    while( capacity < a_required )
+    {
+        if( capacity > SIZE_MAX / 2U )
+            return false;
+        capacity *= 2U;
+    }
+    *a_capacity = capacity;
+    return true;
+}
+
+static bool ensure_entry_capacity( size_t a_required )
+{
+    if( a_required <= entry_capacity )
+        return true;
+
+    size_t capacity = 0U;
+    if( !grow_capacity( entry_capacity, a_required, &capacity ) )
+        return false;
+
+    characterization_entry_t *resized_entries =
+        memory_resize( MEMORY_OWNER_CHARACTERIZATION, entries, capacity, sizeof( *entries ) );
+    if( NULL == resized_entries )
+        return false;
+    entries = resized_entries;
+
+    size_t *resized_order =
+        memory_resize( MEMORY_OWNER_CHARACTERIZATION, view_order, capacity, sizeof( *view_order ) );
+    if( NULL == resized_order )
+        return false;
+    view_order = resized_order;
+    entry_capacity = capacity;
+    return true;
+}
+
+static bool ensure_pending_history_capacity( size_t a_required )
+{
+    if( a_required <= pending_history_capacity )
+        return true;
+
+    size_t capacity =
+        0U < pending_history_capacity ? pending_history_capacity : HISTORY_PENDING_INITIAL_CAPACITY;
+    while( capacity < a_required )
+    {
+        if( capacity > SIZE_MAX / 2U )
+            return false;
+        capacity *= 2U;
+    }
+
+    pending_history_write_t *resized = memory_resize( MEMORY_OWNER_CHARACTERIZATION,
+                                                      pending_history_writes,
+                                                      capacity,
+                                                      sizeof( *pending_history_writes ) );
+    if( NULL == resized )
+        return false;
+
+    pending_history_writes = resized;
+    pending_history_capacity = capacity;
+    return true;
+}
+
 static characterization_entry_t *find_entry( const uint8_t a_bssid[ 6 ] )
 {
     if( NULL == entries || NULL == a_bssid )
         return NULL;
 
-    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    for( size_t index = 0U; index < entry_count; ++index )
         if( entries[ index ].occupied && 0 == memcmp( entries[ index ].view.bssid,
                                                       a_bssid,
                                                       sizeof( entries[ index ].view.bssid ) ) )
@@ -89,20 +179,31 @@ static characterization_entry_t *find_entry( const uint8_t a_bssid[ 6 ] )
     return NULL;
 }
 
-static characterization_entry_t *find_reusable_entry( void )
+static characterization_entry_t *allocate_entry( void )
 {
-    if( NULL == entries )
-        return NULL;
+    if( ensure_entry_capacity( entry_count + 1U ) )
+    {
+        characterization_entry_t *entry = &entries[ entry_count++ ];
+        memset( entry, 0, sizeof( *entry ) );
+        return entry;
+    }
 
-    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
-        if( !entries[ index ].occupied )
-            return &entries[ index ];
+    characterization_entry_t *oldest = NULL;
+    for( size_t index = 0U; index < entry_count; ++index )
+    {
+        characterization_entry_t *entry = &entries[ index ];
+        if( entry->session_active || entry->present || entry->view.characterization_pending )
+            continue;
+        if( NULL == oldest || entry->view.last_observed_us < oldest->view.last_observed_us )
+            oldest = entry;
+    }
 
-    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
-        if( !entries[ index ].session_active )
-            return &entries[ index ];
-
-    return NULL;
+    if( NULL != oldest )
+    {
+        ESP_LOGW( TAG, "PSRAM growth failed; recycling oldest inactive characterization entry" );
+        memset( oldest, 0, sizeof( *oldest ) );
+    }
+    return oldest;
 }
 
 static int compare_views( const characterization_ap_view_t *a_left,
@@ -118,15 +219,15 @@ static int compare_views( const characterization_ap_view_t *a_left,
 static void rebuild_order( void )
 {
     view_count = 0U;
-    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    for( size_t index = 0U; index < entry_count; ++index )
     {
         if( entries[ index ].occupied && entries[ index ].present )
-            view_order[ view_count++ ] = (uint8_t)index;
+            view_order[ view_count++ ] = index;
     }
 
     for( size_t index = 1U; index < view_count; ++index )
     {
-        const uint8_t item = view_order[ index ];
+        const size_t item = view_order[ index ];
         size_t position = index;
         while( position > 0U && compare_views( &entries[ item ].view,
                                                &entries[ view_order[ position - 1U ] ].view ) < 0 )
@@ -195,7 +296,9 @@ static void update_observation( characterization_entry_t *a_entry,
     view->security_label = security_label( a_observation->auth_mode );
     apply_profile_metadata( view );
 
-    if( !a_entry->history_checked && characterization_history_is_available() )
+    if( !a_entry->history_checked && view->characterized )
+        a_entry->history_checked = true;
+    else if( !a_entry->history_checked && characterization_history_is_available() )
     {
         characterization_history_snapshot_t historical;
         const esp_err_t history_result =
@@ -235,7 +338,7 @@ static void refresh_observations( void )
     if( NULL == entries )
         return;
 
-    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    for( size_t index = 0U; index < entry_count; ++index )
         if( entries[ index ].occupied )
         {
             entries[ index ].present = false;
@@ -276,14 +379,14 @@ static void refresh_observations( void )
         if( NULL == observation )
             continue;
 
-        characterization_entry_t *entry = find_reusable_entry();
+        characterization_entry_t *entry = allocate_entry();
         if( NULL == entry )
             break;
 
         update_observation( entry, observation, true );
     }
 
-    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    for( size_t index = 0U; index < entry_count; ++index )
     {
         characterization_entry_t *entry = &entries[ index ];
         if( !entry->occupied )
@@ -317,7 +420,7 @@ static characterization_ap_view_t *find_present_view( const uint8_t a_bssid[ 6 ]
 static characterization_entry_t *find_next_queued_entry( void )
 {
     characterization_entry_t *selected = NULL;
-    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    for( size_t index = 0U; index < entry_count; ++index )
     {
         characterization_entry_t *entry = &entries[ index ];
         if( !entry->occupied || !entry->present || !entry->view.characterization_queued )
@@ -358,6 +461,109 @@ static esp_err_t start_request( characterization_entry_t *a_entry )
     a_entry->view.characterization_queued = false;
     a_entry->view.characterization_pending = true;
     return ESP_OK;
+}
+
+static bool enqueue_history_write( const pending_history_write_t *a_write )
+{
+    if( NULL == a_write || !ensure_pending_history_capacity( pending_history_count + 1U ) )
+        return false;
+
+    pending_history_writes[ pending_history_count++ ] = *a_write;
+    return true;
+}
+
+static esp_err_t write_history_snapshot( const pending_history_write_t *a_write )
+{
+    if( NULL == a_write )
+        return ESP_ERR_INVALID_ARG;
+
+    return characterization_history_record( a_write->bssid,
+                                            a_write->ssid,
+                                            a_write->auth_mode,
+                                            a_write->status,
+                                            a_write->rssi_dbm,
+                                            &a_write->network,
+                                            a_write->validated_at,
+                                            a_write->location_valid,
+                                            a_write->latitude_deg,
+                                            a_write->longitude_deg );
+}
+
+static void flush_pending_history( void )
+{
+    if( 0U == pending_history_count || !characterization_history_is_available() )
+        return;
+
+    size_t flushed = 0U;
+    while( flushed < pending_history_count )
+    {
+        const esp_err_t result = write_history_snapshot( &pending_history_writes[ flushed ] );
+        if( ESP_OK != result )
+            break;
+        ++flushed;
+    }
+
+    if( 0U == flushed )
+        return;
+
+    if( flushed < pending_history_count )
+        memmove( pending_history_writes,
+                 &pending_history_writes[ flushed ],
+                 ( pending_history_count - flushed ) * sizeof( *pending_history_writes ) );
+    pending_history_count -= flushed;
+    ESP_LOGI( TAG, "flushed %u deferred history record(s)", (unsigned)flushed );
+}
+
+static void persist_characterization( const characterization_ap_view_t *a_view,
+                                      const characterization_network_config_t *a_network )
+{
+    if( NULL == a_view || NULL == a_network )
+        return;
+
+    pending_history_write_t write;
+    memset( &write, 0, sizeof( write ) );
+    memcpy( write.bssid, a_view->bssid, sizeof( write.bssid ) );
+    snprintf( write.ssid, sizeof( write.ssid ), "%s", a_view->ssid );
+    write.auth_mode = a_view->auth_mode;
+    write.status = (uint8_t)a_view->status;
+    write.rssi_dbm = a_view->rssi_dbm;
+    write.network = *a_network;
+
+    time_t epoch = 0;
+    write.validated_at = time_service_get( &epoch ) ? (int64_t)epoch : 0LL;
+
+    gps_snapshot_t gps;
+    if( gps_snapshot_get( &gps ) && gps.location_valid )
+    {
+        write.location_valid = true;
+        write.latitude_deg = gps.latitude_deg;
+        write.longitude_deg = gps.longitude_deg;
+    }
+
+    const esp_err_t result = write_history_snapshot( &write );
+    if( ESP_OK == result )
+        return;
+
+    if( enqueue_history_write( &write ) )
+        ESP_LOGW( TAG,
+                  "history write deferred for %02X:%02X:%02X:%02X:%02X:%02X: %s",
+                  write.bssid[ 0 ],
+                  write.bssid[ 1 ],
+                  write.bssid[ 2 ],
+                  write.bssid[ 3 ],
+                  write.bssid[ 4 ],
+                  write.bssid[ 5 ],
+                  esp_err_to_name( result ) );
+    else
+        ESP_LOGE( TAG,
+                  "history write lost after persistence and PSRAM queue failure for "
+                  "%02X:%02X:%02X:%02X:%02X:%02X",
+                  write.bssid[ 0 ],
+                  write.bssid[ 1 ],
+                  write.bssid[ 2 ],
+                  write.bssid[ 3 ],
+                  write.bssid[ 4 ],
+                  write.bssid[ 5 ] );
 }
 
 static void finish_active_request( characterization_ap_view_t *a_view )
@@ -469,12 +675,7 @@ static void poll_active_request( void )
             .dns_backup = wifi.dns_backup,
             .dns_fallback = wifi.dns_fallback,
         };
-        (void)characterization_history_record( view->bssid,
-                                               view->ssid,
-                                               view->auth_mode,
-                                               (uint8_t)view->status,
-                                               view->rssi_dbm,
-                                               &network );
+        persist_characterization( view, &network );
     }
 
     finish_active_request( view );
@@ -482,14 +683,21 @@ static void poll_active_request( void )
 
 esp_err_t characterization_service_init( void )
 {
-    entries = memory_calloc( MEMORY_OWNER_CHARACTERIZATION,
-                             HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS,
-                             sizeof( *entries ) );
-    if( NULL == entries )
-        return ESP_ERR_NO_MEM;
-
-    memset( view_order, 0, sizeof( view_order ) );
+    entries = NULL;
+    view_order = NULL;
+    pending_history_writes = NULL;
+    entry_count = 0U;
+    entry_capacity = 0U;
     view_count = 0U;
+    pending_history_count = 0U;
+    pending_history_capacity = 0U;
+    if( !ensure_entry_capacity( CHARACTERIZATION_INITIAL_CAPACITY ) )
+    {
+        (void)memory_release_owner( MEMORY_OWNER_CHARACTERIZATION );
+        entries = NULL;
+        view_order = NULL;
+        return ESP_ERR_NO_MEM;
+    }
     scan_generation = UINT32_MAX;
     active_request = false;
     probe_started = false;
@@ -512,6 +720,7 @@ void characterization_service_poll( void )
         return;
 
     characterization_history_poll();
+    flush_pending_history();
     refresh_observations();
     poll_active_request();
 
@@ -519,8 +728,8 @@ void characterization_service_poll( void )
     if( !active_request && !wifi_service_scan_active() &&
         now - last_scan_request_us >= PASSIVE_SCAN_INTERVAL_US )
     {
-        if( ESP_OK == wifi_service_passive_scan_start() )
-            last_scan_request_us = now;
+        last_scan_request_us = now;
+        (void)wifi_service_passive_scan_start();
         return;
     }
 
@@ -568,7 +777,7 @@ size_t characterization_service_known_access_point_count( void )
     if( NULL == entries )
         return count;
 
-    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    for( size_t index = 0U; index < entry_count; ++index )
         if( entries[ index ].occupied )
             ++count;
     return count;
@@ -580,7 +789,7 @@ const characterization_ap_view_t *characterization_service_known_access_point_at
         return NULL;
 
     size_t found = 0U;
-    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    for( size_t index = 0U; index < entry_count; ++index )
     {
         if( !entries[ index ].occupied )
             continue;
@@ -603,7 +812,7 @@ void characterization_service_profiles_changed( void )
     if( NULL == entries )
         return;
 
-    for( size_t index = 0U; index < HOTSPOTTER_CHARACTERIZATION_MAX_RESULTS; ++index )
+    for( size_t index = 0U; index < entry_count; ++index )
         if( entries[ index ].occupied )
             apply_profile_metadata( &entries[ index ].view );
     rebuild_order();

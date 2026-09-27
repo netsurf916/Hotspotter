@@ -21,7 +21,7 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Import keyboard input and retained trackball/select path from CaMo.
 - [x] Import GPS/NMEA + UTC time foundation from CaMo; fix-accuracy enrichment remains.
 - [x] Add passive Wi-Fi scan service retaining SSID/BSSID/RSSI/channel/security.
-- [ ] Complete in-memory AP/network model keyed primarily by BSSID; current service enumeration remains per-BSSID and SSID/security grouping is UI-only.
+- [x] Growable PSRAM-backed in-memory AP model keyed by BSSID; service enumeration remains per-BSSID and SSID/security grouping is UI-only.
 - [x] Add initial tabbed touch UI, grouped network list/AP detail view, project theme, and textual security badges.
 - [x] Baseline observation-session tracking with a two-missed-scan grace window; GPS-assisted departure refinement remains.
 
@@ -46,7 +46,11 @@ README/Architecture/Characterization describe the accepted baseline.
 
 - [x] Add connectivity arbitration service with foreground-visibility priority.
 - [x] Prefer user-added networks when selecting an internet connection.
-- [x] Add initial Updates tab and RFScout-derived catalog check orchestration.
+- [x] Add Updates tab with RFScout-style stable release checks.
+- [x] Add explicit compatible build browsing/install for main, open PR candidates, drafts, prereleases, and releases.
+- [x] Stream OTA firmware into the inactive slot with SHA-256/image/readback validation, commit, and reboot.
+- [x] Confirm pending OTA images after mandatory startup checks so ESP-IDF rollback remains meaningful.
+- [ ] Hardware-validate OTA success, cancellation, interrupted transfer, verification failure, and rollback behavior.
 
 - [x] Network profile service with stable profile IDs and service-owned JSON schema.
 - [x] Credential storage in internal LittleFS with SD-facing stable profile references.
@@ -58,10 +62,10 @@ README/Architecture/Characterization describe the accepted baseline.
 
 ## Phase 4 - persistent history
 
-- [x] Select and CI-validate pinned embedded SQLite component on ESP-IDF 6.1; hardware validation remains.
-- [x] SD-hosted database with versioned schema and v1-to-v2 migration.
-- [x] Characterization-owned persistence adapter keeping SQL below domain logic.
-- [ ] Batched transactional dirty-state flush.
+- [x] SD-hosted append-only JSON Lines characterization journal with explicit format versioning.
+- [x] Replay durable JSONL history into a growable PSRAM-backed runtime index.
+- [x] Characterization-owned persistence adapter keeping filesystem/journal details below domain logic.
+- [x] Deferred ordered dirty-state flush: failed/unavailable history writes are queued in growable PSRAM and retried when the history journal becomes available.
 - [x] Rehydrate matching historical green/yellow characterization for observed APs, including after late SD insertion.
 - [x] Persist only meaningful green/yellow BSSID history; keep passive-only/red noise transient.
 - [ ] AP/network relationship schema.
@@ -69,7 +73,7 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Network-configuration epoch schema for SSID/security/netmask/gateway/DNS, excluding assigned-client-IP churn from material revisions.
 - [x] BSSID-level geographic bounds and centroid-sum aggregation.
 - [ ] SD loss/reinsert/error recovery policy.
-- [ ] Database maintenance/compaction/retention policy.
+- [ ] JSONL journal compaction/retention policy.
 
 ## Phase 5 - travel UX
 
@@ -83,7 +87,8 @@ README/Architecture/Characterization describe the accepted baseline.
 - [ ] Show historical result while new-session characterization is pending.
 - [ ] Recent-attempt failure indicator that does not overwrite historical green/yellow.
 - [ ] Profile management/forget flow.
-- [ ] Optional coarse location/history view.
+- [x] HOTSPOTS tab for durable yellow/green BSSID history with validation and aggregate location detail.
+- [ ] Optional broader/coarse location-history visualization beyond the hotspot list.
 
 ## Open policy questions
 

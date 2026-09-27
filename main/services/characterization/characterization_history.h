@@ -98,3 +98,10 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
 esp_err_t characterization_history_list( characterization_history_entry_t *a_entries,
                                          size_t a_capacity,
                                          size_t *a_count );
+
+/** Load the current durable detail for one BSSID/configuration epoch. */
+esp_err_t characterization_history_detail( const uint8_t a_bssid[ 6 ],
+                                           const char *a_ssid,
+                                           wifi_auth_mode_t a_auth_mode,
+                                           characterization_history_entry_t *a_entry,
+                                           characterization_network_config_t *a_network );

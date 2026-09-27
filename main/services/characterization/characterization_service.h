@@ -23,6 +23,16 @@ typedef enum
     CHARACTERIZATION_STATUS_GREEN
 } characterization_status_t;
 
+typedef enum
+{
+    CHARACTERIZATION_ACTIVITY_NONE = 0,
+    CHARACTERIZATION_ACTIVITY_SIGNAL_GATE,
+    CHARACTERIZATION_ACTIVITY_QUEUED,
+    CHARACTERIZATION_ACTIVITY_JOIN,
+    CHARACTERIZATION_ACTIVITY_HTTPS,
+    CHARACTERIZATION_ACTIVITY_PREEMPTED
+} characterization_activity_t;
+
 typedef struct
 {
     char ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
@@ -40,6 +50,8 @@ typedef struct
     bool captive_portal;
     bool characterization_queued;
     bool characterization_pending;
+    characterization_activity_t characterization_activity;
+    int8_t characterization_threshold_dbm;
     bool currently_observed;
     int64_t last_observed_us;
     bool last_observed_location_valid;

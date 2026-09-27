@@ -16,8 +16,21 @@
 #include <string.h>
 
 #define PASSIVE_SCAN_DWELL_MS 120U
+#define HIDDEN_IDENTITY_MAX 16U
+#define IEEE80211_MGMT_HEADER_LENGTH 24U
+#define IEEE80211_PROBE_RESPONSE_FIXED_LENGTH 12U
+#define IEEE80211_SSID_ELEMENT_ID 0U
+
+typedef struct
+{
+    uint8_t bssid[ 6 ];
+    char ssid[ HOTSPOTTER_WIFI_SSID_MAX_LENGTH + 1U ];
+} hidden_identity_t;
 
 static portMUX_TYPE state_lock = portMUX_INITIALIZER_UNLOCKED;
+static portMUX_TYPE hidden_identity_lock = portMUX_INITIALIZER_UNLOCKED;
+static hidden_identity_t hidden_identities[ HIDDEN_IDENTITY_MAX ];
+static size_t hidden_identity_count;
 static hotspotter_wifi_ap_t *scan_results;
 static wifi_ap_record_t *scan_record_scratch;
 static size_t scan_result_count;
@@ -25,6 +38,119 @@ static hotspotter_wifi_status_t status;
 static bool initialized;
 static bool disconnect_requested;
 static esp_netif_t *station_netif;
+
+static bool parse_probe_response_identity( const uint8_t *a_frame,
+                                           size_t a_length,
+                                           hidden_identity_t *a_identity )
+{
+    if( NULL == a_frame || NULL == a_identity )
+        return false;
+
+    const size_t fixed_length =
+        IEEE80211_MGMT_HEADER_LENGTH + IEEE80211_PROBE_RESPONSE_FIXED_LENGTH;
+    if( a_length < fixed_length + 2U || 0x50U != ( a_frame[ 0 ] & 0xFCU ) )
+        return false;
+
+    const uint8_t *source = &a_frame[ 10 ];
+    const uint8_t *bssid = &a_frame[ 16 ];
+    if( 0 != memcmp( source, bssid, sizeof( a_identity->bssid ) ) )
+        return false;
+
+    size_t offset = fixed_length;
+    while( offset + 2U <= a_length )
+    {
+        const uint8_t element_id = a_frame[ offset ];
+        const size_t element_length = a_frame[ offset + 1U ];
+        offset += 2U;
+        if( offset + element_length > a_length )
+            return false;
+
+        if( IEEE80211_SSID_ELEMENT_ID == element_id )
+        {
+            if( 0U == element_length || element_length > HOTSPOTTER_WIFI_SSID_MAX_LENGTH )
+                return false;
+            if( NULL != memchr( &a_frame[ offset ], '\0', element_length ) )
+                return false;
+
+            memset( a_identity, 0, sizeof( *a_identity ) );
+            memcpy( a_identity->bssid, bssid, sizeof( a_identity->bssid ) );
+            memcpy( a_identity->ssid, &a_frame[ offset ], element_length );
+            return true;
+        }
+        offset += element_length;
+    }
+
+    return false;
+}
+
+static void record_hidden_identity( const hidden_identity_t *a_identity )
+{
+    if( NULL == a_identity )
+        return;
+
+    portENTER_CRITICAL( &hidden_identity_lock );
+    for( size_t index = 0U; index < hidden_identity_count; ++index )
+    {
+        if( 0 == memcmp( hidden_identities[ index ].bssid,
+                         a_identity->bssid,
+                         sizeof( a_identity->bssid ) ) )
+        {
+            hidden_identities[ index ] = *a_identity;
+            portEXIT_CRITICAL( &hidden_identity_lock );
+            return;
+        }
+    }
+
+    if( hidden_identity_count < HIDDEN_IDENTITY_MAX )
+        hidden_identities[ hidden_identity_count++ ] = *a_identity;
+    portEXIT_CRITICAL( &hidden_identity_lock );
+}
+
+static void promiscuous_rx( void *a_buffer, wifi_promiscuous_pkt_type_t a_type )
+{
+    if( WIFI_PKT_MGMT != a_type || NULL == a_buffer )
+        return;
+
+    const wifi_promiscuous_pkt_t *packet = a_buffer;
+    hidden_identity_t identity;
+    if( parse_probe_response_identity( packet->payload, packet->rx_ctrl.sig_len, &identity ) )
+        record_hidden_identity( &identity );
+}
+
+static void reset_hidden_identities( void )
+{
+    portENTER_CRITICAL( &hidden_identity_lock );
+    hidden_identity_count = 0U;
+    portEXIT_CRITICAL( &hidden_identity_lock );
+}
+
+static void apply_hidden_identities( wifi_ap_record_t *a_records, size_t a_count )
+{
+    if( NULL == a_records || 0U == a_count )
+        return;
+
+    portENTER_CRITICAL( &hidden_identity_lock );
+    for( size_t record = 0U; record < a_count; ++record )
+    {
+        wifi_ap_record_t *ap = &a_records[ record ];
+        if( '\0' != ap->ssid[ 0 ] )
+            continue;
+
+        for( size_t identity = 0U; identity < hidden_identity_count; ++identity )
+        {
+            if( 0 != memcmp(
+                         ap->bssid, hidden_identities[ identity ].bssid, sizeof( ap->bssid ) ) )
+                continue;
+
+            const size_t length =
+                strnlen( hidden_identities[ identity ].ssid, HOTSPOTTER_WIFI_SSID_MAX_LENGTH );
+            memcpy( ap->ssid, hidden_identities[ identity ].ssid, length );
+            break;
+        }
+    }
+    hidden_identity_count = 0U;
+    portEXIT_CRITICAL( &hidden_identity_lock );
+}
 
 static void set_state( hotspotter_wifi_state_t a_state, int32_t a_reason )
 {
@@ -51,6 +177,8 @@ static void capture_scan_results( void )
         set_state( HOTSPOTTER_WIFI_FAILED, ESP_FAIL );
         return;
     }
+
+    apply_hidden_identities( scan_record_scratch, count );
 
     portENTER_CRITICAL( &state_lock );
     scan_result_count = count;
@@ -79,6 +207,7 @@ static void wifi_event( void *a_arg, esp_event_base_t a_base, int32_t a_id, void
     {
         if( WIFI_EVENT_SCAN_DONE == a_id )
         {
+            (void)esp_wifi_set_promiscuous( false );
             capture_scan_results();
         }
         else if( WIFI_EVENT_STA_CONNECTED == a_id )
@@ -208,6 +337,15 @@ esp_err_t wifi_service_init( void )
         return result;
     }
 
+    const wifi_promiscuous_filter_t promiscuous_filter = {
+        .filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT,
+    };
+    if( ESP_OK != ( result = esp_wifi_set_promiscuous_filter( &promiscuous_filter ) ) )
+        return result;
+    if( ESP_OK != ( result = esp_wifi_set_promiscuous_rx_cb( promiscuous_rx ) ) )
+        return result;
+
+    hidden_identity_count = 0U;
     memset( &status, 0, sizeof( status ) );
     status.state = HOTSPOTTER_WIFI_IDLE;
     initialized = true;
@@ -239,10 +377,16 @@ esp_err_t wifi_service_passive_scan_start( void )
         .scan_time = { .passive = PASSIVE_SCAN_DWELL_MS },
     };
 
+    reset_hidden_identities();
+    esp_err_t result = esp_wifi_set_promiscuous( true );
+    if( ESP_OK != result )
+        return result;
+
     set_state( HOTSPOTTER_WIFI_SCANNING, 0 );
-    const esp_err_t result = esp_wifi_scan_start( &scan, false );
+    result = esp_wifi_scan_start( &scan, false );
     if( ESP_OK != result )
     {
+        (void)esp_wifi_set_promiscuous( false );
         set_state( HOTSPOTTER_WIFI_FAILED, result );
     }
     return result;

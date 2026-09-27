@@ -22,12 +22,12 @@ jobs:
       - name: Commit registry changes
         run: |
           GENERATED_DIR=main/services/wireless
-          if [[ -z "$(git status --porcelain -- "$GENERATED_DIR")" ]]; then
+          if git diff --quiet -- "$GENERATED_DIR/oui_database.inc" "$GENERATED_DIR/oui_database_extended.inc"; then
             echo "OUI database already current"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- "$GENERATED_DIR"
+          git add "$GENERATED_DIR/oui_database.inc" "$GENERATED_DIR/oui_database_extended.inc"
           git commit -m "Refresh IEEE OUI database"
           git push

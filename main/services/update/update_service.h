@@ -41,9 +41,9 @@ typedef enum
 typedef struct
 {
     update_build_kind_t kind;
-    char label[ UPDATE_BUILD_LABEL_MAX_LENGTH + 1U ];
-    char version[ UPDATE_BUILD_VERSION_MAX_LENGTH + 1U ];
-    char commit[ UPDATE_BUILD_COMMIT_LENGTH + 1U ];
+    const char *label;
+    const char *version;
+    const char *commit;
     int32_t pull_request;
     bool stable;
     bool draft;
@@ -79,4 +79,11 @@ esp_err_t update_service_cancel( void );
 
 void update_service_status( update_status_t *a_status );
 size_t update_service_build_count( void );
+
+/**
+ * Return a lightweight borrowed view of one catalog build.
+ *
+ * String pointers remain valid until the catalog is refreshed or the update
+ * service is reinitialized.
+ */
 bool update_service_build_at( size_t a_index, update_build_info_t *a_build );

@@ -1694,8 +1694,8 @@ static void draw_hotspots( void )
             }
         }
 
-        snprintf( line, sizeof( line ), "%u AP", (unsigned)group->bssid_count );
-        ui_draw_text( 270, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
+        snprintf( line, sizeof( line ), "%u", (unsigned)group->bssid_count );
+        ui_draw_text( 276, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
 }
 
@@ -1771,7 +1771,7 @@ static void draw_hotspot_detail( void )
 
         snprintf( line,
                   sizeof( line ),
-                  "%s  %s",
+                  "%s  %.37s",
                   CHARACTERIZATION_STATUS_GREEN == entry->status ? "GREEN" : "YELLOW",
                   '\0' != entry->public_ip[ 0 ] ? entry->public_ip : "-" );
         ui_draw_text( 20, y + 17, line, HOTSPOTTER_COLOR_MUTED, 1U );
@@ -1996,6 +1996,17 @@ static void draw_setting_row( int a_y, const char *a_label, const char *a_value 
     ui_button_draw( &plus );
 }
 
+static bool touch_recalibration_allowed( void )
+{
+    if( !touch_available() || characterization_service_busy() )
+        return false;
+
+    connectivity_status_t connectivity = { 0 };
+    connectivity_service_status( &connectivity );
+    return CONNECTIVITY_IDLE == connectivity.state || CONNECTIVITY_UNAVAILABLE == connectivity.state ||
+           CONNECTIVITY_FAILED == connectivity.state;
+}
+
 static void draw_settings( void )
 {
     draw_header( "SETTINGS" );
@@ -2026,7 +2037,8 @@ static void draw_settings( void )
     draw_setting_row( 160, "LIST DIST", value );
 
     const ui_button_t back = { 14, 202, 82, 30, "BACK", true };
-    const ui_button_t calibrate = { 106, 202, 202, 30, "CALIBRATE TOUCH", touch_available() };
+    const ui_button_t calibrate = {
+        106, 202, 202, 30, "CALIBRATE TOUCH", touch_recalibration_allowed() };
     ui_button_draw( &back );
     ui_button_draw( &calibrate );
 }
@@ -2368,6 +2380,8 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
                 ++update_build_scroll_offset;
             return;
         }
+        if( vertical_scrollbar_contains( count, UPDATE_VISIBLE_ROWS, a_x ) )
+            return;
 
         if( a_y >= 54 && a_y < 54 + UPDATE_VISIBLE_ROWS * UPDATE_ROW_HEIGHT )
         {

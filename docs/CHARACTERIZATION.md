@@ -105,7 +105,7 @@ This leave/return transition is the current automatic freshness mechanism.
 
 ## Manual recharacterization
 
-**RECHECK** on the AP detail screen submits an explicit characterization request for a currently observed eligible BSSID.
+**RECHECK** on the BSSID detail screen submits an explicit characterization request for that currently observed eligible BSSID.
 
 A manual request:
 

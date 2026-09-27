@@ -20,6 +20,7 @@
 #define GT911_STATUS_COUNT_MASK 0x0FU
 
 #define TOUCH_CALIBRATION_KEY "touch/calibration"
+#define TOUCH_CALIBRATION_BACKUP_KEY "touch/calibration_backup"
 #define TOUCH_CALIBRATION_MAGIC 0x5443414CU
 #define TOUCH_CALIBRATION_VERSION 2U
 #define TOUCH_CALIBRATION_POINTS 5U
@@ -120,18 +121,43 @@ static bool calibration_compatible( const touch_calibration_t *record )
            (uint32_t)( record->y_max - record->y_min ) >= DISPLAY_HEIGHT / 2U;
 }
 
-static esp_err_t read_calibration( touch_calibration_t *record )
+static esp_err_t read_calibration_key( const char *a_key, touch_calibration_t *a_record )
 {
-    if( !record )
+    if( NULL == a_key || NULL == a_record )
         return ESP_ERR_INVALID_ARG;
 
     size_t length = 0U;
-    esp_err_t err = system_store_read( TOUCH_CALIBRATION_KEY, record, sizeof( *record ), &length );
+    esp_err_t err = system_store_read( a_key, a_record, sizeof( *a_record ), &length );
     if( err != ESP_OK )
         return err;
-    if( length != sizeof( *record ) || !calibration_compatible( record ) )
+    if( length != sizeof( *a_record ) || !calibration_compatible( a_record ) )
         return ESP_ERR_INVALID_RESPONSE;
     return ESP_OK;
+}
+
+static esp_err_t read_calibration( touch_calibration_t *a_record )
+{
+    return read_calibration_key( TOUCH_CALIBRATION_KEY, a_record );
+}
+
+static bool calibration_records_equal( const touch_calibration_t *a_left,
+                                       const touch_calibration_t *a_right )
+{
+    return NULL != a_left && NULL != a_right && 0 == memcmp( a_left, a_right, sizeof( *a_left ) );
+}
+
+static esp_err_t write_and_verify_calibration( const char *a_key,
+                                               const touch_calibration_t *a_record )
+{
+    esp_err_t err = system_store_write( a_key, a_record, sizeof( *a_record ) );
+    if( ESP_OK != err )
+        return err;
+
+    touch_calibration_t stored;
+    err = read_calibration_key( a_key, &stored );
+    if( ESP_OK != err )
+        return err;
+    return calibration_records_equal( a_record, &stored ) ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
 }
 
 static void load_calibration( void )
@@ -141,43 +167,84 @@ static void load_calibration( void )
 
     touch_calibration_t record;
     esp_err_t err = read_calibration( &record );
-    if( err == ESP_OK )
+    if( ESP_OK == err )
     {
         calibration = record;
         calibration_valid = true;
+        (void)system_store_remove( TOUCH_CALIBRATION_BACKUP_KEY );
         ESP_LOGI( TAG,
                   "loaded calibration x=%u..%u y=%u..%u",
                   (unsigned)record.x_min,
                   (unsigned)record.x_max,
                   (unsigned)record.y_min,
                   (unsigned)record.y_max );
+        return;
     }
-    else if( err != ESP_ERR_NOT_FOUND )
+
+    if( ESP_ERR_NOT_FOUND != err )
         ESP_LOGW( TAG, "stored calibration unavailable: %s", esp_err_to_name( err ) );
+
+    touch_calibration_t backup;
+    const esp_err_t backup_err = read_calibration_key( TOUCH_CALIBRATION_BACKUP_KEY, &backup );
+    if( ESP_OK != backup_err )
+        return;
+
+    calibration = backup;
+    calibration_valid = true;
+    ESP_LOGW( TAG, "recovering calibration from backup" );
+
+    const esp_err_t restore_err = write_and_verify_calibration( TOUCH_CALIBRATION_KEY, &backup );
+    if( ESP_OK == restore_err )
+        (void)system_store_remove( TOUCH_CALIBRATION_BACKUP_KEY );
+    else
+        ESP_LOGW( TAG, "failed to restore calibration backup: %s", esp_err_to_name( restore_err ) );
 }
 
-static esp_err_t persist_calibration( const touch_calibration_t *candidate )
+static esp_err_t persist_calibration( const touch_calibration_t *a_candidate )
 {
-    esp_err_t err = system_store_write( TOUCH_CALIBRATION_KEY, candidate, sizeof( *candidate ) );
-    if( err != ESP_OK )
+    touch_calibration_t previous;
+    const esp_err_t previous_err = read_calibration( &previous );
+    bool have_previous = ESP_OK == previous_err;
+    if( !have_previous && calibration_valid )
     {
-        ESP_LOGW( TAG, "failed to write calibration: %s", esp_err_to_name( err ) );
-        return err;
+        previous = calibration;
+        have_previous = true;
     }
 
-    touch_calibration_t stored;
-    err = read_calibration( &stored );
-    if( err != ESP_OK )
+    if( have_previous )
     {
-        ESP_LOGW( TAG, "failed to verify calibration: %s", esp_err_to_name( err ) );
-        return err;
+        esp_err_t err = write_and_verify_calibration( TOUCH_CALIBRATION_BACKUP_KEY, &previous );
+        if( ESP_OK != err )
+        {
+            ESP_LOGW( TAG, "failed to preserve calibration backup: %s", esp_err_to_name( err ) );
+            return err;
+        }
     }
-    if( memcmp( candidate, &stored, sizeof( stored ) ) != 0 )
+    else
+        (void)system_store_remove( TOUCH_CALIBRATION_BACKUP_KEY );
+
+    esp_err_t err = write_and_verify_calibration( TOUCH_CALIBRATION_KEY, a_candidate );
+    if( ESP_OK == err )
     {
-        ESP_LOGW( TAG, "calibration read-back mismatch" );
-        return ESP_ERR_INVALID_RESPONSE;
+        (void)system_store_remove( TOUCH_CALIBRATION_BACKUP_KEY );
+        return ESP_OK;
     }
-    return ESP_OK;
+
+    ESP_LOGW( TAG, "failed to persist verified calibration: %s", esp_err_to_name( err ) );
+    if( have_previous )
+    {
+        const esp_err_t restore_err =
+            write_and_verify_calibration( TOUCH_CALIBRATION_KEY, &previous );
+        if( ESP_OK == restore_err )
+            (void)system_store_remove( TOUCH_CALIBRATION_BACKUP_KEY );
+        else
+            ESP_LOGW(
+                TAG, "failed to restore previous calibration: %s", esp_err_to_name( restore_err ) );
+    }
+    else
+        (void)system_store_remove( TOUCH_CALIBRATION_KEY );
+
+    return err;
 }
 
 static void map_sample( touch_sample_t *sample )
@@ -387,13 +454,8 @@ static bool calibration_candidate( const calibration_point_t *points,
     return true;
 }
 
-esp_err_t touch_calibrate_if_needed( void )
+static esp_err_t run_calibration( void )
 {
-    if( !available )
-        return ESP_ERR_INVALID_STATE;
-    if( calibration_valid )
-        return ESP_OK;
-
     for( ;; )
     {
         calibration_point_t points[ TOUCH_CALIBRATION_POINTS ];
@@ -439,19 +501,26 @@ esp_err_t touch_calibrate_if_needed( void )
     }
 }
 
+esp_err_t touch_calibrate_if_needed( void )
+{
+    if( !available )
+        return ESP_ERR_INVALID_STATE;
+    if( calibration_valid )
+        return ESP_OK;
+    return run_calibration();
+}
+
 esp_err_t touch_recalibrate( void )
 {
     if( !available )
         return ESP_ERR_INVALID_STATE;
 
-    esp_err_t err = system_store_remove( TOUCH_CALIBRATION_KEY );
-    if( err != ESP_OK && err != ESP_ERR_NOT_FOUND )
-        return err;
-
-    calibration_valid = false;
-    memset( &calibration, 0, sizeof( calibration ) );
+    /*
+     * Keep the current in-memory and persisted calibration authoritative until
+     * a replacement candidate validates and is committed successfully.
+     */
     wait_for_release();
-    return touch_calibrate_if_needed();
+    return run_calibration();
 }
 
 bool touch_calibration_valid( void )

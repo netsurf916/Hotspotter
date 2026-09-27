@@ -57,7 +57,7 @@ BSSID is a strong practical identifier but not a cryptographic identity; it can 
 
 A **network** groups facts meaningful above one radio, such as SSID, security mode, relationships among BSSIDs, historical usability, and association with a user profile.
 
-SSID/security grouping is a presentation projection only. The characterization service continues to expose BSSID-specific state so characterization, connectivity selection, observation sessions, geographic aggregates, and persistent history remain AP-specific. The Wi-Fi UI groups named APs with the same SSID and advertised security mode, choosing the best-characterized member and then strongest RSSI as the current representative. Hidden SSIDs are retained internally but omitted from the actionable list unless an authoritative AP-originated probe response exposes the SSID for the matching BSSID. Client probe requests alone are not treated as authoritative identity evidence. The Wi-Fi list is scrollable, and presentation selection tracks the logical network as well as the current representative BSSID so representative changes do not strand the detail UI. If the selected network disappears entirely, detail/credential views are dismissed back to the list rather than retaining a dead record.
+SSID/security grouping is a presentation projection only. The characterization service continues to expose BSSID-specific state so characterization, connectivity selection, observation sessions, geographic aggregates, and persistent history remain AP-specific. The Live UI groups named APs with the same SSID and advertised security mode, preferring a BSSID observed in the latest completed scan, then stronger characterization status, then stronger RSSI as the current representative. Hidden SSIDs are retained internally but omitted from the actionable list unless an authoritative AP-originated probe response exposes the SSID for the matching BSSID. Client probe requests alone are not treated as authoritative identity evidence. The Wi-Fi list is scrollable, and presentation selection tracks the logical network as well as the current representative BSSID so representative changes do not strand the detail UI. If the selected network disappears entirely, detail/credential views are dismissed back to the list rather than retaining a dead record.
 
 ### Network profile
 
@@ -196,7 +196,7 @@ The UI is a projection of characterization-service state. The data path and acti
 
 Presentation retention is intentionally separate from observation truth: the characterization service marks whether a BSSID is currently observed and retains last-observation time/location metadata, while the UI may keep a recently absent row visible according to persisted time/distance thresholds. A retained row is not currently observable for queueing, connectivity selection, RSSI truth, or location evidence.
 
-Exact user-facing behavior belongs in [Wi-Fi](apps/WIFI.md), [Hotspots](apps/HOTSPOTS.md), [Updates](apps/UPDATES.md), and [System](apps/SYSTEM.md).
+Exact user-facing behavior belongs in [Live](apps/WIFI.md), [Hotspots](apps/HOTSPOTS.md), [Updates](apps/UPDATES.md), and [System](apps/SYSTEM.md).
 
 It must not independently decide status colors, characterize networks, or manipulate credentials or journal storage directly.
 

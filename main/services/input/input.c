@@ -19,6 +19,7 @@ static bool trackball_enabled;
 static bool select_suspended;
 static bool select_down;
 static bool wake_suppress_select;
+static bool activity_latched;
 static int64_t select_started_us;
 static int64_t last_dir_us[ 4 ];
 static int last_dir_level[ 4 ] = { 1, 1, 1, 1 };
@@ -31,6 +32,7 @@ static bool enqueue( input_type_t type, int32_t value )
         return false;
     queue[ q_write ] = ( input_event_t ){ type, value };
     q_write = next;
+    activity_latched = true;
     event_emit_values( EVENT_INPUT, EVENT_SOURCE_INPUT, type, value, 0 );
     return true;
 }
@@ -47,6 +49,7 @@ esp_err_t input_init( void )
                           .intr_type = GPIO_INTR_DISABLE };
     esp_err_t err = gpio_config( &cfg );
     trackball_enabled = false;
+    activity_latched = false;
     if( err != ESP_OK )
         return err;
 
@@ -80,19 +83,26 @@ void input_poll( void )
         }
         last_dir_level[ i ] = level;
     }
-    if( select_suspended )
-        return;
     bool down = !gpio_get_level( TDECK_TRACKBALL_SELECT_PIN );
     if( wake_suppress_select )
     {
         if( !down )
             wake_suppress_select = false;
-        select_down = false;
+        select_down = down;
+        select_started_us = 0;
+        return;
+    }
+    if( select_suspended )
+    {
+        if( down && !select_down )
+            activity_latched = true;
+        select_down = down;
         select_started_us = 0;
         return;
     }
     if( down && !select_down )
     {
+        activity_latched = true;
         select_down = true;
         select_started_us = now;
     }
@@ -139,14 +149,9 @@ void input_consume_wake( void )
 
 bool input_activity_pending( void )
 {
-    if( q_read != q_write )
-        return true;
-    if( !trackball_enabled )
-        return false;
-    return select_down || !gpio_get_level( TDECK_TRACKBALL_UP_PIN ) ||
-           !gpio_get_level( TDECK_TRACKBALL_DOWN_PIN ) ||
-           !gpio_get_level( TDECK_TRACKBALL_LEFT_PIN ) ||
-           !gpio_get_level( TDECK_TRACKBALL_RIGHT_PIN );
+    const bool pending = activity_latched || q_read != q_write;
+    activity_latched = false;
+    return pending;
 }
 
 void input_set_trackball_enabled( bool enabled )

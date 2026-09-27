@@ -26,10 +26,10 @@ The boundary is intentional: **README/app/domain/architecture pages describe cur
 
 Hotspotter has four bottom-tab surfaces:
 
-1. **Wi-Fi** — nearby named networks grouped by SSID/security, current/recent signal presentation, AP detail, IEEE manufacturer lookup, credential entry, and explicit recheck.
-2. **Hotspots** — read-only durable green/yellow characterization history from SD, grouped by SSID/security with validation and aggregate location information.
+1. **Live** — nearby named networks grouped by SSID/security, current/recent signal presentation, grouped detail with per-BSSID status/activity, credential entry, and explicit recheck.
+2. **Hotspots** — read-only durable green/yellow characterization history from SD, grouped by SSID/security and sorted by the nearest known BSSID, with per-BSSID evidence drill-down.
 3. **Updates** — stable release checks plus explicit compatible main/PR/draft/prerelease/release build browsing and A/B OTA installation.
-4. **System** — battery/GPS/SD status and display/list-retention settings.
+4. **System** — battery/GPS/SD status, display/list-retention settings, and touch-screen recalibration.
 
 See the linked app pages in the [documentation map](#documentation-map) for exact current behavior and limitations.
 
@@ -58,11 +58,11 @@ Credentials and user-added network profiles are stored separately in internal Li
 
 Hidden SSIDs are retained internally but are not actionable in the Wi-Fi list unless an authoritative AP-originated probe response exposes the SSID for the matching BSSID. Client probe requests alone are not treated as authoritative identity evidence.
 
-AP detail uses compiled IEEE MA-L, MA-M, MA-S, and legacy IAB data for manufacturer lookup.
+BSSID detail uses compiled IEEE MA-L, MA-M, MA-S, and legacy IAB data for manufacturer lookup.
 
 ## Platform overview
 
-Hotspotter currently targets one hardware profile: **LILYGO T-Deck Plus / ESP32-S3**, with a 320x240 display, GT911 touch, physical keyboard, retained trackball/select input path, GPS, Wi-Fi, SD storage, battery telemetry, and external PSRAM.
+Hotspotter currently targets one hardware profile: **LILYGO T-Deck Plus / ESP32-S3**, with a 320x240 display, GT911 touch, physical keyboard, trackball up/down scrolling with retained select plumbing, GPS, Wi-Fi, SD storage, battery telemetry, and external PSRAM.
 
 Board-specific physical facts stay behind the BSP. Product code consumes semantic services for Wi-Fi, GPS/time, display/input, storage, profiles, connectivity, characterization, updates, and memory instead of configuring hardware directly.
 

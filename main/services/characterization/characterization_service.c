@@ -22,8 +22,11 @@
 #include <stdio.h>
 #include <string.h>
 
-#define PASSIVE_SCAN_INTERVAL_US 5000000LL
 #define OBSERVATION_MISS_GRACE_SCANS 2U
+#define AUTOMATIC_MIN_RSSI_DBM -80
+#define AUTOMATIC_RETRY_IMPROVEMENT_DB 4
+#define CHARACTERIZATION_WINDOW_US 2800000LL
+#define CHARACTERIZATION_ATTEMPT_TIMEOUT_US 2800000LL
 #define CHARACTERIZATION_INITIAL_CAPACITY 32U
 #define HISTORY_PENDING_INITIAL_CAPACITY 8U
 
@@ -35,6 +38,8 @@ typedef struct
     bool session_active;
     uint8_t missed_scans;
     bool attempted_in_session;
+    bool failed_auto_rssi_valid;
+    int8_t failed_auto_rssi_dbm;
     bool history_checked;
 } characterization_entry_t;
 
@@ -62,10 +67,13 @@ static pending_history_write_t *pending_history_writes;
 static size_t pending_history_count;
 static size_t pending_history_capacity;
 static uint32_t scan_generation;
-static int64_t last_scan_request_us;
+static int64_t characterization_window_deadline_us;
 static bool initialized;
 
 static bool active_request;
+static bool active_request_manual;
+static int64_t active_request_started_us;
+static int8_t active_request_rssi_dbm;
 static uint8_t active_bssid[ 6 ];
 static bool probe_started;
 static bool probe_invalidated;
@@ -255,6 +263,31 @@ static void apply_profile_metadata( characterization_ap_view_t *a_view )
         snprintf( a_view->profile_id, sizeof( a_view->profile_id ), "%s", profile->id );
 }
 
+static void reset_session_attempt_state( characterization_entry_t *a_entry )
+{
+    if( NULL == a_entry )
+        return;
+
+    a_entry->attempted_in_session = false;
+    a_entry->failed_auto_rssi_valid = false;
+    a_entry->failed_auto_rssi_dbm = 0;
+}
+
+static bool automatic_attempt_eligible( const characterization_entry_t *a_entry )
+{
+    if( NULL == a_entry || !a_entry->present || !a_entry->view.eligible ||
+        a_entry->view.characterization_pending ||
+        a_entry->view.rssi_dbm < AUTOMATIC_MIN_RSSI_DBM )
+        return false;
+
+    if( !a_entry->attempted_in_session )
+        return true;
+
+    return a_entry->failed_auto_rssi_valid &&
+           a_entry->view.rssi_dbm >=
+               a_entry->failed_auto_rssi_dbm + AUTOMATIC_RETRY_IMPROVEMENT_DB;
+}
+
 static void update_observation( characterization_entry_t *a_entry,
                                 const hotspotter_wifi_ap_t *a_observation,
                                 bool a_new_entry )
@@ -273,7 +306,7 @@ static void update_observation( characterization_entry_t *a_entry,
         memset( view, 0, sizeof( *view ) );
         a_entry->session_active = true;
         a_entry->missed_scans = 0U;
-        a_entry->attempted_in_session = false;
+        reset_session_attempt_state( a_entry );
         a_entry->history_checked = false;
     }
     else if( identity_changed )
@@ -283,7 +316,7 @@ static void update_observation( characterization_entry_t *a_entry,
         view->captive_portal = false;
         view->characterization_queued = false;
         view->characterization_pending = false;
-        a_entry->attempted_in_session = false;
+        reset_session_attempt_state( a_entry );
         a_entry->history_checked = false;
     }
 
@@ -403,12 +436,11 @@ static void refresh_observations( void )
             }
         }
 
-        entry->view.characterization_queued = entry->present && entry->view.eligible &&
-                                              !entry->attempted_in_session &&
-                                              !entry->view.characterization_pending;
+        entry->view.characterization_queued = automatic_attempt_eligible( entry );
     }
 
     rebuild_order();
+    characterization_window_deadline_us = esp_timer_get_time() + CHARACTERIZATION_WINDOW_US;
 }
 
 static characterization_ap_view_t *find_present_view( const uint8_t a_bssid[ 6 ] )
@@ -432,18 +464,19 @@ static characterization_entry_t *find_next_queued_entry( void )
             continue;
         }
 
-        const bool better = entry->view.user_added != selected->view.user_added
-                                ? entry->view.user_added
-                                : entry->view.rssi_dbm > selected->view.rssi_dbm;
-        if( better )
+        if( entry->view.rssi_dbm > selected->view.rssi_dbm ||
+            ( entry->view.rssi_dbm == selected->view.rssi_dbm && entry->view.user_added &&
+              !selected->view.user_added ) )
             selected = entry;
     }
     return selected;
 }
 
-static esp_err_t start_request( characterization_entry_t *a_entry )
+static esp_err_t start_request( characterization_entry_t *a_entry, bool a_manual )
 {
     if( NULL == a_entry || !a_entry->present || !a_entry->view.eligible )
+        return ESP_ERR_INVALID_STATE;
+    if( !a_manual && !automatic_attempt_eligible( a_entry ) )
         return ESP_ERR_INVALID_STATE;
     if( active_request || connectivity_probe_active() )
         return ESP_ERR_INVALID_STATE;
@@ -454,10 +487,14 @@ static esp_err_t start_request( characterization_entry_t *a_entry )
         return result;
 
     active_request = true;
+    active_request_manual = a_manual;
+    active_request_started_us = esp_timer_get_time();
+    active_request_rssi_dbm = a_entry->view.rssi_dbm;
     probe_started = false;
     probe_invalidated = false;
     memcpy( active_bssid, a_entry->view.bssid, sizeof( active_bssid ) );
-    a_entry->attempted_in_session = true;
+    if( !a_manual )
+        a_entry->attempted_in_session = true;
     a_entry->view.characterization_queued = false;
     a_entry->view.characterization_pending = true;
     return ESP_OK;
@@ -566,6 +603,15 @@ static void persist_characterization( const characterization_ap_view_t *a_view,
                   write.bssid[ 5 ] );
 }
 
+static void record_active_auto_failure( characterization_entry_t *a_entry )
+{
+    if( NULL == a_entry || active_request_manual )
+        return;
+
+    a_entry->failed_auto_rssi_valid = true;
+    a_entry->failed_auto_rssi_dbm = active_request_rssi_dbm;
+}
+
 static void finish_active_request( characterization_ap_view_t *a_view )
 {
     if( NULL != a_view )
@@ -576,6 +622,9 @@ static void finish_active_request( characterization_ap_view_t *a_view )
         (void)connectivity_probe_reset();
 
     active_request = false;
+    active_request_manual = false;
+    active_request_started_us = 0LL;
+    active_request_rssi_dbm = 0;
     probe_started = false;
     probe_invalidated = false;
     memset( active_bssid, 0, sizeof( active_bssid ) );
@@ -589,6 +638,13 @@ static void poll_active_request( void )
 
     characterization_entry_t *entry = find_entry( active_bssid );
     characterization_ap_view_t *view = NULL != entry && entry->present ? &entry->view : NULL;
+
+    if( esp_timer_get_time() - active_request_started_us >= CHARACTERIZATION_ATTEMPT_TIMEOUT_US )
+    {
+        record_active_auto_failure( entry );
+        finish_active_request( NULL != entry ? &entry->view : NULL );
+        return;
+    }
     if( NULL == view )
     {
         finish_active_request( NULL != entry ? &entry->view : NULL );
@@ -622,6 +678,7 @@ static void poll_active_request( void )
          * Association failure is attempt evidence only. Preserve any prior
          * validated green/yellow state and simply end this attempt.
          */
+        record_active_auto_failure( entry );
         finish_active_request( view );
         return;
     }
@@ -634,6 +691,7 @@ static void poll_active_request( void )
         (void)connectivity_probe_reset();
         if( ESP_OK != connectivity_probe_start() )
         {
+            record_active_auto_failure( entry );
             finish_active_request( view );
             return;
         }
@@ -665,6 +723,8 @@ static void poll_active_request( void )
 
     if( view->characterized )
     {
+        if( !active_request_manual )
+            entry->failed_auto_rssi_valid = false;
         hotspotter_wifi_status_t wifi;
         wifi_service_status( &wifi );
         const characterization_network_config_t network = {
@@ -699,7 +759,11 @@ esp_err_t characterization_service_init( void )
         return ESP_ERR_NO_MEM;
     }
     scan_generation = UINT32_MAX;
+    characterization_window_deadline_us = 0LL;
     active_request = false;
+    active_request_manual = false;
+    active_request_started_us = 0LL;
+    active_request_rssi_dbm = 0;
     probe_started = false;
     probe_invalidated = false;
     memset( active_bssid, 0, sizeof( active_bssid ) );
@@ -709,8 +773,6 @@ esp_err_t characterization_service_init( void )
     initialized = true;
 
     const esp_err_t result = wifi_service_passive_scan_start();
-    if( ESP_OK == result )
-        last_scan_request_us = esp_timer_get_time();
     return ESP_OK == result || ESP_ERR_INVALID_STATE == result ? ESP_OK : result;
 }
 
@@ -725,13 +787,6 @@ void characterization_service_poll( void )
     poll_active_request();
 
     const int64_t now = esp_timer_get_time();
-    if( !active_request && !wifi_service_scan_active() &&
-        now - last_scan_request_us >= PASSIVE_SCAN_INTERVAL_US )
-    {
-        last_scan_request_us = now;
-        (void)wifi_service_passive_scan_start();
-        return;
-    }
 
     if( !active_request && !wifi_service_scan_active() && manual_request_pending )
     {
@@ -740,17 +795,24 @@ void characterization_service_poll( void )
         memset( manual_bssid, 0, sizeof( manual_bssid ) );
         if( NULL != entry && entry->present && entry->view.eligible )
         {
-            (void)start_request( entry );
+            (void)start_request( entry, true );
+            return;
+        }
+    }
+
+    if( !active_request && !wifi_service_scan_active() &&
+        now < characterization_window_deadline_us )
+    {
+        characterization_entry_t *next = find_next_queued_entry();
+        if( NULL != next )
+        {
+            (void)start_request( next, false );
             return;
         }
     }
 
     if( !active_request && !wifi_service_scan_active() )
-    {
-        characterization_entry_t *next = find_next_queued_entry();
-        if( NULL != next )
-            (void)start_request( next );
-    }
+        (void)wifi_service_passive_scan_start();
 }
 
 size_t characterization_service_access_point_count( void )
@@ -840,7 +902,7 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
         return ESP_OK;
     }
 
-    return start_request( entry );
+    return start_request( entry, true );
 }
 
 bool characterization_service_busy( void )

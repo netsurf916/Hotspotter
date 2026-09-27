@@ -10,28 +10,24 @@ If the history journal is unavailable, the screen reports **SD HISTORY UNAVAILAB
 
 ## List behavior
 
-Each grouped row shows:
+Each row groups durable BSSID history by SSID and security mode and shows:
 
-- green/yellow status;
 - network name;
-- distance/direction when current GPS and historical location data are available; and
-- number of BSSIDs represented by the group.
+- distance/direction to the nearest located BSSID in that group when current GPS is available; and
+- number of durable BSSIDs represented by the group.
 
-Distance is calculated against the nearest BSSID history entry in the group that has location data; it is not a claim that the network is currently visible.
+Groups with known distance are sorted nearest-first. The parent distance is therefore a navigation aid to the closest known member; it is not a claim that every BSSID in the SSID/security group is at that location or that the network is currently visible.
 
 ## Detail behavior
 
-The current detail screen shows:
+Selecting a grouped row opens a scrollable BSSID list rather than synthesizing one representative hotspot. Each durable BSSID keeps its own:
 
-- SSID;
-- representative BSSID;
-- status and grouped AP count;
-- aggregate successful-characterization count across the group;
-- representative last successful RSSI;
-- latest public egress IP when the successful characterization obtained one;
-- representative validation time;
-- current distance/direction to the nearest located member when GPS is available; and
-- the selected historical entry's aggregate location centroid.
+- green/yellow status;
+- BSSID;
+- distance/direction to its own successful-characterization location centroid when current GPS is available; and
+- public egress IP when the successful characterization obtained one.
+
+Selecting a BSSID opens the same full BSSID-detail presentation used by the Wi-Fi surface, populated from durable history. Historical detail includes the stored network configuration, public IP, Cloudflare colo, validation time, success count, last successful RSSI, and successful-characterization location centroid. The historical path is read-only and therefore does not expose **RECHECK**.
 
 Durable location data currently comes from successful green/yellow characterization samples. The journal does not retain every passive GPS observation.
 
@@ -39,4 +35,4 @@ Durable location data currently comes from successful green/yellow characterizat
 
 - Failed-attempt summaries are not durable or shown here.
 - Broader passive first/last-seen history and geographic bounds are not persisted.
-- Grouping is label-based SSID/security grouping, not proof that BSSIDs belong to one physical or administrative network.
+- Grouping is label-based SSID/security grouping, not proof that BSSIDs belong to one physical or administrative network; the BSSID detail preserves the underlying evidence.

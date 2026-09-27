@@ -69,7 +69,7 @@ Each characterization attempt performs:
 
 1. authenticate/associate through the shared Wi-Fi/connectivity services;
 2. complete DHCP/network configuration; and
-3. perform one certificate-validated HTTPS request to the configured Hotspotter endpoint.
+3. perform one certificate-validated HTTPS request to Cloudflare's `/cdn-cgi/trace` endpoint.
 
 The sequence is intentionally bounded. Hotspotter does not enumerate LAN hosts, scan subnets, probe arbitrary local devices, or walk unrelated services.
 
@@ -77,7 +77,7 @@ The sequence is intentionally bounded. Hotspotter does not enumerate LAN hosts, 
 
 Green/yellow/red is domain state, not UI state.
 
-- **Green** — association/DHCP succeeded and the verified HTTPS request returned HTTP 200.
+- **Green** — association/DHCP succeeded and the verified Cloudflare HTTPS request returned HTTP 200.
 - **Yellow** — association/DHCP succeeded but the verified HTTPS viability request did not pass.
 - **Red / uncharacterized** — no usable successful characterization has been established for the AP.
 
@@ -135,10 +135,11 @@ The current journal preserves:
 - validation time;
 - successful-characterization count;
 - latest successful RSSI;
-- network-configuration epoch data (netmask, gateway, and DNS material, with client-IP churn excluded from material-change decisions); and
+- network-configuration epoch data (netmask, gateway, and DNS material, with client-IP churn excluded from material-change decisions);
+- the latest public egress IP reported by Cloudflare and Cloudflare serving-colo code when available; and
 - aggregate location samples captured when a successful characterization completes.
 
-A material SSID/security/network-configuration change resets validated status, validation time, success count, latest successful RSSI, and accumulated geographic state so stale usability or location evidence is not applied to materially changed network state.
+A material SSID/security/network-configuration change resets validated status, validation time, success count, latest successful RSSI, and accumulated geographic state so stale usability or location evidence is not applied to materially changed network state. Public egress IP and Cloudflare colo are enrichment only: changes to either do **not** start a new network epoch.
 
 Failed-attempt summaries, broad passive first/last-seen statistics, and observation-session diagnostics are not currently persisted.
 

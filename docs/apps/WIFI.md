@@ -35,10 +35,11 @@ Selecting a grouped SSID/security row opens a network detail view. The top of th
 - green/yellow/red characterization status;
 - full BSSID;
 - current RSSI, or `REC` when retained but not currently observed;
-- channel; and
+- channel;
+- IEEE manufacturer (including local/randomized and unknown fallbacks); and
 - characterization activity such as `JOIN`, `HTTPS`, `Q`, a signal gate such as `< -80`, or `OK` when that BSSID already has a successful green/yellow result and no work is pending.
 
-The per-BSSID list is scrollable when more than four radios are retained. Grouping remains presentation-only: the characterization service continues to own independent BSSID-specific observation sessions, status, retries, and evidence.
+The per-BSSID list is scrollable when more than three radios are retained. Grouping remains presentation-only: the characterization service continues to own independent BSSID-specific observation sessions, status, retries, and evidence.
 
 **RECHECK** still targets the current representative BSSID and is available only while that AP is currently observed and eligible. Credential actions continue to apply to the SSID/security profile shared by the group.
 

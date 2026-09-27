@@ -460,9 +460,10 @@ static void refresh_activity_state( void )
         if( view->characterization_pending &&
             0 == memcmp( view->bssid, active_bssid, sizeof( view->bssid ) ) )
         {
-            if( CONNECTIVITY_CLIENT_CHARACTERIZATION != connectivity.client )
+            if( CONNECTIVITY_CLIENT_UPDATE == connectivity.client )
                 view->characterization_activity = CHARACTERIZATION_ACTIVITY_PREEMPTED;
-            else if( CONNECTIVITY_CONNECTED != connectivity.state || !probe_started )
+            else if( CONNECTIVITY_CLIENT_CHARACTERIZATION != connectivity.client ||
+                     CONNECTIVITY_CONNECTED != connectivity.state || !probe_started )
                 view->characterization_activity = CHARACTERIZATION_ACTIVITY_JOIN;
             else
                 view->characterization_activity = CHARACTERIZATION_ACTIVITY_HTTPS;

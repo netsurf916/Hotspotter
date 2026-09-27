@@ -69,8 +69,12 @@ static esp_err_t table_exists( const char *a_table, bool *a_exists )
 
     *a_exists = false;
     sqlite3_stmt *statement = NULL;
-    int result = sqlite3_prepare_v2(
-        database, "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1 LIMIT 1;", -1, &statement, NULL );
+    int result =
+        sqlite3_prepare_v2( database,
+                            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1 LIMIT 1;",
+                            -1,
+                            &statement,
+                            NULL );
     if( SQLITE_OK != result )
     {
         ESP_LOGE(
@@ -104,13 +108,12 @@ static esp_err_t config_epochs_is_v2( bool *a_is_v2 )
 
     *a_is_v2 = false;
     sqlite3_stmt *statement = NULL;
-    int result = sqlite3_prepare_v2(
-        database,
-        "SELECT sql LIKE '%network_config_valid%' FROM sqlite_master "
-        "WHERE type='table' AND name='config_epochs' LIMIT 1;",
-        -1,
-        &statement,
-        NULL );
+    int result = sqlite3_prepare_v2( database,
+                                     "SELECT sql LIKE '%network_config_valid%' FROM sqlite_master "
+                                     "WHERE type='table' AND name='config_epochs' LIMIT 1;",
+                                     -1,
+                                     &statement,
+                                     NULL );
     if( SQLITE_OK != result )
     {
         ESP_LOGE( TAG,

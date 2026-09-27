@@ -186,8 +186,7 @@ static void load_calibration( void )
         ESP_LOGW( TAG, "stored calibration unavailable: %s", esp_err_to_name( err ) );
 
     touch_calibration_t backup;
-    const esp_err_t backup_err =
-        read_calibration_key( TOUCH_CALIBRATION_BACKUP_KEY, &backup );
+    const esp_err_t backup_err = read_calibration_key( TOUCH_CALIBRATION_BACKUP_KEY, &backup );
     if( ESP_OK != backup_err )
         return;
 
@@ -195,8 +194,7 @@ static void load_calibration( void )
     calibration_valid = true;
     ESP_LOGW( TAG, "recovering calibration from backup" );
 
-    const esp_err_t restore_err =
-        write_and_verify_calibration( TOUCH_CALIBRATION_KEY, &backup );
+    const esp_err_t restore_err = write_and_verify_calibration( TOUCH_CALIBRATION_KEY, &backup );
     if( ESP_OK == restore_err )
         (void)system_store_remove( TOUCH_CALIBRATION_BACKUP_KEY );
     else
@@ -211,8 +209,7 @@ static esp_err_t persist_calibration( const touch_calibration_t *a_candidate )
 
     if( have_previous )
     {
-        esp_err_t err =
-            write_and_verify_calibration( TOUCH_CALIBRATION_BACKUP_KEY, &previous );
+        esp_err_t err = write_and_verify_calibration( TOUCH_CALIBRATION_BACKUP_KEY, &previous );
         if( ESP_OK != err )
         {
             ESP_LOGW( TAG, "failed to preserve calibration backup: %s", esp_err_to_name( err ) );
@@ -237,9 +234,8 @@ static esp_err_t persist_calibration( const touch_calibration_t *a_candidate )
         if( ESP_OK == restore_err )
             (void)system_store_remove( TOUCH_CALIBRATION_BACKUP_KEY );
         else
-            ESP_LOGW( TAG,
-                      "failed to restore previous calibration: %s",
-                      esp_err_to_name( restore_err ) );
+            ESP_LOGW(
+                TAG, "failed to restore previous calibration: %s", esp_err_to_name( restore_err ) );
     }
     else
         (void)system_store_remove( TOUCH_CALIBRATION_KEY );

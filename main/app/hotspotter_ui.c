@@ -1376,7 +1376,8 @@ static void draw_updates( void )
         ui_draw_text( 18, 120, line, HOTSPOTTER_COLOR_TEXT, 1U );
     }
     else if( UPDATE_STATE_VALIDATED == update.state )
-        ui_draw_text( 18, 120, "Flash verified - rebooting shortly", HOTSPOTTER_COLOR_STATUS_GREEN, 1U );
+        ui_draw_text(
+            18, 120, "Flash verified - rebooting shortly", HOTSPOTTER_COLOR_STATUS_GREEN, 1U );
     else if( UPDATE_STATE_REBOOTING == update.state )
         ui_draw_text( 18, 120, "Starting validated update", HOTSPOTTER_COLOR_MUTED, 1U );
     else if( UPDATE_STATE_FAILED == update.state )

@@ -279,7 +279,7 @@ static void rebuild_hotspot_groups( void )
         for( size_t candidate = 0U; candidate < hotspot_group_count; ++candidate )
         {
             if( hotspot_groups[ candidate ].auth_mode == entry->auth_mode &&
-                0 == strcmp( hotspot_groups[ candidate ].ssid, representative->ssid ) )
+                0 == strcmp( hotspot_groups[ candidate ].ssid, entry->ssid ) )
             {
                 group = candidate;
                 break;
@@ -290,7 +290,7 @@ static void rebuild_hotspot_groups( void )
         {
             hotspot_group_t *created = &hotspot_groups[ hotspot_group_count++ ];
             memset( created, 0, sizeof( *created ) );
-            snprintf( created->ssid, sizeof( created->ssid ), "%s", representative->ssid );
+            snprintf( created->ssid, sizeof( created->ssid ), "%s", entry->ssid );
             created->auth_mode = entry->auth_mode;
             created->representative_index = index;
         }
@@ -1109,7 +1109,7 @@ hotspot_group_nearest_entry( const hotspot_group_t *a_group,
     for( size_t index = 0U; index < hotspot_count; ++index )
     {
         const characterization_history_entry_t *entry = &hotspot_rows[ index ];
-        if( entry->auth_mode != a_group->auth_mode || 0 != strcmp( representative->ssid, a_group->ssid ) )
+        if( entry->auth_mode != a_group->auth_mode || 0 != strcmp( entry->ssid, a_group->ssid ) )
             continue;
 
         double distance = 0.0;
@@ -1172,12 +1172,12 @@ static void draw_hotspots( void )
 
         ui_draw_text( 12,
                       y + 8,
-                      CHARACTERIZATION_STATUS_GREEN == representative->status ? "GREEN" : "YELLOW",
-                      status_color( (characterization_status_t)representative->status ),
+                      CHARACTERIZATION_STATUS_GREEN == entry->status ? "GREEN" : "YELLOW",
+                      status_color( (characterization_status_t)entry->status ),
                       1U );
 
         char line[ 34 ];
-        snprintf( line, sizeof( line ), "%.20s", representative->ssid );
+        snprintf( line, sizeof( line ), "%.20s", entry->ssid );
         ui_draw_text( 66, y + 8, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
         double distance_m = 0.0;

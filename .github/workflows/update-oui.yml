@@ -1,0 +1,33 @@
+name: Refresh IEEE OUI database
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/update-oui.yml'
+      - 'tools/update_oui.py'
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Generate current IEEE prefix tables
+        run: python3 tools/update_oui.py
+      - name: Commit registry changes
+        run: |
+          GENERATED_DIR=main/services/wireless
+          if git diff --quiet -- "$GENERATED_DIR/oui_database.inc" "$GENERATED_DIR/oui_database_extended.inc"; then
+            echo "OUI database already current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$GENERATED_DIR/oui_database.inc" "$GENERATED_DIR/oui_database_extended.inc"
+          git commit -m "Refresh IEEE OUI database"
+          git push

@@ -31,6 +31,7 @@ idf_component_register(
         "services/update/ota_boot.c"
         "services/update/ota_installer.c"
         "services/update/update_service.c"
+        "services/wireless/oui_database.c"
         "services/wireless/wifi_service.c"
         "ui/button.c"
         "ui/tabs.c"

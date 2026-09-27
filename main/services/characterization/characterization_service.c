@@ -682,9 +682,18 @@ static void poll_active_request( void )
     if( !probe_terminal && !active_request_manual &&
         now - active_request_started_us >= CHARACTERIZATION_ATTEMPT_TIMEOUT_US )
     {
-        record_active_auto_failure( entry );
-        finish_active_request( view );
-        return;
+        if( probe_started && CONNECTIVITY_CONNECTED == connectivity.state )
+        {
+            view->status = CHARACTERIZATION_STATUS_YELLOW;
+            view->characterized = true;
+            view->captive_portal = false;
+        }
+        else
+        {
+            record_active_auto_failure( entry );
+            finish_active_request( view );
+            return;
+        }
     }
 
     if( CONNECTIVITY_FAILED == connectivity.state ||

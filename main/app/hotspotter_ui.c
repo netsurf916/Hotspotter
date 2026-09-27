@@ -1276,13 +1276,13 @@ static void draw_bssid_detail( void )
                   sizeof( lines[ 0 ] ),
                   "CLOUDFLARE COLO: %s",
                   '\0' != network.cloudflare_colo[ 0 ] ? network.cloudflare_colo : "-" );
-        if( 0 < history.validated_at )
-        {
-            char timestamp[ 32 ];
-            if( time_service_format_iso8601_utc(
-                    (time_t)history.validated_at, timestamp, sizeof( timestamp ) ) )
-                snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "VALIDATED: %.24s", timestamp );
-        }
+        char timestamp[ 32 ];
+        if( 0 < history.validated_at &&
+            time_service_format_iso8601_utc(
+                (time_t)history.validated_at, timestamp, sizeof( timestamp ) ) )
+            snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "VALIDATED: %.24s", timestamp );
+        else
+            snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "VALIDATED: unknown" );
         snprintf( lines[ count++ ],
                   sizeof( lines[ 0 ] ),
                   "SUCCESSES: %lu",

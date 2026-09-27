@@ -684,16 +684,19 @@ static void poll_active_request( void )
     {
         if( probe_started && CONNECTIVITY_CONNECTED == connectivity.state )
         {
-            view->status = CHARACTERIZATION_STATUS_YELLOW;
-            view->characterized = true;
-            view->captive_portal = false;
-        }
-        else
-        {
-            record_active_auto_failure( entry );
-            finish_active_request( view );
+            /*
+             * The HTTPS worker is bounded to the remaining automatic-attempt
+             * budget. If it is still unwinding at the boundary, association
+             * and DHCP have already succeeded, so wait for its terminal
+             * timeout result and classify that as restricted connectivity
+             * rather than an association-style automatic failure.
+             */
             return;
         }
+
+        record_active_auto_failure( entry );
+        finish_active_request( view );
+        return;
     }
 
     if( CONNECTIVITY_FAILED == connectivity.state ||

@@ -1,6 +1,7 @@
 #include "gesture.h"
 
 #include "touch.h"
+#include "input.h"
 #include "core/event.h"
 #include "esp_timer.h"
 #include <stddef.h>
@@ -129,7 +130,7 @@ void gesture_poll( void )
         if( !tracking )
         {
             tracking = true;
-            cancelled = sample.point_count != 1U;
+            cancelled = input_locked() || sample.point_count != 1U;
             tap_candidate = !cancelled;
             start_x = sample.x;
             start_y = sample.y;
@@ -139,7 +140,7 @@ void gesture_poll( void )
         }
         else
         {
-            cancelled = cancelled || sample.point_count != 1U;
+            cancelled = cancelled || input_locked() || sample.point_count != 1U;
             last_x = sample.x;
             last_y = sample.y;
             if( absolute( (int)last_x - (int)start_x ) > TAP_MAX_MOVEMENT_PX ||
@@ -160,7 +161,8 @@ void gesture_poll( void )
         started_us > 0 ? (uint32_t)( ( esp_timer_get_time() - started_us ) / 1000LL ) : 0U;
     int dx = (int)last_x - (int)start_x;
     int dy = (int)last_y - (int)start_y;
-    gesture_type_t type = cancelled ? GESTURE_NONE : classify( duration_ms, dx, dy );
+    gesture_type_t type =
+        cancelled || input_locked() ? GESTURE_NONE : classify( duration_ms, dx, dy );
     if( type != GESTURE_NONE )
     {
         enqueue( ( gesture_t ){ .type = type,

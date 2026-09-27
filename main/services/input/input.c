@@ -20,6 +20,8 @@ static bool select_suspended;
 static bool select_down;
 static bool wake_suppress_select;
 static bool activity_latched;
+static bool locked;
+static bool lock_hold_fired;
 static int64_t select_started_us;
 static int64_t last_dir_us[ 4 ];
 static int last_dir_level[ 4 ] = { 1, 1, 1, 1 };
@@ -50,6 +52,8 @@ esp_err_t input_init( void )
     esp_err_t err = gpio_config( &cfg );
     trackball_enabled = false;
     activity_latched = false;
+    locked = false;
+    lock_hold_fired = false;
     if( err != ESP_OK )
         return err;
 
@@ -63,7 +67,11 @@ void input_poll( void )
     keyboard_poll();
     uint8_t key = 0;
     while( keyboard_get( &key ) )
-        (void)enqueue( INPUT_CHARACTER, (int32_t)key );
+    {
+        activity_latched = true;
+        if( !locked )
+            (void)enqueue( INPUT_CHARACTER, (int32_t)key );
+    }
 
     if( !trackball_enabled )
         return;
@@ -78,7 +86,9 @@ void input_poll( void )
         int level = gpio_get_level( pins[ i ] );
         if( !level && last_dir_level[ i ] && now - last_dir_us[ i ] >= DEBOUNCE_US )
         {
-            enqueue( types[ i ], 0 );
+            activity_latched = true;
+            if( !locked )
+                (void)enqueue( types[ i ], 0 );
             last_dir_us[ i ] = now;
         }
         last_dir_level[ i ] = level;
@@ -90,32 +100,43 @@ void input_poll( void )
             wake_suppress_select = false;
         select_down = down;
         select_started_us = 0;
+        lock_hold_fired = false;
         return;
     }
-    if( select_suspended )
-    {
-        if( down && !select_down )
-            activity_latched = true;
-        select_down = down;
-        select_started_us = 0;
-        return;
-    }
+
     if( down && !select_down )
     {
         activity_latched = true;
         select_down = true;
         select_started_us = now;
+        lock_hold_fired = false;
     }
-    else if( !down && select_down )
+
+    if( select_down && !lock_hold_fired && select_started_us > 0 &&
+        now - select_started_us >= INPUT_LOCK_HOLD_US )
     {
-        int64_t duration = now - select_started_us;
+        lock_hold_fired = true;
+        input_set_locked( !locked );
+    }
+
+    if( !down && select_down )
+    {
+        const int64_t duration = now - select_started_us;
         select_down = false;
+        select_started_us = 0;
+
+        if( lock_hold_fired || locked || select_suspended )
+        {
+            lock_hold_fired = false;
+            return;
+        }
+
         if( duration >= BACK_HOLD_US )
-            enqueue( INPUT_BACK, 0 );
+            (void)enqueue( INPUT_BACK, 0 );
         else if( duration >= LONG_SELECT_US )
-            enqueue( INPUT_LONG_SELECT, 0 );
+            (void)enqueue( INPUT_LONG_SELECT, 0 );
         else if( duration >= DEBOUNCE_US )
-            enqueue( INPUT_SELECT, 0 );
+            (void)enqueue( INPUT_SELECT, 0 );
     }
 }
 
@@ -145,6 +166,7 @@ void input_consume_wake( void )
         wake_suppress_select = true;
     select_down = false;
     select_started_us = 0;
+    lock_hold_fired = false;
 }
 
 bool input_activity_pending( void )
@@ -159,6 +181,7 @@ void input_set_trackball_enabled( bool enabled )
     trackball_enabled = enabled;
     select_down = false;
     select_started_us = 0;
+    lock_hold_fired = false;
 }
 bool input_trackball_enabled( void )
 {
@@ -169,14 +192,32 @@ void input_primary_select_suspend( void )
     select_suspended = true;
     select_down = false;
     select_started_us = 0;
+    lock_hold_fired = false;
 }
 void input_primary_select_resume( void )
 {
     select_down = false;
     select_started_us = 0;
+    lock_hold_fired = false;
     select_suspended = false;
 }
 bool input_primary_select_available( void )
 {
     return trackball_enabled && !select_suspended;
+}
+
+bool input_locked( void )
+{
+    return locked;
+}
+
+void input_set_locked( bool a_locked )
+{
+    if( locked == a_locked )
+        return;
+
+    locked = a_locked;
+    q_read = q_write;
+    activity_latched = true;
+    ESP_LOGI( TAG, "user input %s", locked ? "locked" : "unlocked" );
 }

@@ -138,8 +138,7 @@ static void apply_hidden_identities( wifi_ap_record_t *a_records, size_t a_count
 
         for( size_t identity = 0U; identity < hidden_identity_count; ++identity )
         {
-            if( 0 != memcmp(
-                         ap->bssid, hidden_identities[ identity ].bssid, sizeof( ap->bssid ) ) )
+            if( 0 != memcmp( ap->bssid, hidden_identities[ identity ].bssid, sizeof( ap->bssid ) ) )
                 continue;
 
             const size_t length =

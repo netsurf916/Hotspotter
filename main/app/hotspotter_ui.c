@@ -21,6 +21,7 @@
 #include "services/storage/storage.h"
 #include "services/storage/persistent_store.h"
 #include "services/update/update_service.h"
+#include "services/wireless/oui_database.h"
 #include "services/time/time_service.h"
 #include "ui/button.h"
 #include "ui/tabs.h"
@@ -973,19 +974,28 @@ static void draw_wifi_detail( void )
                   ap->bssid[ 5 ] );
     ui_draw_text( 10, 86, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
+    const char *vendor = oui_database_lookup( ap->bssid );
+    if( NULL != vendor )
+        snprintf( line, sizeof( line ), "MANUFACTURER: %.42s", vendor );
+    else if( 0U != ( ap->bssid[ 0 ] & 0x02U ) )
+        snprintf( line, sizeof( line ), "MANUFACTURER: LOCAL/RANDOMIZED MAC" );
+    else
+        snprintf( line, sizeof( line ), "MANUFACTURER: UNKNOWN" );
+    ui_draw_text( 10, 106, line, HOTSPOTTER_COLOR_MUTED, 1U );
+
     snprintf( line,
               sizeof( line ),
               ap->currently_observed ? "SIGNAL: %d dBm   CHANNEL: %u"
                                      : "LAST SIGNAL: %d dBm   CHANNEL: %u",
               ap->rssi_dbm,
               ap->channel );
-    ui_draw_text( 10, 106, line, HOTSPOTTER_COLOR_TEXT, 1U );
+    ui_draw_text( 10, 126, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     snprintf( line, sizeof( line ), "SECURITY: %s", ap->security_label );
-    ui_draw_text( 10, 126, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+    ui_draw_text( 10, 146, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
 
     if( ap->user_added )
-        ui_draw_text( 10, 148, "USER NETWORK", HOTSPOTTER_COLOR_BRAND_GREEN, 1U );
+        ui_draw_text( 10, 166, "USER NETWORK", HOTSPOTTER_COLOR_BRAND_GREEN, 1U );
 
     const ui_button_t back = { 10, 188, 76, 38, "BACK", true };
     const bool has_credentials = '\0' != ap->profile_id[ 0 ];

@@ -675,8 +675,8 @@ static void poll_active_request( void )
     else if( probe_started )
     {
         connectivity_probe_status( &probe );
-        probe_terminal = CONNECTIVITY_PROBE_SUCCEEDED == probe.state ||
-                         CONNECTIVITY_PROBE_FAILED == probe.state;
+        probe_terminal =
+            CONNECTIVITY_PROBE_SUCCEEDED == probe.state || CONNECTIVITY_PROBE_FAILED == probe.state;
     }
 
     if( !probe_terminal && !active_request_manual &&

@@ -4,7 +4,9 @@ Updates is Hotspotter's firmware-update surface. Shared connectivity, memory, OT
 
 ## Stable update check
 
-**CHECK** requests foreground connectivity through the shared connectivity service, selects the best currently visible validated green network, downloads the Pages OTA catalog over certificate-validated HTTPS, and evaluates compatible published non-prerelease releases using semantic-version ordering.\n\nWhile Update is associating or connected, characterization yields new scan/association work so the selected network can hold the station radio. If no suitable validated network is currently available, passive scanning continues so a usable candidate can still be discovered.
+**CHECK** requests foreground connectivity through the shared connectivity service, selects the best currently visible validated green network, downloads the Pages OTA catalog over certificate-validated HTTPS, and evaluates compatible published non-prerelease releases using semantic-version ordering.
+
+While Update is associating or connected, characterization yields new scan/association work so the selected network can hold the station radio. If no suitable validated network is currently available, passive scanning continues so a usable candidate can still be discovered.
 
 The screen reports the current embedded version and update state. When a newer stable release is selected, **INSTALL** installs that exact stable candidate.
 

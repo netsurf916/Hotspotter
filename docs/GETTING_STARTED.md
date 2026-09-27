@@ -75,7 +75,7 @@ The generated files under `main/services/wireless/` should not be edited manuall
 
 ## Hardware assumptions
 
-Initial target:
+Target hardware:
 
 - LILYGO T-Deck Plus;
 - ESP32-S3;

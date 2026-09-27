@@ -1680,8 +1680,7 @@ static void draw_hotspots( void )
         snprintf( line, sizeof( line ), "%.21s", entry->ssid );
         ui_draw_text( 12, y + 8, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
-        ui_draw_text(
-            158, y + 8, auth_mode_label( group->auth_mode ), HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 158, y + 8, auth_mode_label( group->auth_mode ), HOTSPOTTER_COLOR_MUTED, 1U );
 
         double distance_m = 0.0;
         const char *direction = NULL;

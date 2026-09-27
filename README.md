@@ -15,7 +15,7 @@ This README is the main anchor for **what Hotspotter contains today**. Detailed 
 | Development policy | [Coding style](docs/CODING_STYLE.md) | Required source, formatting, module-boundary, memory, persistence, and documentation conventions |
 | Platform | [Architecture](docs/ARCHITECTURE.md) | Implemented service boundaries, memory, storage, input/display, connectivity, and OTA invariants |
 | Domain | [Characterization policy](docs/CHARACTERIZATION.md) | Implemented eligibility, observation-session, status, retry, recharacterization, and persistence semantics |
-| Applications | [Wi-Fi](docs/apps/WIFI.md), [Hotspots](docs/apps/HOTSPOTS.md), [Updates](docs/apps/UPDATES.md), [System](docs/apps/SYSTEM.md) | Implemented user-facing behavior, controls, data interpretation, and current limitations |
+| Applications | [Live](docs/apps/WIFI.md), [Hotspots](docs/apps/HOTSPOTS.md), [Updates](docs/apps/UPDATES.md), [System](docs/apps/SYSTEM.md) | Implemented user-facing behavior, controls, data interpretation, and current limitations |
 | Planning | [Roadmap](docs/ROADMAP.md) | **Authoritative future planning**, unfinished work, and open design questions |
 | Operations | [Firmware releases](docs/operations/RELEASING.md) | Candidate, release, browser-flasher, OTA-catalog, and publication runbook |
 | Contribution | [Contributing](CONTRIBUTING.md) | Change checklist and architectural expectations |
@@ -29,7 +29,7 @@ Hotspotter has four bottom-tab surfaces:
 1. **Live** — nearby named networks grouped by SSID/security, current/recent signal presentation, grouped detail with per-BSSID status/activity, credential entry, and explicit recheck.
 2. **Hotspots** — read-only durable green/yellow characterization history from SD, grouped by SSID/security and sorted by the nearest known BSSID, with per-BSSID evidence drill-down.
 3. **Updates** — stable release checks plus explicit compatible main/PR/draft/prerelease/release build browsing and A/B OTA installation.
-4. **System** — battery/GPS/SD status, display/list-retention settings, and touch-screen recalibration.
+4. **System** — battery/GPS/SD status, global input-lock state, display/list-retention settings, and touch-screen recalibration.
 
 See the linked app pages in the [documentation map](#documentation-map) for exact current behavior and limitations.
 

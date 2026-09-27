@@ -58,7 +58,7 @@
 #define SCROLLBAR_X 296
 #define SCROLLBAR_WIDTH 22
 #define SCROLLBAR_BUTTON_HEIGHT 22
-#define SCROLLBAR_TRACK_WIDTH 10
+#define SCROLLBAR_TRACK_WIDTH 4
 #define SCROLLBAR_MIN_THUMB_HEIGHT 12
 
 typedef enum
@@ -652,16 +652,12 @@ static void draw_vertical_scrollbar(
     if( a_total <= a_visible || 0U == a_visible || a_bottom <= a_top )
         return;
 
-    const ui_button_t up = {
-        SCROLLBAR_X, a_top, SCROLLBAR_WIDTH, SCROLLBAR_BUTTON_HEIGHT, "^", true };
-    const ui_button_t down = { SCROLLBAR_X,
-                               a_bottom - SCROLLBAR_BUTTON_HEIGHT,
-                               SCROLLBAR_WIDTH,
-                               SCROLLBAR_BUTTON_HEIGHT,
-                               "v",
-                               true };
-    ui_button_draw( &up );
-    ui_button_draw( &down );
+    ui_draw_text( SCROLLBAR_X + 7, a_top + 8, "^", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( SCROLLBAR_X + 7,
+                  a_bottom - SCROLLBAR_BUTTON_HEIGHT + 8,
+                  "v",
+                  HOTSPOTTER_COLOR_MUTED,
+                  1U );
 
     const int track_top = a_top + SCROLLBAR_BUTTON_HEIGHT + 2;
     const int track_bottom = a_bottom - SCROLLBAR_BUTTON_HEIGHT - 2;
@@ -671,7 +667,7 @@ static void draw_vertical_scrollbar(
 
     const int track_x = SCROLLBAR_X + ( SCROLLBAR_WIDTH - SCROLLBAR_TRACK_WIDTH ) / 2;
     display_fill_rect(
-        track_x, track_top, SCROLLBAR_TRACK_WIDTH, track_height, HOTSPOTTER_COLOR_SURFACE_ALT );
+        track_x, track_top, SCROLLBAR_TRACK_WIDTH, track_height, HOTSPOTTER_COLOR_BORDER );
 
     int thumb_height = (int)( (size_t)track_height * a_visible / a_total );
     if( thumb_height < SCROLLBAR_MIN_THUMB_HEIGHT )
@@ -685,7 +681,7 @@ static void draw_vertical_scrollbar(
         track_top + ( 0U == max_offset ? 0 : (int)( (size_t)travel * a_offset / max_offset ) );
 
     display_fill_rect(
-        track_x, thumb_y, SCROLLBAR_TRACK_WIDTH, thumb_height, HOTSPOTTER_COLOR_BRAND_GREEN );
+        track_x, thumb_y, SCROLLBAR_TRACK_WIDTH, thumb_height, HOTSPOTTER_COLOR_MUTED );
 }
 
 static int vertical_scrollbar_hit(

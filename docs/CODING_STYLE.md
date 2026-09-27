@@ -77,7 +77,7 @@ Rules:
 - Services do not leak ESP-IDF bus/device handles upward.
 - The Wi-Fi service owns Wi-Fi mechanism; Hotspotter domain policy owns when an AP may be joined.
 - Credential/profile storage owns secrets; characterization owns references/evidence, not credentials.
-- The persistence adapter owns SQLite details; domain logic does not embed SQL.
+- The persistence adapter owns JSONL/filesystem details; domain logic does not embed persistence-format logic.
 - UI presents derived state and issues commands; it does not decide characterization truth.
 - Avoid circular module dependencies.
 

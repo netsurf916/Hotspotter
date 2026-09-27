@@ -115,7 +115,7 @@ The current journal preserves:
 - network-configuration epoch data (netmask, gateway, and DNS material, with client-IP churn excluded from material-change decisions); and
 - aggregate location samples captured when a successful characterization completes.
 
-A material SSID/security/network-configuration change starts a new effective configuration epoch so stale usability evidence is not applied to materially changed network state.
+A material SSID/security/network-configuration change resets validated status, validation time, success count, and latest successful RSSI so stale usability evidence is not applied to materially changed network state. The current history row does not yet reset its accumulated geographic sums/count for that epoch change; this limitation is tracked in the roadmap.
 
 Failed-attempt summaries, broad passive first/last-seen statistics, and observation-session diagnostics are not currently persisted.
 

@@ -77,7 +77,7 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - [ ] Attempt summary schema, including durable failed-attempt outcome/counts without overwriting last validated green/yellow.
 - [x] Network-configuration epoch schema for SSID/security/netmask/gateway/DNS, excluding assigned-client-IP churn from material revisions.
 - [x] BSSID-level centroid-sum aggregation for successful characterization samples.
-- [ ] Reset/isolate geographic aggregation when SSID/security or material network configuration starts a new history epoch; the current replay/runtime row resets status/success state but retains accumulated location sums for the reused BSSID.
+- [x] Reset/isolate geographic aggregation when SSID/security or material network configuration starts a new history epoch.
 - [ ] Add geographic bounds/accuracy-aware aggregation if needed; broader passive-observation aggregation remains separate future work.
 - [ ] SD loss/reinsert/error recovery policy.
 - [ ] JSONL journal compaction/retention policy.
@@ -86,7 +86,7 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 
 - [x] Establish Hotspotter logo-derived firmware/web visual theme.
 - [x] Add reusable 30-second one-pixel display wander and fail-dark screen-off behavior.
-- [ ] Sort grouped Wi-Fi rows status-first with RSSI tie-breaking; the characterization service sorts current BSSID views, but the retained/grouped UI row collection is not currently re-sorted.
+- [x] Sort grouped Wi-Fi rows status-first with RSSI tie-breaking after UI grouping.
 - [ ] Configurable sorting: RSSI, status, known, last success, etc.
 - [x] Configurable UI retention by time and distance since last observation.
 - [x] SYSTEM settings for active brightness and dim/off timeouts.

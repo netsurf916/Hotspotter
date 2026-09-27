@@ -32,7 +32,7 @@ history store <─────────────────────�
 
 Hotspotter distinguishes facts that happened from work the product requests.
 
-Representative **observations** include AP seen/departed, RSSI/security metadata, GPS fixes, association/DHCP/HTTPS viability results, and completed characterization attempts. Dedicated captive-portal and decomposed DNS/TCP evidence remain planned.
+Representative **observations** include AP seen/departed, RSSI/security metadata, GPS fixes, association/DHCP/HTTPS viability results, and completed characterization attempts.
 
 Representative **commands** include scan, characterize, associate with an available profile, run a minimal probe set, persist history, and update/forget a profile.
 
@@ -47,7 +47,7 @@ An **AP** is the BSSID-specific radio entity observed over the air. It owns or r
 - BSSID;
 - current RSSI/channel/security observations;
 - observation-session state;
-- geographic bounds/centroid;
+- current/last-observation location metadata;
 - last-seen metadata; and
 - AP-specific characterization/history.
 
@@ -61,23 +61,13 @@ SSID/security grouping is a presentation projection only. The characterization s
 
 ### Network profile
 
-A **profile** represents configured/user-supplied knowledge, not observed evidence. The current profile record contains a stable ID, SSID, security mode, password, and whether the network was explicitly added by the user. Richer trust/TLS expectations and probe policy remain future work.
+A **profile** represents configured/user-supplied knowledge, not observed evidence. The current profile record contains a stable ID, SSID, security mode, password, and whether the network was explicitly added by the user.
 
 Credentials stay behind a credential/profile service. Characterization references profiles rather than owning secrets.
 
 ## Characterization state versus attempts
 
-The characterization service keeps a successful characterization separate from later attempt outcomes.
-
-~~~text
-characterization.status = GREEN
-characterization.validated_at = previous visit
-
-latest_attempt.result = CONNECT_FAILED
-latest_attempt.at = now
-~~~
-
-A failed recharacterization attempt is evidence; it does not automatically erase prior green/yellow knowledge.
+A failed recharacterization does not automatically erase prior green/yellow knowledge. The current model preserves the validated result while the failed request ends, but it does not retain a separate latest-attempt record or count. Exact current attempt/session policy belongs in [Characterization policy](CHARACTERIZATION.md).
 
 ## Eligibility
 
@@ -100,15 +90,14 @@ Each BSSID has an observation session:
 2. scan/GPS observations update current state;
 3. the baseline tolerates two consecutive missed completed scans;
 4. the third consecutive miss ends the session;
-5. queue membership still requires visibility in the latest completed scan;
-6. meaningful GPS movement may accelerate departure determination later; and
-7. reappearance after session end starts a new session.
+5. queue membership still requires visibility in the latest completed scan; and
+6. reappearance after session end starts a new session.
 
 For green/yellow APs, remaining continuously observable does not cause periodic active retesting.
 
 Reappearance after an ended session permits a new characterization attempt because the device has left and returned to the AP's observable environment.
 
-The current baseline performs at most one automatic attempt per eligible BSSID per observation session. Conservative same-session retry/backoff remains planned.
+The current baseline performs at most one automatic attempt per eligible BSSID per observation session.
 
 ## Probe architecture
 
@@ -119,14 +108,7 @@ The implemented baseline currently provides:
 - **association** — authentication/association plus DHCP through the Wi-Fi/connectivity services;
 - **basic viability** — one certificate-validated HTTPS request to the product-owned Hotspotter Pages endpoint.
 
-The probe architecture is deliberately extensible and may additionally expose:
-
-- **DNS/TCP decomposition** — separate evidence for name resolution and transport reachability;
-- **restriction detection** — captive portal/redirect/restricted-path checks;
-- **identity/time** — configured TLS identity checks and GPS/NTP comparison; and
-- **policy-specific** — explicit optional endpoints.
-
-The characterization service chooses which level is needed. Probe implementations should be single-flight and should not create unrelated background chatter.
+The characterization service chooses when the implemented join/HTTPS sequence is needed. Probe work is single-flight and does not create unrelated background chatter.
 
 Hotspotter must not enumerate hosts, scan subnets, probe unrelated LAN services, or otherwise behave like a reconnaissance tool.
 
@@ -140,9 +122,7 @@ The current executable baseline derives:
 - **Yellow**: association/DHCP succeeded but the verified HTTPS viability probe did not pass.
 - **Red**: no usable characterization has yet been established for the AP.
 
-Dedicated captive-portal classification, decomposed DNS/TCP evidence, and richer restriction reasons remain future work.
-
-Security type, known/profile state, captive-portal knowledge, freshness, and recent attempt errors remain separate attributes/badges.
+Security type and profile/user-added state remain separate from characterization color. The current baseline does not classify captive portals or retain a separate recent-attempt error model.
 
 ## Persistence model
 
@@ -152,7 +132,7 @@ The journal is not a passive RF archive. A BSSID becomes durable after a meaning
 
 ### Geographic aggregation
 
-The current durable geographic aggregate is updated from valid GPS samples attached to successful green/yellow characterizations. It maintains accumulated location samples and exposes a centroid for history presentation without storing every raw point. Broader passive-observation bounds/aggregation and GPS-accuracy-aware expansion remain future work.
+The current durable geographic aggregate is updated from valid GPS samples attached to successful green/yellow characterizations. It maintains accumulated location samples and exposes a centroid for history presentation without storing every raw point.
 
 ### Write behavior
 
@@ -160,7 +140,7 @@ The live working set and deferred dirty history use managed PSRAM. Meaningful hi
 
 ## Platform/foundation boundary
 
-Platform modules should remain product-general. Hotspotter may reuse CaMo platform/runtime abstractions when they provide a durable capability boundary, but product-specific behavior belongs above those services. Do not copy unrelated CaMo application features merely to satisfy implementation convenience, and do not collapse a useful platform abstraction into Hotspotter-specific code just to reduce file count.
+Platform modules should remain product-general. Hotspotter reuses CaMo-derived platform/runtime abstractions where they provide a durable capability boundary, while product-specific behavior remains above those services. Do not copy unrelated CaMo application features merely to satisfy implementation convenience, and do not collapse a useful platform abstraction into Hotspotter-specific code just to reduce file count.
 
 ### Abstraction discipline
 
@@ -176,7 +156,7 @@ Before introducing a new service/layer:
 
 Abstractions should be introduced from demonstrated need rather than anticipated reuse.
 
-Hotspotter should reuse the clean layering established by CaMo where it fits.
+Hotspotter uses the same layering discipline where it fits.
 
 Proposed responsibilities:
 
@@ -190,11 +170,11 @@ Domain/application code does not configure GPIO, SPI, I2C, UART, display/touch c
 
 ## T-Deck Plus platform direction
 
-Hotspotter initially targets one board: **LILYGO T-Deck Plus / ESP32-S3**.
+Hotspotter targets one board profile: **LILYGO T-Deck Plus / ESP32-S3**.
 
-There is no current need for RFScout-style runtime board fingerprinting. Fixed physical facts remain isolated behind the BSP so alternate hardware can be added later without contaminating domain logic.
+RFScout-style runtime board fingerprinting is not implemented or required for the single supported board. Fixed physical facts remain isolated behind the BSP.
 
-Expected reusable capabilities include the 320x240 display, GT911 touch, keyboard, retained trackball/select path, GPS/NMEA UTC, Wi-Fi scanning/station association, SD storage, internal configuration storage, battery/power telemetry, and external PSRAM.
+Implemented reusable capabilities include the 320x240 display, GT911 touch, keyboard, retained trackball/select path, GPS/NMEA UTC, Wi-Fi scanning/station association, SD storage, internal configuration storage, battery telemetry, and external PSRAM.
 
 ## Memory policy
 
@@ -208,17 +188,17 @@ The UI is a projection of characterization-service state. The data path and acti
 
 - list/detail screens obtain AP rows from the characterization service;
 - the UI does not consume raw `wifi_service` records;
-- status color, eligibility, security label, profile/user-added state, freshness, and pending state are service-owned semantics; the captive-portal field is reserved for future classification;
+- status color, eligibility, security label, profile/user-added state, current-observation state, and pending state are service-owned semantics;
 - tapping **Recharacterize** calls the characterization service request API;
 - the service decides whether credentials/policy allow the request and owns all association/probe work.
 
-The UI is a projection of characterization/model state. It may sort/filter APs, prioritize useful results, show badges/freshness/attempt state, request manual recharacterization, and request profile editing. Presentation retention is intentionally separate from observation truth: the characterization service marks whether a BSSID is currently observed and retains last-observation time/location metadata, while the UI may keep a recently absent row visible according to its own persisted time/distance thresholds. A retained row must not be treated as currently observable for queueing, connectivity selection, RSSI truth, or location evidence.
+Presentation retention is intentionally separate from observation truth: the characterization service marks whether a BSSID is currently observed and retains last-observation time/location metadata, while the UI may keep a recently absent row visible according to persisted time/distance thresholds. A retained row is not currently observable for queueing, connectivity selection, RSSI truth, or location evidence.
 
-The **HOTSPOTS** tab is a read-only projection of durable characterization history, not another observation list. It enumerates only BSSID records that have reached meaningful yellow or green characterization, ordered green-first and then by validation recency. Detail presentation may show historical validation time, success count, last RSSI, BSSID identity, and aggregate geographic centroid; it does not imply the hotspot is currently visible or usable.
+Exact user-facing behavior belongs in [Wi-Fi](apps/WIFI.md), [Hotspots](apps/HOTSPOTS.md), [Updates](apps/UPDATES.md), and [System](apps/SYSTEM.md).
 
 It must not independently decide status colors, characterize networks, or manipulate credentials or journal storage directly.
 
-Touch is primary. Keyboard remains supported where useful; trackball plumbing should not be discarded merely because the initial product does not depend on it. The credential editor uses the physical T-Deck keyboard, persists profiles through `profile_service` directly onto the LittleFS-backed persistent store, and immediately hands the AP back to the characterization service. Normalized keyboard/trackball input and completed gestures are also published on the common event bus so future consumers do not require an app-session framework.
+Touch is primary. Keyboard support is used by the credential editor; trackball/select plumbing remains available through normalized input. The credential editor persists profiles through `profile_service` onto the LittleFS-backed persistent store and immediately hands the AP back to the characterization service. Normalized keyboard/trackball input and completed gestures are also published on the common event bus.
 
 ### Visual identity
 
@@ -237,16 +217,17 @@ The SYSTEM settings screen exposes the display policy owned by `display_idle`: a
 - Persistent history is location-sensitive data.
 - Prefer aggregate geographic history to indefinite raw GPS traces.
 - Probes target configured, known-purpose endpoints and generate minimum necessary traffic.
-- TLS expectations should prefer durable identity material such as SPKI/public-key fingerprints where appropriate.
 
 ## Documentation ownership
 
-- README.md: product intent/current accepted behavior and map.
-- docs/ARCHITECTURE.md: shared boundaries/invariants.
-- docs/CHARACTERIZATION.md: characterization behavior/policy.
-- docs/ROADMAP.md: future implementation, priorities, open questions.
+- README.md: current product anchor and documentation map.
+- docs/ARCHITECTURE.md: implemented shared boundaries/invariants.
+- docs/CHARACTERIZATION.md: implemented characterization behavior/policy.
+- docs/apps/*.md: implemented user-facing tab behavior and current limitations.
+- docs/ROADMAP.md: authoritative future implementation, priorities, and open questions.
 - docs/GETTING_STARTED.md: contributor ramp-up.
 - docs/CODING_STYLE.md: source/interface/documentation conventions.
+- docs/operations/RELEASING.md: release operations.
 - CONTRIBUTING.md: contributor checklist.
 
 
@@ -274,7 +255,7 @@ Hotspotter does not use a multi-application foreground/session framework, so sha
 
 Service consumers request a connectivity capability rather than directly taking ownership of Wi-Fi. The connectivity service arbitrates competing requests and selects the best currently visible characterized network.
 
-The initial arbitration rules are intentionally simple:
+The current arbitration rules are:
 
 1. a consumer that is currently **visible/foreground** receives a strong priority boost over background consumers;
 2. within a connectivity request, networks explicitly added by the user are preferred over opportunistic/open networks;
@@ -315,7 +296,6 @@ The removable SD card is the home for larger/historical product data:
 - logs and diagnostics; and
 - other retained datasets that should not consume internal flash.
 
-The SD-side network/profile relationship stores a stable profile/credential reference, not the secret itself.
 
 This separation means removal or corruption of the SD card does not erase user credentials/configuration, while replacing or exporting the SD card does not expose the internal credential document through the normal history journal.
 
@@ -331,7 +311,7 @@ Hotspotter uses RFScout as the reference for mature reusable platform capabiliti
 | Display framebuffer/low-power control | display | Equivalent responsibility. |
 | Global display idle/brightness policy | display_idle | Equivalent responsibility; the service owns and persists its brightness/dim/off policy directly through persistent_store. |
 | Battery telemetry | battery | Equivalent for available T-Deck hardware: voltage and estimated SOC. Charger/current/external-power fields are not fabricated. |
-| Protective power actions | display-off via display_idle | RFScout sleep/power-off policy is not copied until T-Deck Plus wake/power-off behavior is hardware-validated. Automatic low-battery shutdown is inappropriate without authoritative external-power telemetry. |
+| Protective power actions | display-off via display_idle | Only fail-dark display-off is implemented; no automatic device power-off/low-battery shutdown policy is present. |
 | Authoritative device time | time_service | Equivalent responsibility: GPS/manual/network sources, UTC formatting, timezone support, and shared SNTP synchronization. |
 | Internal durable record storage | persistent_store on LittleFS | Equivalent responsibility. Services own their own schemas/serialization rather than generic config/JSON wrapper layers. |
 | SD mount/health/capacity | storage | Equivalent responsibility, including serialized raw/filesystem I/O. Initial card absence may recover on later insertion; loss of previously mounted media is latched to protect open files. |
@@ -341,10 +321,10 @@ Hotspotter uses RFScout as the reference for mature reusable platform capabiliti
 | Passive BLE observation | none | Intentionally excluded; Hotspotter currently needs Wi-Fi observation only. |
 | GPS observation | gps | Equivalent T-Deck GPS capability and GPS UTC feed into the shared time service. |
 | OTA acquisition/install/rollback | services/update + OTA catalog | RFScout-derived framework retained from project start. |
-| System-event history/notification presentation | event bus + SD event logging | The reusable event concept is retained; RFScout's app-aware history/overlay presentation is not copied until Hotspotter needs that UI. |
+| System-event history/notification presentation | event bus + SD event logging | Semantic events and SD event logging are implemented; no app-aware history/overlay presentation is present. |
 | Persistent device configuration monolith | service-owned settings on persistent_store | Intentionally different. Hotspotter avoids recreating a broad config service when the owning service can persist its own small schema directly. |
 | GPS breadcrumb recorder | none | Intentionally excluded: Hotspotter aggregates AP geographic history instead of retaining an independent raw location trail. |
 | App framework/session/manager/provider orchestration | none | Explicitly excluded for the current single-application product. Connectivity visibility/arbitration replaces only the foreground-resource semantic Hotspotter actually needs. |
-| RFScout-specific radio, thermal, surveillance, notification, and feedback services | none unless requirements emerge | Product/hardware specific rather than baseline platform parity requirements. |
+| RFScout-specific radio, thermal, surveillance, notification, and feedback services | none | Product/hardware specific and not part of the Hotspotter baseline. |
 
 When RFScout gains a new reusable platform capability, Hotspotter should evaluate the **missing responsibility** rather than mechanically porting the implementation. If Hotspotter already has an equivalent owner, extend that owner instead of adding a parallel abstraction.

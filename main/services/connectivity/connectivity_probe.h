@@ -1,6 +1,6 @@
 /**
     connectivity_probe.h : Hotspotter outbound connectivity probe
-    Description: Asynchronously verifies normal HTTPS reachability using a product-owned endpoint.
+    Description: Asynchronously verifies normal HTTPS reachability and captures public egress metadata.
     Copyright 2026 Daniel Wilson
     SPDX-License-Identifier: MIT
 */

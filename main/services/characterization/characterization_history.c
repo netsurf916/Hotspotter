@@ -202,9 +202,8 @@ static bool replay_line( const char *a_line )
     double rssi_dbm = 0.0;
     double validated_at = 0.0;
 
-    bool valid = json_number( root, "format", &format ) &&
-                 (int)format == HISTORY_FORMAT_VERSION && cJSON_IsString( type ) &&
-                 0 == strcmp( type->valuestring, "characterization" ) &&
+    bool valid = json_number( root, "format", &format ) && (int)format == HISTORY_FORMAT_VERSION &&
+                 cJSON_IsString( type ) && 0 == strcmp( type->valuestring, "characterization" ) &&
                  cJSON_IsString( bssid_item ) && cJSON_IsString( ssid_item ) &&
                  cJSON_IsObject( network ) && json_number( root, "auth_mode", &auth_mode ) &&
                  json_number( root, "status", &status ) &&
@@ -327,10 +326,8 @@ static esp_err_t load_journal_locked( void )
                   (unsigned)skipped,
                   HISTORY_JOURNAL_PATH );
 
-    ESP_LOGI( TAG,
-              "replayed %u retained hotspot(s) from %s",
-              (unsigned)row_count,
-              HISTORY_JOURNAL_PATH );
+    ESP_LOGI(
+        TAG, "replayed %u retained hotspot(s) from %s", (unsigned)row_count, HISTORY_JOURNAL_PATH );
     return ESP_OK;
 }
 
@@ -520,7 +517,8 @@ esp_err_t characterization_history_load( const uint8_t a_bssid[ 6 ],
         return result;
 
     const history_row_t *row = find_row( a_bssid );
-    if( NULL == row || 0 != strcmp( row->entry.ssid, a_ssid ) || row->entry.auth_mode != a_auth_mode )
+    if( NULL == row || 0 != strcmp( row->entry.ssid, a_ssid ) ||
+        row->entry.auth_mode != a_auth_mode )
         return ESP_ERR_NOT_FOUND;
 
     a_snapshot->found = true;

@@ -32,12 +32,12 @@ The current default presentation-retention limits are 90 seconds and 150 meters 
 
 Selecting a grouped SSID/security row opens a network detail view. The top of the screen shows the representative group status, SSID, security type, and BSSID count. The middle of the screen enumerates each retained BSSID in the group with its own:
 
-- green/yellow/red characterization status;
+- a green/yellow check or red X matching the BSSID characterization result;
 - full BSSID;
 - current RSSI, or `REC` when retained but not currently observed;
 - channel;
 - IEEE manufacturer (including local/randomized and unknown fallbacks); and
-- characterization activity such as `JOIN`, `HTTPS`, `Q`, a signal gate such as `< -80`, or `OK` when that BSSID already has a successful green/yellow result and no work is pending.
+- characterization activity such as `JOIN`, `HTTPS`, `Q`, a signal gate such as `< -80`, or `DONE` when that BSSID already has a successful green/yellow result and no work is pending.
 
 The per-BSSID list is scrollable when more than three radios are retained. Grouping remains presentation-only: the characterization service continues to own independent BSSID-specific observation sessions, status, retries, and evidence.
 

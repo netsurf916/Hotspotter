@@ -667,9 +667,27 @@ static void scroll_wifi_list( int a_rows )
     }
 }
 
-static void draw_status_dot( int a_x, int a_y, uint16_t a_color )
+static void draw_status_indicator( int a_x, int a_y, characterization_status_t a_status )
 {
-    display_fill_rect( a_x, a_y, 8, 8, a_color );
+    const uint16_t color = status_color( a_status );
+
+    if( CHARACTERIZATION_STATUS_RED == a_status )
+    {
+        display_fill_rect( a_x, a_y, 2, 2, color );
+        display_fill_rect( a_x + 2, a_y + 2, 2, 2, color );
+        display_fill_rect( a_x + 4, a_y + 4, 2, 2, color );
+        display_fill_rect( a_x + 6, a_y + 6, 2, 2, color );
+        display_fill_rect( a_x + 6, a_y, 2, 2, color );
+        display_fill_rect( a_x + 4, a_y + 2, 2, 2, color );
+        display_fill_rect( a_x + 2, a_y + 4, 2, 2, color );
+        display_fill_rect( a_x, a_y + 6, 2, 2, color );
+        return;
+    }
+
+    display_fill_rect( a_x, a_y + 4, 2, 2, color );
+    display_fill_rect( a_x + 2, a_y + 6, 2, 2, color );
+    display_fill_rect( a_x + 4, a_y + 4, 2, 2, color );
+    display_fill_rect( a_x + 6, a_y + 2, 2, 2, color );
 }
 
 static unsigned characterization_activity_priority( characterization_activity_t a_activity )
@@ -854,7 +872,7 @@ static void draw_wifi_list( void )
         if( NULL == ap )
             continue;
 
-        draw_status_dot( 8, y + 9, status_color( ap->status ) );
+        draw_status_indicator( 8, y + 9, ap->status );
 
         char name[ 32 ];
         if( list_row->visible_bssid_count > 1U )
@@ -1075,7 +1093,7 @@ static void format_bssid_activity( const characterization_ap_view_t *a_ap, char 
 
     if( a_ap->characterized && ( CHARACTERIZATION_STATUS_GREEN == a_ap->status ||
                                  CHARACTERIZATION_STATUS_YELLOW == a_ap->status ) )
-        snprintf( a_text, 8, "OK" );
+        snprintf( a_text, 8, "DONE" );
     else
         snprintf( a_text, 8, "-" );
 }
@@ -1093,7 +1111,7 @@ static void draw_wifi_detail( void )
         return;
 
     char line[ 64 ];
-    draw_status_dot( 10, 43, status_color( ap->status ) );
+    draw_status_indicator( 10, 43, ap->status );
     ui_draw_text( 26, 42, status_text( ap ), status_color( ap->status ), 1U );
 
     snprintf( line, sizeof( line ), "SSID: %.44s", '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
@@ -1129,7 +1147,7 @@ static void draw_wifi_detail( void )
             continue;
 
         const int y = WIFI_DETAIL_LIST_TOP + (int)( row * WIFI_DETAIL_ROW_HEIGHT );
-        draw_status_dot( 8, y + 4, status_color( member->status ) );
+        draw_status_indicator( 8, y + 4, member->status );
 
         snprintf( line,
                   sizeof( line ),

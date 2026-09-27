@@ -2003,7 +2003,8 @@ static bool touch_recalibration_allowed( void )
 
     connectivity_status_t connectivity = { 0 };
     connectivity_service_status( &connectivity );
-    return CONNECTIVITY_IDLE == connectivity.state || CONNECTIVITY_UNAVAILABLE == connectivity.state ||
+    return CONNECTIVITY_IDLE == connectivity.state ||
+           CONNECTIVITY_UNAVAILABLE == connectivity.state ||
            CONNECTIVITY_FAILED == connectivity.state;
 }
 

@@ -1733,7 +1733,7 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 {
     if( hotspot_detail_open )
     {
-        const ui_button_t back = { 18, 190, 116, 36, "BACK", true };
+        const ui_button_t back = { 18, 204, 116, 28, "BACK", true };
         if( ui_button_hit( &back, a_x, a_y ) )
         {
             hotspot_detail_open = false;

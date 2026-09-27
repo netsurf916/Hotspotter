@@ -1,8 +1,8 @@
 # Hotspotter roadmap
 
-This is the authoritative home for unfinished work, implementation planning, and unresolved design questions.
+This is the single authoritative home for **future work, unfinished implementation, release hardening, and unresolved design questions**.
 
-README/Architecture/Characterization describe the accepted baseline.
+README, Architecture, Characterization, and `docs/apps/` describe the implemented baseline. Completed items remain here only when they provide useful phase context; lasting current behavior belongs in those current-state documents.
 
 ## Phase 0 - repository foundation
 
@@ -35,8 +35,8 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Single-flight station association workflow.
 - [x] Association plus DHCP completion gating.
 - [x] Capture DHCP/network configuration evidence: assigned IP, netmask, gateway, and DNS.
+- [ ] Decompose the current HTTPS viability result into explicit DNS/TCP/TLS evidence where useful.
 - [x] Baseline certificate-validated HTTPS viability probe.
-- [ ] Decomposed DNS/TCP viability evidence.
 - [x] Baseline green/yellow/red derivation.
 - [ ] Captive portal/restriction characterization.
 - [ ] Conservative same-session retry/backoff for red/uncharacterized eligible APs.
@@ -52,10 +52,12 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Add explicit compatible build browsing/install for main, open PR candidates, drafts, prereleases, and releases.
 - [x] Stream OTA firmware into the inactive slot with SHA-256/image/readback validation, commit, and reboot.
 - [x] Confirm pending OTA images after mandatory startup checks so ESP-IDF rollback remains meaningful.
+- [ ] Move the update service's 32 KiB catalog working copy and materialized build table out of fixed internal RAM or otherwise reduce/justify the retained internal-RAM footprint; review cJSON allocation behavior at the same time.
 - [ ] Hardware-validate OTA success, cancellation, interrupted transfer, verification failure, and rollback behavior.
 
 - [x] Network profile service with stable profile IDs and service-owned JSON schema.
-- [x] Credential storage in internal LittleFS with SD-facing stable profile references.
+- [x] Credential storage in internal LittleFS.
+- [ ] Add stable profile references to SD-side network/history schema if the product needs that relationship.
 - [x] Credential entry UI for actively observed secured APs.
 - [ ] Known/trusted/profile badges.
 - [ ] TLS expectation model, preferably SPKI/public-key identity where appropriate.
@@ -73,7 +75,8 @@ README/Architecture/Characterization describe the accepted baseline.
 - [ ] AP/network relationship schema.
 - [ ] Attempt summary schema, including durable failed-attempt outcome/counts without overwriting last validated green/yellow.
 - [x] Network-configuration epoch schema for SSID/security/netmask/gateway/DNS, excluding assigned-client-IP churn from material revisions.
-- [x] BSSID-level geographic bounds and centroid-sum aggregation for successful characterization samples; broader passive-observation aggregation remains.
+- [x] BSSID-level centroid-sum aggregation for successful characterization samples.
+- [ ] Add geographic bounds/accuracy-aware aggregation if needed; broader passive-observation aggregation remains separate future work.
 - [ ] SD loss/reinsert/error recovery policy.
 - [ ] JSONL journal compaction/retention policy.
 
@@ -81,7 +84,7 @@ README/Architecture/Characterization describe the accepted baseline.
 
 - [x] Establish Hotspotter logo-derived firmware/web visual theme.
 - [x] Add reusable 30-second one-pixel display wander and fail-dark screen-off behavior.
-- [x] Green-first/yellow-second prioritization with RSSI tie-breaking.
+- [ ] Sort grouped Wi-Fi rows status-first with RSSI tie-breaking; the characterization service sorts current BSSID views, but the retained/grouped UI row collection is not currently re-sorted.
 - [ ] Configurable sorting: RSSI, status, known, last success, etc.
 - [x] Configurable UI retention by time and distance since last observation.
 - [x] SYSTEM settings for active brightness and dim/off timeouts.
@@ -89,6 +92,7 @@ README/Architecture/Characterization describe the accepted baseline.
 - [ ] Show historical result while new-session characterization is pending.
 - [ ] Recent-attempt failure indicator that does not overwrite historical green/yellow.
 - [ ] Profile management/forget flow.
+- [ ] Make profile save/remove transactional in memory so a persistent-store write failure cannot leave RAM diverged from LittleFS.
 - [x] HOTSPOTS tab for durable yellow/green BSSID history with validation and aggregate location detail.
 - [ ] Optional broader/coarse location-history visualization beyond the hotspot list.
 

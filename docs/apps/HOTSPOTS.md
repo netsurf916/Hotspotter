@@ -13,6 +13,7 @@ If the history journal is unavailable, the screen reports **SD HISTORY UNAVAILAB
 Each row groups durable BSSID history by SSID and security mode and shows:
 
 - network name;
+- security mode;
 - distance/direction to the nearest located BSSID in that group when current GPS is available; and
 - number of durable BSSIDs represented by the group.
 
@@ -27,7 +28,7 @@ Selecting a grouped row opens a scrollable BSSID list rather than synthesizing o
 - distance/direction to its own successful-characterization location centroid when current GPS is available; and
 - public egress IP when the successful characterization obtained one.
 
-Selecting a BSSID opens the same full BSSID-detail presentation used by the Wi-Fi surface, populated from durable history. Historical detail includes the stored network configuration, public IP, Cloudflare colo, validation time, success count, last successful RSSI, and successful-characterization location centroid. The historical path is read-only and therefore does not expose **RECHECK**.
+Selecting a BSSID opens the same full BSSID-detail presentation used by the Live surface, populated from durable history. Historical detail includes the stored network configuration, public IP, Cloudflare colo, validation time, success count, last successful RSSI, and successful-characterization location centroid. The historical path is read-only and therefore does not expose **RECHECK**.
 
 Durable location data currently comes from successful green/yellow characterization samples. The journal does not retain every passive GPS observation.
 

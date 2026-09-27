@@ -10,6 +10,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include <string.h>
@@ -23,6 +24,9 @@ static portMUX_TYPE state_lock = portMUX_INITIALIZER_UNLOCKED;
 static connectivity_probe_status_t status;
 static TaskHandle_t worker_task;
 static uint32_t request_timeout_ms = CONNECTIVITY_PROBE_DEFAULT_TIMEOUT_MS;
+static StaticSemaphore_t client_mutex_buffer;
+static SemaphoreHandle_t client_mutex;
+static esp_http_client_handle_t active_client;
 
 typedef struct
 {
@@ -121,8 +125,22 @@ static void probe_worker( void *a_context )
         return;
     }
 
+    xSemaphoreTake( client_mutex, portMAX_DELAY );
+    active_client = client;
+    xSemaphoreGive( client_mutex );
+
     const esp_err_t result = esp_http_client_perform( client );
     const int http_status = esp_http_client_get_status_code( client );
+
+    /*
+     * Clear the shared handle under the same mutex used by cancellation before
+     * cleanup. This guarantees a caller of connectivity_probe_cancel() either
+     * owns a valid client handle or observes that the request has already
+     * completed.
+     */
+    xSemaphoreTake( client_mutex, portMAX_DELAY );
+    active_client = NULL;
+    xSemaphoreGive( client_mutex );
     esp_http_client_cleanup( client );
 
     if( ESP_OK == result && 200 == http_status )
@@ -138,6 +156,13 @@ esp_err_t connectivity_probe_start( uint32_t a_timeout_ms )
 {
     if( 0U == a_timeout_ms )
         return ESP_ERR_INVALID_ARG;
+
+    if( NULL == client_mutex )
+    {
+        client_mutex = xSemaphoreCreateMutexStatic( &client_mutex_buffer );
+        if( NULL == client_mutex )
+            return ESP_ERR_NO_MEM;
+    }
 
     portENTER_CRITICAL( &state_lock );
     if( NULL != worker_task || CONNECTIVITY_PROBE_RUNNING == status.state )
@@ -160,6 +185,19 @@ esp_err_t connectivity_probe_start( uint32_t a_timeout_ms )
     }
 
     return ESP_OK;
+}
+
+esp_err_t connectivity_probe_cancel( void )
+{
+    if( NULL == client_mutex )
+        return ESP_ERR_INVALID_STATE;
+
+    xSemaphoreTake( client_mutex, portMAX_DELAY );
+    esp_http_client_handle_t client = active_client;
+    const esp_err_t result =
+        NULL != client ? esp_http_client_cancel_request( client ) : ESP_ERR_INVALID_STATE;
+    xSemaphoreGive( client_mutex );
+    return result;
 }
 
 esp_err_t connectivity_probe_reset( void )

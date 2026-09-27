@@ -74,7 +74,6 @@ typedef struct
 {
     uint8_t representative_bssid[ 6 ];
     size_t visible_bssid_count;
-    bool hidden;
 } wifi_list_row_t;
 
 typedef struct
@@ -506,34 +505,11 @@ static void refresh_wifi_count( void )
             continue;
 
         if( '\0' == ap->ssid[ 0 ] )
-        {
-            size_t hidden_row = wifi_count;
-            for( size_t row = 0U; row < wifi_count; ++row )
-            {
-                if( wifi_rows[ row ].hidden )
-                {
-                    hidden_row = row;
-                    break;
-                }
-            }
-
-            if( hidden_row == wifi_count )
-            {
-                wifi_rows[ wifi_count ].hidden = true;
-                wifi_rows[ wifi_count ].visible_bssid_count = 1U;
-                ++wifi_count;
-            }
-            else
-                ++wifi_rows[ hidden_row ].visible_bssid_count;
             continue;
-        }
 
         size_t group = wifi_count;
         for( size_t row = 0U; row < wifi_count; ++row )
         {
-            if( wifi_rows[ row ].hidden )
-                continue;
-
             const characterization_ap_view_t *representative =
                 characterization_service_known_access_point_find(
                     wifi_rows[ row ].representative_bssid );
@@ -749,16 +725,6 @@ static void draw_wifi_list( void )
         int y = LIST_TOP + (int)( row * ROW_HEIGHT );
 
         const wifi_list_row_t *list_row = &wifi_rows[ index ];
-        if( list_row->hidden )
-        {
-            char hidden[ 25 ];
-            snprintf(
-                hidden, sizeof( hidden ), "<hidden> x%u", (unsigned)list_row->visible_bssid_count );
-            ui_draw_text( 22, y + 8, hidden, HOTSPOTTER_COLOR_MUTED, 1U );
-            ui_draw_text( 250, y + 8, "PASSIVE", HOTSPOTTER_COLOR_MUTED, 1U );
-            continue;
-        }
-
         const characterization_ap_view_t *ap =
             characterization_service_known_access_point_find( list_row->representative_bssid );
         if( NULL == ap )
@@ -1883,9 +1849,6 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         if( row < VISIBLE_ROWS && wifi_scroll_offset + row < wifi_count )
         {
             const wifi_list_row_t *list_row = &wifi_rows[ wifi_scroll_offset + row ];
-            if( list_row->hidden )
-                return;
-
             const characterization_ap_view_t *ap =
                 characterization_service_known_access_point_find( list_row->representative_bssid );
             if( NULL == ap )

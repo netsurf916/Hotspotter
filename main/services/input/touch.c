@@ -387,13 +387,8 @@ static bool calibration_candidate( const calibration_point_t *points,
     return true;
 }
 
-esp_err_t touch_calibrate_if_needed( void )
+static esp_err_t run_calibration( void )
 {
-    if( !available )
-        return ESP_ERR_INVALID_STATE;
-    if( calibration_valid )
-        return ESP_OK;
-
     for( ;; )
     {
         calibration_point_t points[ TOUCH_CALIBRATION_POINTS ];
@@ -439,19 +434,26 @@ esp_err_t touch_calibrate_if_needed( void )
     }
 }
 
+esp_err_t touch_calibrate_if_needed( void )
+{
+    if( !available )
+        return ESP_ERR_INVALID_STATE;
+    if( calibration_valid )
+        return ESP_OK;
+    return run_calibration();
+}
+
 esp_err_t touch_recalibrate( void )
 {
     if( !available )
         return ESP_ERR_INVALID_STATE;
 
-    esp_err_t err = system_store_remove( TOUCH_CALIBRATION_KEY );
-    if( err != ESP_OK && err != ESP_ERR_NOT_FOUND )
-        return err;
-
-    calibration_valid = false;
-    memset( &calibration, 0, sizeof( calibration ) );
+    /*
+     * Keep the current in-memory and persisted calibration authoritative until
+     * a replacement candidate validates and is committed successfully.
+     */
     wait_for_release();
-    return touch_calibrate_if_needed();
+    return run_calibration();
 }
 
 bool touch_calibration_valid( void )

@@ -15,7 +15,7 @@ The central product abstraction is the **characterization service**. It owns the
 - **Leaving and returning is meaningful.** When an AP has been absent long enough to end an observation session and later reappears, it becomes eligible for a fresh characterization attempt.
 - **Useful results lead the UI.** Green and yellow networks are the primary display content; green receives priority when screen space is constrained.
 - **Network properties and usability are separate.** OPEN/WEP/WPA/WPA2/WPA3/KNOWN/PORTAL are textual badges or metadata. Green/yellow/red describes observed usability.
-- **Historical knowledge is intended to be persistent.** The current in-memory engine preserves useful state during runtime; Phase 4 adds SD-backed rehydration across restarts.
+- **Historical knowledge is persistent.** Green/yellow BSSID history is stored on SD in the append-only JSONL journal and can be rehydrated when an AP is rediscovered.
 - **Credentials are policy input, not characterization state.**
 - **AP identity and logical network identity are distinct.** BSSID-specific radio/location history rolls up beneath logical network/profile information such as SSID, security, credentials, and policy.
 
@@ -38,10 +38,11 @@ Hotspotter may automatically:
 - perform passive Wi-Fi scans;
 - update RSSI and observation metadata;
 - associate GPS observations with visible APs;
+- rehydrate matching stored green/yellow history for rediscovered APs;
 - characterize a newly observed eligible AP; and
 - characterize a previously successful AP again after its prior observation session ends and the AP later reappears.
 
-The current baseline allows one automatic attempt per eligible BSSID per observation session. Conservative same-session retry/backoff remains planned. SD-backed history rehydration is also planned for Phase 4.
+The current baseline allows one automatic attempt per eligible BSSID per observation session. Conservative same-session retry/backoff remains planned.
 
 A green/yellow AP that remains continuously observable is **not periodically recharacterized merely because time passes**. The user can explicitly request recharacterization from the AP detail view with **RECHECK**.
 
@@ -63,7 +64,7 @@ Routine testing uses the minimum traffic necessary to establish usability. Hotsp
 
 Persistent characterization history is stored on removable SD as a human-readable append-only JSON Lines journal (`/sdcard/history/hotspotter.jsonl`) and replayed into a PSRAM-backed runtime index at startup.
 
-Transient scan state remains in RAM/PSRAM. Durable persistence is intentionally selective: a BSSID enters durable history after it produces meaningful green or yellow characterization. Passive-only/red noise is not retained indefinitely. Once durable history exists, later attempts and material configuration changes can extend that record without discarding the last validated result.
+Transient scan state remains in RAM/PSRAM. Durable persistence is intentionally selective: a BSSID enters durable history after it produces meaningful green or yellow characterization. Passive-only/red noise is not retained indefinitely. The current journal preserves validated status, validation time, successful-characterization count, latest successful RSSI, configuration epochs, and successful-characterization geographic samples. Failed-attempt summaries and broader passive-observation aggregation remain roadmap work.
 
 Persistent data is reserved for useful historical knowledge such as:
 
@@ -78,7 +79,7 @@ Persistent data is reserved for useful historical knowledge such as:
 - known-network/profile relationship; and
 - freshness/session metadata.
 
-GPS history is summarized rather than logged indefinitely. Each AP can maintain min/max latitude and longitude, a running centroid, and counters. New GPS fixes expand those aggregates without retaining every raw point.
+GPS history is summarized rather than logged indefinitely. The current journal aggregates valid location samples captured with successful green/yellow characterizations; broader passive-observation updates can extend those aggregates later without retaining every raw point.
 
 ## User experience
 

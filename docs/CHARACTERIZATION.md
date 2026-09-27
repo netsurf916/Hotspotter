@@ -78,7 +78,7 @@ This is the preferred automatic freshness mechanism because leaving and returnin
 
 ## Manual recharacterization
 
-Selecting/tapping a previously characterized AP sends an explicit request to the characterization service for a new characterization run.
+Pressing **RECHECK** in an AP detail view sends an explicit request to the characterization service for a new characterization run.
 
 The user action authorizes the normal characterization sequence for that AP; separate approval is not required for DNS/TLS/NTP within that run.
 
@@ -159,9 +159,9 @@ Exact budgets are tuning items.
 
 Persistent characterization is historical knowledge, not proof that the network is currently usable.
 
-Durable SD history is intentionally selective. A BSSID enters the append-only JSONL history journal only after producing meaningful green or yellow characterization. Passive-only/red observations remain transient unless a durable record already exists. Once a BSSID has durable history, later failed attempts or material configuration changes extend that history without erasing the last validated green/yellow result.
+Durable SD history is intentionally selective. A BSSID enters the append-only JSONL history journal only after producing meaningful green or yellow characterization. Passive-only/red observations remain transient. The current journal preserves validated green/yellow status, validation time, successful-characterization count, latest successful RSSI, configuration epochs, and geographic samples captured when a meaningful characterization completes.
 
-Persist at least last validated result/evidence summary, validation timestamp, latest attempt outcome, first/last seen, success/failure counts, observation-session diagnostics, and geographic aggregates.
+Persisting failed-attempt outcomes/counts, broader passive first/last-seen observation statistics, and observation-session diagnostics remains roadmap work. Those future additions must not erase the last validated green/yellow result.
 
 ## UI ordering
 

@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define INPUT_LOCK_HOLD_US 2000000LL
+
 typedef enum
 {
     INPUT_NONE = 0,
@@ -33,3 +35,5 @@ bool input_trackball_enabled( void );
 void input_primary_select_suspend( void );
 void input_primary_select_resume( void );
 bool input_primary_select_available( void );
+bool input_locked( void );
+void input_set_locked( bool a_locked );

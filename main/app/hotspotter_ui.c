@@ -1867,7 +1867,7 @@ static void draw_updates( void )
         ui_draw_text( 18, 120, line, HOTSPOTTER_COLOR_TEXT, 1U );
     }
     else if( UPDATE_STATE_WAITING_FOR_NETWORK == update.state )
-        ui_draw_text( 18, 120, "Selecting characterized network", HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 18, 120, "Selecting best network", HOTSPOTTER_COLOR_MUTED, 1U );
     else if( UPDATE_STATE_DOWNLOADING == update.state && 0U < update.expected_bytes )
     {
         const unsigned percent =

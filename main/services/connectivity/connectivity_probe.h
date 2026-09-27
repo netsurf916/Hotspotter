@@ -33,6 +33,7 @@ typedef struct
 } connectivity_probe_status_t;
 
 esp_err_t connectivity_probe_start( uint32_t a_timeout_ms );
+esp_err_t connectivity_probe_cancel( void );
 esp_err_t connectivity_probe_reset( void );
 void connectivity_probe_status( connectivity_probe_status_t *a_status );
 bool connectivity_probe_active( void );

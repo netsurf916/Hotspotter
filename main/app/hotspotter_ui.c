@@ -58,7 +58,7 @@
 #define SCROLLBAR_X 296
 #define SCROLLBAR_WIDTH 22
 #define SCROLLBAR_BUTTON_HEIGHT 22
-#define SCROLLBAR_TRACK_WIDTH 10
+#define SCROLLBAR_TRACK_WIDTH 4
 #define SCROLLBAR_MIN_THUMB_HEIGHT 12
 
 typedef enum
@@ -649,19 +649,12 @@ static void draw_hotspot_column_headers( void )
 static void draw_vertical_scrollbar(
     size_t a_total, size_t a_visible, size_t a_offset, int a_top, int a_bottom )
 {
-    if( a_total <= a_visible || 0U == a_visible || a_bottom <= a_top )
+    if( 0U == a_visible || a_bottom <= a_top )
         return;
 
-    const ui_button_t up = {
-        SCROLLBAR_X, a_top, SCROLLBAR_WIDTH, SCROLLBAR_BUTTON_HEIGHT, "^", true };
-    const ui_button_t down = { SCROLLBAR_X,
-                               a_bottom - SCROLLBAR_BUTTON_HEIGHT,
-                               SCROLLBAR_WIDTH,
-                               SCROLLBAR_BUTTON_HEIGHT,
-                               "v",
-                               true };
-    ui_button_draw( &up );
-    ui_button_draw( &down );
+    ui_draw_text( SCROLLBAR_X + 7, a_top + 8, "^", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text(
+        SCROLLBAR_X + 7, a_bottom - SCROLLBAR_BUTTON_HEIGHT + 8, "v", HOTSPOTTER_COLOR_MUTED, 1U );
 
     const int track_top = a_top + SCROLLBAR_BUTTON_HEIGHT + 2;
     const int track_bottom = a_bottom - SCROLLBAR_BUTTON_HEIGHT - 2;
@@ -671,21 +664,26 @@ static void draw_vertical_scrollbar(
 
     const int track_x = SCROLLBAR_X + ( SCROLLBAR_WIDTH - SCROLLBAR_TRACK_WIDTH ) / 2;
     display_fill_rect(
-        track_x, track_top, SCROLLBAR_TRACK_WIDTH, track_height, HOTSPOTTER_COLOR_SURFACE_ALT );
+        track_x, track_top, SCROLLBAR_TRACK_WIDTH, track_height, HOTSPOTTER_COLOR_BORDER );
 
-    int thumb_height = (int)( (size_t)track_height * a_visible / a_total );
-    if( thumb_height < SCROLLBAR_MIN_THUMB_HEIGHT )
-        thumb_height = SCROLLBAR_MIN_THUMB_HEIGHT;
-    if( thumb_height > track_height )
-        thumb_height = track_height;
+    const bool scrollable = a_total > a_visible;
+    int thumb_height = track_height;
+    if( scrollable )
+    {
+        thumb_height = (int)( (size_t)track_height * a_visible / a_total );
+        if( thumb_height < SCROLLBAR_MIN_THUMB_HEIGHT )
+            thumb_height = SCROLLBAR_MIN_THUMB_HEIGHT;
+        if( thumb_height > track_height )
+            thumb_height = track_height;
+    }
 
-    const size_t max_offset = a_total - a_visible;
+    const size_t max_offset = scrollable ? a_total - a_visible : 0U;
     const int travel = track_height - thumb_height;
     const int thumb_y =
         track_top + ( 0U == max_offset ? 0 : (int)( (size_t)travel * a_offset / max_offset ) );
 
     display_fill_rect(
-        track_x, thumb_y, SCROLLBAR_TRACK_WIDTH, thumb_height, HOTSPOTTER_COLOR_BRAND_GREEN );
+        track_x, thumb_y, SCROLLBAR_TRACK_WIDTH, thumb_height, HOTSPOTTER_COLOR_MUTED );
 }
 
 static int vertical_scrollbar_hit(
@@ -757,9 +755,8 @@ static void draw_wifi_list( void )
 
     if( 0U == wifi_count )
         ui_draw_text( 64, 112, "LOOKING FOR ACCESS POINTS", HOTSPOTTER_COLOR_MUTED, 1U );
-    else
-        draw_vertical_scrollbar(
-            wifi_count, VISIBLE_ROWS, wifi_scroll_offset, LIST_TOP, LIST_BOTTOM );
+
+    draw_vertical_scrollbar( wifi_count, VISIBLE_ROWS, wifi_scroll_offset, LIST_TOP, LIST_BOTTOM );
 }
 
 static void begin_credential_editor( const characterization_ap_view_t *a_ap )
@@ -1107,6 +1104,9 @@ static void draw_hotspots( void )
     draw_hotspot_column_headers();
     ui_tabs_draw( tab_labels, UI_TAB_COUNT, active_tab );
 
+    draw_vertical_scrollbar(
+        hotspot_group_count, HOTSPOT_VISIBLE_ROWS, hotspot_scroll_offset, LIST_TOP, LIST_BOTTOM );
+
     if( !characterization_history_is_available() )
     {
         ui_draw_text( 66, 118, "SD HISTORY UNAVAILABLE", HOTSPOTTER_COLOR_MUTED, 1U );
@@ -1158,9 +1158,6 @@ static void draw_hotspots( void )
         snprintf( line, sizeof( line ), "%u AP", (unsigned)group->bssid_count );
         ui_draw_text( 264, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
-
-    draw_vertical_scrollbar(
-        hotspot_group_count, HOTSPOT_VISIBLE_ROWS, hotspot_scroll_offset, LIST_TOP, LIST_BOTTOM );
 }
 
 static void draw_hotspot_detail( void )

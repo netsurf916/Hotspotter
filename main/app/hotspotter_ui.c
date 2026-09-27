@@ -653,11 +653,8 @@ static void draw_vertical_scrollbar(
         return;
 
     ui_draw_text( SCROLLBAR_X + 7, a_top + 8, "^", HOTSPOTTER_COLOR_MUTED, 1U );
-    ui_draw_text( SCROLLBAR_X + 7,
-                  a_bottom - SCROLLBAR_BUTTON_HEIGHT + 8,
-                  "v",
-                  HOTSPOTTER_COLOR_MUTED,
-                  1U );
+    ui_draw_text(
+        SCROLLBAR_X + 7, a_bottom - SCROLLBAR_BUTTON_HEIGHT + 8, "v", HOTSPOTTER_COLOR_MUTED, 1U );
 
     const int track_top = a_top + SCROLLBAR_BUTTON_HEIGHT + 2;
     const int track_bottom = a_bottom - SCROLLBAR_BUTTON_HEIGHT - 2;

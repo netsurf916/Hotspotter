@@ -99,7 +99,7 @@ If the same BSSID later reappears:
 
 1. historical green/yellow state may be rehydrated when SSID/security still match the active configuration epoch;
 2. a new observation session begins; and
-3. an uncharacterized BSSID can again enter automatic characterization when it reaches the -80 dBm floor, with same-session retries gated by subsequent +4 dB RSSI improvements.
+3. the BSSID can again receive a first automatic attempt for the new session when it reaches the -80 dBm floor, regardless of retained historical green/yellow state; if that fresh attempt fails, same-session retries are gated by subsequent +4 dB RSSI improvements.
 
 This leave/return transition is the current automatic freshness mechanism.
 

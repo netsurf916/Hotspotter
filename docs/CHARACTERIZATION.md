@@ -159,7 +159,7 @@ Exact budgets are tuning items.
 
 Persistent characterization is historical knowledge, not proof that the network is currently usable.
 
-Durable SD history is intentionally selective. A BSSID should enter the persistent history database only after producing meaningful green or yellow characterization. Passive-only/red observations remain transient unless a durable record already exists. Once a BSSID has durable history, later failed attempts or material configuration changes extend that history without erasing the last validated green/yellow result.
+Durable SD history is intentionally selective. A BSSID enters the append-only JSONL history journal only after producing meaningful green or yellow characterization. Passive-only/red observations remain transient unless a durable record already exists. Once a BSSID has durable history, later failed attempts or material configuration changes extend that history without erasing the last validated green/yellow result.
 
 Persist at least last validated result/evidence summary, validation timestamp, latest attempt outcome, first/last seen, success/failure counts, observation-session diagnostics, and geographic aggregates.
 

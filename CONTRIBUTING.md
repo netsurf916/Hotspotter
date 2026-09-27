@@ -1,6 +1,6 @@
 # Contributing to Hotspotter
 
-Changes should preserve the boundaries documented in the README, [Architecture](docs/ARCHITECTURE.md), [Characterization policy](docs/CHARACTERIZATION.md), and [Coding style](docs/CODING_STYLE.md).
+Changes should preserve the boundaries documented in the README, [Architecture](docs/ARCHITECTURE.md), [Characterization policy](docs/CHARACTERIZATION.md), relevant [app pages](docs/apps/), and [Coding style](docs/CODING_STYLE.md).
 
 Future/unimplemented work belongs in [ROADMAP.md](docs/ROADMAP.md).
 
@@ -13,7 +13,7 @@ Future/unimplemented work belongs in [ROADMAP.md](docs/ROADMAP.md).
 - Keep JSONL/storage details beneath the characterization-history persistence adapter.
 - Keep status derivation in the characterization domain, not UI widgets.
 - Keep active network traffic bounded and explainable.
-- Preserve observation-session policy: no periodic green/yellow chatter while continuously visible; eligible unknown/red networks may retry conservatively; returning after departure permits a fresh characterization.
+- Preserve current observation-session policy: no periodic green/yellow chatter while continuously visible; at most one automatic attempt per eligible BSSID per session; returning after session end permits a fresh automatic attempt.
 - Do not add network reconnaissance behavior as part of characterization.
 
 ## Toolchain and checks
@@ -35,4 +35,6 @@ Hotspotter uses clang-format 18 with deterministic full-tree formatting CI. Elig
 
 ## Documentation rule
 
-Architecture changes are product changes. If a code change modifies characterization eligibility, retry policy, observation-session semantics, status derivation, persistence meaning, network traffic behavior, or service ownership, update the owning documentation in the same change.
+Current-state documentation must describe implemented behavior only. Future/unimplemented behavior belongs in [ROADMAP.md](docs/ROADMAP.md).
+
+If a code change modifies user-facing behavior, characterization eligibility/retry/session semantics, status derivation, persistence meaning, network traffic, memory/resource ownership, storage behavior, or release operations, update the owning README/Architecture/Characterization/app/operations documentation in the same change.

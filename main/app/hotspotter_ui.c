@@ -348,8 +348,9 @@ static void refresh_hotspots( bool a_force )
         }
     }
 
-    const size_t max_offset =
-        hotspot_group_count > HOTSPOT_VISIBLE_ROWS ? hotspot_group_count - HOTSPOT_VISIBLE_ROWS : 0U;
+    const size_t max_offset = hotspot_group_count > HOTSPOT_VISIBLE_ROWS
+                                  ? hotspot_group_count - HOTSPOT_VISIBLE_ROWS
+                                  : 0U;
     if( hotspot_scroll_offset > max_offset )
         hotspot_scroll_offset = max_offset;
 }
@@ -1065,11 +1066,11 @@ static void format_hotspot_distance( char *a_buffer,
         snprintf( a_buffer, a_capacity, "%.0fkm %s", a_distance_m / 1000.0, a_direction );
 }
 
-static const characterization_history_entry_t *hotspot_group_nearest_entry(
-    const hotspot_group_t *a_group,
-    const gps_snapshot_t *a_gps,
-    double *a_distance_m,
-    const char **a_direction )
+static const characterization_history_entry_t *
+hotspot_group_nearest_entry( const hotspot_group_t *a_group,
+                             const gps_snapshot_t *a_gps,
+                             double *a_distance_m,
+                             const char **a_direction )
 {
     if( NULL == a_group )
         return NULL;
@@ -1175,8 +1176,11 @@ static void draw_hotspots( void )
         ui_draw_text( 264, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
 
-    draw_vertical_scrollbar(
-        hotspot_group_count, HOTSPOT_VISIBLE_ROWS, hotspot_scroll_offset, TAB_BOTTOM, DISPLAY_HEIGHT );
+    draw_vertical_scrollbar( hotspot_group_count,
+                             HOTSPOT_VISIBLE_ROWS,
+                             hotspot_scroll_offset,
+                             TAB_BOTTOM,
+                             DISPLAY_HEIGHT );
 }
 
 static void draw_hotspot_detail( void )
@@ -1191,8 +1195,7 @@ static void draw_hotspot_detail( void )
     }
 
     const hotspot_group_t *group = &hotspot_groups[ hotspot_selected_index ];
-    const characterization_history_entry_t *entry =
-        &hotspot_rows[ group->representative_index ];
+    const characterization_history_entry_t *entry = &hotspot_rows[ group->representative_index ];
     char line[ 80 ];
 
     snprintf( line, sizeof( line ), "SSID: %.32s", entry->ssid );

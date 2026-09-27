@@ -57,7 +57,7 @@ BSSID is a strong practical identifier but not a cryptographic identity; it can 
 
 A **network** groups facts meaningful above one radio, such as SSID, security mode, relationships among BSSIDs, historical usability, and association with a user profile.
 
-SSID/security grouping is a presentation projection only. The characterization service continues to expose BSSID-specific state so characterization, connectivity selection, observation sessions, geographic aggregates, and persistent history remain AP-specific. The Live UI groups named APs with the same SSID and advertised security mode, preferring a BSSID observed in the latest completed scan, then stronger characterization status, then stronger RSSI as the current representative. Hidden SSIDs are retained internally but omitted from the actionable list unless an authoritative AP-originated probe response exposes the SSID for the matching BSSID. Client probe requests alone are not treated as authoritative identity evidence. The Wi-Fi list is scrollable, and presentation selection tracks the logical network as well as the current representative BSSID so representative changes do not strand the detail UI. If the selected network disappears entirely, detail/credential views are dismissed back to the list rather than retaining a dead record.
+SSID/security grouping is a presentation projection only. The characterization service continues to expose BSSID-specific state so characterization, connectivity selection, observation sessions, geographic aggregates, and persistent history remain AP-specific. The Live UI groups named APs with the same SSID and advertised security mode, preferring a BSSID observed in the latest completed scan, then stronger characterization status, then stronger RSSI as the current representative. Hidden SSIDs are retained internally but omitted from the actionable list unless an authoritative AP-originated probe response exposes the SSID for the matching BSSID. Client probe requests alone are not treated as authoritative identity evidence. The Live list is scrollable, and presentation selection tracks the logical network as well as the current representative BSSID so representative changes do not strand the detail UI. If the selected network disappears entirely, detail/credential views are dismissed back to the list rather than retaining a dead record.
 
 ### Network profile
 
@@ -174,7 +174,7 @@ Hotspotter targets one board profile: **LILYGO T-Deck Plus / ESP32-S3**.
 
 RFScout-style runtime board fingerprinting is not implemented or required for the single supported board. Fixed physical facts remain isolated behind the BSP.
 
-Implemented reusable capabilities include the 320x240 display, GT911 touch, keyboard, retained trackball/select path, GPS/NMEA UTC, Wi-Fi scanning/station association, SD storage, internal configuration storage, battery telemetry, and external PSRAM.
+Implemented reusable capabilities include the 320x240 display, GT911 touch with runtime recalibration, keyboard, trackball up/down navigation with center-hold global input lock, GPS/NMEA with GPS-fed UTC, Wi-Fi scanning/station association, SD storage, internal configuration storage, battery telemetry, and external PSRAM.
 
 ## Memory policy
 
@@ -200,7 +200,7 @@ Exact user-facing behavior belongs in [Live](apps/WIFI.md), [Hotspots](apps/HOTS
 
 It must not independently decide status colors, characterize networks, or manipulate credentials or journal storage directly.
 
-Touch is primary. Keyboard support is used by the credential editor; trackball/select plumbing remains available through normalized input. The input service owns a session-only global input lock toggled by a two-second trackball-center hold. While locked, keyboard and trackball actions are suppressed before reaching application code; the gesture service likewise suppresses completed touch gestures while raw physical activity remains visible to display-idle so any input can still wake the display. A wake press is consumed before normal interaction, and the lock/unlock hold itself does not leak through as a second action. The credential editor persists profiles through `profile_service` onto the LittleFS-backed persistent store and immediately hands the AP back to the characterization service. Normalized keyboard/trackball input and completed gestures are also published on the common event bus.
+Touch is primary. Keyboard support is used by the credential editor; trackball up/down scrolling and the center-hold lock gesture are available through normalized input. The input service owns a session-only global input lock toggled by a two-second trackball-center hold. While locked, keyboard and trackball actions are suppressed before reaching application code; the gesture service likewise suppresses completed touch gestures while raw physical activity remains visible to display-idle so any input can still wake the display. A wake press is consumed before normal interaction, and the lock/unlock hold itself does not leak through as a second action. The credential editor persists profiles through `profile_service` onto the LittleFS-backed persistent store and immediately hands the AP back to the characterization service. Normalized keyboard/trackball input and completed gestures are also published on the common event bus.
 
 ### Visual identity
 
@@ -264,7 +264,7 @@ The current arbitration rules are:
 3. among otherwise equivalent candidates, a stronger characterization result wins;
 4. RSSI is the final tie-breaker.
 
-For internet-requiring operations such as OTA, only a validated green characterization is considered suitable. Yellow means unrestricted outbound connectivity has not been established and is not used for firmware updates.
+For internet-requiring operations such as OTA, only a validated green characterization is considered suitable. Yellow means unrestricted outbound connectivity has not been established and is not used for firmware updates. While Update is actively connecting or connected, characterization does not start new passive scans or new characterization work; when Update has no suitable candidate, passive scanning continues so discovery can still make progress.
 
 Visibility is a semantic signal supplied by presentation/navigation state, not a direct permission to manipulate hardware. The connectivity service remains the sole owner of station-selection policy and Wi-Fi ownership arbitration.
 
@@ -277,7 +277,7 @@ Hotspotter intentionally separates internal device configuration from removable 
 
 ### Internal LittleFS
 
-The internal `storage` partition is mounted as LittleFS and exposed through a general atomic `persistent_store` record abstraction. On initial mount registration returning `ESP_FAIL`, the current recovery policy formats the internal LittleFS partition and retries the mount; that recovery can erase profiles, touch calibration, display policy, and Wi-Fi-list retention settings. Higher layers build on the store abstraction:
+The internal `storage` partition is mounted as LittleFS and exposed through a general atomic `persistent_store` record abstraction. On initial mount registration returning `ESP_FAIL`, the current recovery policy formats the internal LittleFS partition and retries the mount; that recovery can erase profiles, touch calibration, display policy, and Live-list retention settings. Higher layers build on the store abstraction:
 
 ```text
 LittleFS
@@ -309,12 +309,12 @@ Hotspotter uses RFScout as the reference for mature reusable platform capabiliti
 | --- | --- | --- |
 | Runtime board/platform abstraction | Fixed T-Deck Plus BSP | Equivalent responsibility; runtime board discovery is unnecessary while Hotspotter supports one board. |
 | Semantic event bus | core/event | Equivalent and extended with monotonic timestamps and normalized input/gesture payloads. |
-| Input provider normalization | keyboard/touch/gesture/trackball services | Equivalent for T-Deck hardware; wake-only interactions can be consumed by display-idle policy. |
+| Input provider normalization | keyboard/touch/gesture/trackball services | Equivalent for T-Deck hardware; global input lock suppresses UI actions while preserving wake activity. |
 | Display framebuffer/low-power control | display | Equivalent responsibility. |
 | Global display idle/brightness policy | display_idle | Equivalent responsibility; the service owns and persists its brightness/dim/off policy directly through persistent_store. |
 | Battery telemetry | battery | Equivalent for available T-Deck hardware: voltage and estimated SOC. Charger/current/external-power fields are not fabricated. |
 | Protective power actions | display-off via display_idle | Only fail-dark display-off is implemented; no automatic device power-off/low-battery shutdown policy is present. |
-| Authoritative device time | time_service | Equivalent responsibility: GPS/manual/network sources, UTC formatting, timezone support, and shared SNTP synchronization. |
+| Authoritative device time | time_service | GPS/manual sources, UTC formatting, timezone support, and a reusable SNTP client capability. GPS currently feeds the service directly; product flow does not yet invoke SNTP comparison/fallback. |
 | Internal durable record storage | persistent_store on LittleFS | Equivalent responsibility. Services own their own schemas/serialization rather than generic config/JSON wrapper layers. |
 | SD mount/health/capacity | storage | Equivalent responsibility, including serialized raw/filesystem I/O. Initial card absence may recover on later insertion; loss of previously mounted media is latched to protect open files. |
 | Asynchronous bounded SD logging | log_writer | RFScout behavior adapted to Hotspotter: buffered JSON-lines, bounded rotating segments, free-space reserve, GPS/time enrichment, and storage arbitration. |

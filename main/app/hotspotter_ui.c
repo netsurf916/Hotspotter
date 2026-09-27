@@ -2138,7 +2138,8 @@ static void adjust_wifi_setting( size_t a_row, int a_direction )
 static void handle_settings_tap( uint16_t a_x, uint16_t a_y )
 {
     const ui_button_t back = { 14, 202, 82, 30, "BACK", true };
-    const ui_button_t calibrate = { 106, 202, 202, 30, "CALIBRATE TOUCH", touch_available() };
+    const ui_button_t calibrate = {
+        106, 202, 202, 30, "CALIBRATE TOUCH", touch_recalibration_allowed() };
     if( ui_button_hit( &back, a_x, a_y ) )
     {
         settings_open = false;

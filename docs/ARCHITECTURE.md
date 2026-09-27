@@ -106,7 +106,7 @@ Characterization should be layered and traffic-conscious.
 The implemented baseline currently provides:
 
 - **association** — authentication/association plus DHCP through the Wi-Fi/connectivity services;
-- **basic viability** — one certificate-validated HTTPS request to the product-owned Hotspotter Pages endpoint.
+- **basic viability** — one certificate-validated HTTPS request to Cloudflare's globally distributed `/cdn-cgi/trace` endpoint, which also provides public egress-IP and serving-colo metadata.
 
 The characterization service chooses when the implemented join/HTTPS sequence is needed. Probe work is single-flight and does not create unrelated background chatter.
 
@@ -118,7 +118,7 @@ Green/yellow/red is derived domain state, not UI state.
 
 The current executable baseline derives:
 
-- **Green**: association/DHCP succeeded and a certificate-validated HTTPS request to the configured Hotspotter endpoint returned HTTP 200.
+- **Green**: association/DHCP succeeded and the certificate-validated Cloudflare trace request returned HTTP 200.
 - **Yellow**: association/DHCP succeeded but the verified HTTPS viability probe did not pass.
 - **Red**: no usable characterization has yet been established for the AP.
 
@@ -128,7 +128,7 @@ Security type and profile/user-added state remain separate from characterization
 
 Persistent characterization history is stored on removable SD as an append-only JSON Lines journal and replayed into a growable PSRAM-backed runtime index. The persistence adapter remains beneath the characterization domain so filesystem and journal details do not leak into presentation or policy code.
 
-The journal is not a passive RF archive. A BSSID becomes durable after a meaningful green or yellow characterization. Passive-only/red observations remain transient. The current journal preserves BSSID/SSID/security identity, validated status/time, successful-characterization count, latest successful RSSI, network-configuration epochs, and successful-characterization geographic aggregation. Failed-attempt summaries and broader passive-observation statistics remain roadmap work.
+The journal is not a passive RF archive. A BSSID becomes durable after a meaningful green or yellow characterization. Passive-only/red observations remain transient. The current journal preserves BSSID/SSID/security identity, validated status/time, successful-characterization count, latest successful RSSI, network-configuration epochs, the latest Cloudflare-reported public egress IP/serving colo when available, and successful-characterization geographic aggregation. Public egress metadata is informational and is intentionally excluded from network-epoch material-change decisions. Failed-attempt summaries and broader passive-observation statistics remain roadmap work.
 
 ### Geographic aggregation
 

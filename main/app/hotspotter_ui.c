@@ -76,6 +76,15 @@ typedef struct
 
 typedef struct
 {
+    char ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
+    wifi_auth_mode_t auth_mode;
+    size_t representative_index;
+    size_t bssid_count;
+    uint32_t success_count;
+} hotspot_group_t;
+
+typedef struct
+{
     uint16_t retention_seconds;
     uint16_t retention_distance_m;
 } ui_wifi_settings_t;
@@ -100,11 +109,15 @@ static size_t wifi_scroll_offset;
 static characterization_history_entry_t *hotspot_rows;
 static size_t hotspot_row_capacity;
 static size_t hotspot_count;
+static hotspot_group_t *hotspot_groups;
+static size_t hotspot_group_capacity;
+static size_t hotspot_group_count;
 static size_t hotspot_scroll_offset;
 static bool hotspot_detail_open;
 static size_t hotspot_selected_index;
-static uint8_t hotspot_selected_bssid[ 6 ];
-static bool hotspot_selected_bssid_valid;
+static char hotspot_selected_ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
+static wifi_auth_mode_t hotspot_selected_auth_mode;
+static bool hotspot_selection_valid;
 static int64_t hotspot_last_refresh_us;
 static bool settings_open;
 static ui_wifi_settings_t wifi_settings;
@@ -225,6 +238,65 @@ static bool ensure_hotspot_row_capacity( size_t a_required )
     return true;
 }
 
+static bool ensure_hotspot_group_capacity( size_t a_required )
+{
+    if( a_required <= hotspot_group_capacity )
+        return true;
+
+    size_t capacity = 16U;
+    if( 0U < hotspot_group_capacity )
+        capacity = hotspot_group_capacity;
+    while( capacity < a_required )
+    {
+        if( capacity > SIZE_MAX / 2U )
+            return false;
+        capacity *= 2U;
+    }
+
+    hotspot_group_t *resized =
+        memory_resize( MEMORY_OWNER_UI, hotspot_groups, capacity, sizeof( *hotspot_groups ) );
+    if( NULL == resized )
+        return false;
+
+    hotspot_groups = resized;
+    hotspot_group_capacity = capacity;
+    return true;
+}
+
+static void rebuild_hotspot_groups( void )
+{
+    hotspot_group_count = 0U;
+    if( 0U == hotspot_count || !ensure_hotspot_group_capacity( hotspot_count ) )
+        return;
+
+    for( size_t index = 0U; index < hotspot_count; ++index )
+    {
+        const characterization_history_entry_t *entry = &hotspot_rows[ index ];
+        size_t group = hotspot_group_count;
+        for( size_t candidate = 0U; candidate < hotspot_group_count; ++candidate )
+        {
+            if( hotspot_groups[ candidate ].auth_mode == entry->auth_mode &&
+                0 == strcmp( hotspot_groups[ candidate ].ssid, entry->ssid ) )
+            {
+                group = candidate;
+                break;
+            }
+        }
+
+        if( group == hotspot_group_count )
+        {
+            hotspot_group_t *created = &hotspot_groups[ hotspot_group_count++ ];
+            memset( created, 0, sizeof( *created ) );
+            snprintf( created->ssid, sizeof( created->ssid ), "%s", entry->ssid );
+            created->auth_mode = entry->auth_mode;
+            created->representative_index = index;
+        }
+
+        ++hotspot_groups[ group ].bssid_count;
+        hotspot_groups[ group ].success_count += entry->success_count;
+    }
+}
+
 static void refresh_hotspots( bool a_force )
 {
     const int64_t now = esp_timer_get_time();
@@ -254,14 +326,15 @@ static void refresh_hotspots( bool a_force )
             break;
     }
 
-    if( hotspot_detail_open && hotspot_selected_bssid_valid )
+    rebuild_hotspot_groups();
+
+    if( hotspot_detail_open && hotspot_selection_valid )
     {
         bool found = false;
-        for( size_t index = 0U; index < hotspot_count; ++index )
+        for( size_t index = 0U; index < hotspot_group_count; ++index )
         {
-            if( 0 == memcmp( hotspot_rows[ index ].bssid,
-                             hotspot_selected_bssid,
-                             sizeof( hotspot_selected_bssid ) ) )
+            if( hotspot_groups[ index ].auth_mode == hotspot_selected_auth_mode &&
+                0 == strcmp( hotspot_groups[ index ].ssid, hotspot_selected_ssid ) )
             {
                 hotspot_selected_index = index;
                 found = true;
@@ -271,20 +344,21 @@ static void refresh_hotspots( bool a_force )
         if( !found )
         {
             hotspot_detail_open = false;
-            hotspot_selected_bssid_valid = false;
+            hotspot_selection_valid = false;
         }
     }
 
     const size_t max_offset =
-        hotspot_count > HOTSPOT_VISIBLE_ROWS ? hotspot_count - HOTSPOT_VISIBLE_ROWS : 0U;
+        hotspot_group_count > HOTSPOT_VISIBLE_ROWS ? hotspot_group_count - HOTSPOT_VISIBLE_ROWS : 0U;
     if( hotspot_scroll_offset > max_offset )
         hotspot_scroll_offset = max_offset;
 }
 
 static void scroll_hotspots( int a_direction )
 {
-    const size_t max_offset =
-        hotspot_count > HOTSPOT_VISIBLE_ROWS ? hotspot_count - HOTSPOT_VISIBLE_ROWS : 0U;
+    const size_t max_offset = hotspot_group_count > HOTSPOT_VISIBLE_ROWS
+                                  ? hotspot_group_count - HOTSPOT_VISIBLE_ROWS
+                                  : 0U;
     if( a_direction < 0 && hotspot_scroll_offset > 0U )
         --hotspot_scroll_offset;
     else if( a_direction > 0 && hotspot_scroll_offset < max_offset )
@@ -889,7 +963,7 @@ static void draw_wifi_detail( void )
     else
         snprintf( line,
                   sizeof( line ),
-                  "BSSID: %02X:%02X:%02X:%02X:%02X:%02X",
+                  "LATEST BSSID: %02X:%02X:%02X:%02X:%02X:%02X",
                   ap->bssid[ 0 ],
                   ap->bssid[ 1 ],
                   ap->bssid[ 2 ],
@@ -991,6 +1065,52 @@ static void format_hotspot_distance( char *a_buffer,
         snprintf( a_buffer, a_capacity, "%.0fkm %s", a_distance_m / 1000.0, a_direction );
 }
 
+static const characterization_history_entry_t *
+hotspot_group_nearest_entry( const hotspot_group_t *a_group,
+                             const gps_snapshot_t *a_gps,
+                             double *a_distance_m,
+                             const char **a_direction )
+{
+    if( NULL == a_group )
+        return NULL;
+
+    const characterization_history_entry_t *nearest =
+        &hotspot_rows[ a_group->representative_index ];
+    if( NULL == a_gps || !a_gps->location_valid )
+        return nearest;
+
+    double nearest_distance = 0.0;
+    const char *nearest_direction = NULL;
+    bool have_distance = false;
+    for( size_t index = 0U; index < hotspot_count; ++index )
+    {
+        const characterization_history_entry_t *entry = &hotspot_rows[ index ];
+        if( entry->auth_mode != a_group->auth_mode || 0 != strcmp( entry->ssid, a_group->ssid ) )
+            continue;
+
+        double distance = 0.0;
+        const char *direction = NULL;
+        if( !hotspot_distance_and_direction( a_gps, entry, &distance, &direction ) )
+            continue;
+        if( !have_distance || distance < nearest_distance )
+        {
+            nearest = entry;
+            nearest_distance = distance;
+            nearest_direction = direction;
+            have_distance = true;
+        }
+    }
+
+    if( have_distance )
+    {
+        if( NULL != a_distance_m )
+            *a_distance_m = nearest_distance;
+        if( NULL != a_direction )
+            *a_direction = nearest_direction;
+    }
+    return nearest;
+}
+
 static void draw_hotspots( void )
 {
     draw_header( "HOTSPOTTER" );
@@ -1002,7 +1122,7 @@ static void draw_hotspots( void )
         return;
     }
 
-    if( 0U == hotspot_count )
+    if( 0U == hotspot_group_count )
     {
         ui_draw_text( 72, 118, "NO KNOWN HOTSPOTS", HOTSPOTTER_COLOR_MUTED, 1U );
         return;
@@ -1011,13 +1131,15 @@ static void draw_hotspots( void )
     gps_snapshot_t gps = { 0 };
     const bool current_location_valid = gps_snapshot_get( &gps ) && gps.location_valid;
 
-    const size_t visible = hotspot_count - hotspot_scroll_offset < HOTSPOT_VISIBLE_ROWS
-                               ? hotspot_count - hotspot_scroll_offset
+    const size_t visible = hotspot_group_count - hotspot_scroll_offset < HOTSPOT_VISIBLE_ROWS
+                               ? hotspot_group_count - hotspot_scroll_offset
                                : HOTSPOT_VISIBLE_ROWS;
     for( size_t row = 0U; row < visible; ++row )
     {
         const size_t index = hotspot_scroll_offset + row;
-        const characterization_history_entry_t *entry = &hotspot_rows[ index ];
+        const hotspot_group_t *group = &hotspot_groups[ index ];
+        const characterization_history_entry_t *entry =
+            &hotspot_rows[ group->representative_index ];
         const int y = TAB_BOTTOM + (int)( row * HOTSPOT_ROW_HEIGHT );
 
         display_fill_rect( 6,
@@ -1039,19 +1161,25 @@ static void draw_hotspots( void )
 
         double distance_m = 0.0;
         const char *direction = NULL;
-        if( current_location_valid &&
-            hotspot_distance_and_direction( &gps, entry, &distance_m, &direction ) )
+        if( current_location_valid )
         {
-            format_hotspot_distance( line, sizeof( line ), distance_m, direction );
-            ui_draw_text( 198, y + 8, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+            (void)hotspot_group_nearest_entry( group, &gps, &distance_m, &direction );
+            if( NULL != direction )
+            {
+                format_hotspot_distance( line, sizeof( line ), distance_m, direction );
+                ui_draw_text( 198, y + 8, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+            }
         }
 
-        snprintf( line, sizeof( line ), "%lux", (unsigned long)entry->success_count );
-        ui_draw_text( 268, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
+        snprintf( line, sizeof( line ), "%u AP", (unsigned)group->bssid_count );
+        ui_draw_text( 264, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
 
-    draw_vertical_scrollbar(
-        hotspot_count, HOTSPOT_VISIBLE_ROWS, hotspot_scroll_offset, TAB_BOTTOM, DISPLAY_HEIGHT );
+    draw_vertical_scrollbar( hotspot_group_count,
+                             HOTSPOT_VISIBLE_ROWS,
+                             hotspot_scroll_offset,
+                             TAB_BOTTOM,
+                             DISPLAY_HEIGHT );
 }
 
 static void draw_hotspot_detail( void )
@@ -1059,13 +1187,15 @@ static void draw_hotspot_detail( void )
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
     draw_header( "HOTSPOT" );
 
-    if( hotspot_selected_index >= hotspot_count )
+    if( hotspot_selected_index >= hotspot_group_count )
     {
         hotspot_detail_open = false;
         return;
     }
 
-    const characterization_history_entry_t *entry = &hotspot_rows[ hotspot_selected_index ];
+    const hotspot_group_t *group = &hotspot_groups[ hotspot_selected_index ];
+    const characterization_history_entry_t *entry =
+        &hotspot_rows[ group->representative_index ];
     char line[ 80 ];
 
     snprintf( line, sizeof( line ), "SSID: %.32s", entry->ssid );
@@ -1084,12 +1214,16 @@ static void draw_hotspot_detail( void )
 
     snprintf( line,
               sizeof( line ),
-              "STATUS: %s   SUCCESSES: %lu",
+              "STATUS: %s   APS: %u",
               CHARACTERIZATION_STATUS_GREEN == entry->status ? "GREEN" : "YELLOW",
-              (unsigned long)entry->success_count );
+              (unsigned)group->bssid_count );
     ui_draw_text( 12, 86, line, status_color( (characterization_status_t)entry->status ), 1U );
 
-    snprintf( line, sizeof( line ), "LAST RSSI: %d dBm", entry->rssi_last );
+    snprintf( line,
+              sizeof( line ),
+              "SUCCESSES: %lu   LAST RSSI: %d dBm",
+              (unsigned long)group->success_count,
+              entry->rssi_last );
     ui_draw_text( 12, 108, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     char timestamp[ 32 ];
@@ -1104,8 +1238,11 @@ static void draw_hotspot_detail( void )
     gps_snapshot_t gps = { 0 };
     double distance_m = 0.0;
     const char *direction = NULL;
-    if( gps_snapshot_get( &gps ) && gps.location_valid &&
-        hotspot_distance_and_direction( &gps, entry, &distance_m, &direction ) )
+    if( gps_snapshot_get( &gps ) && gps.location_valid )
+    {
+        entry = hotspot_group_nearest_entry( group, &gps, &distance_m, &direction );
+    }
+    if( NULL != direction )
     {
         char distance[ 24 ];
         format_hotspot_distance( distance, sizeof( distance ), distance_m, direction );
@@ -1577,7 +1714,7 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         if( ui_button_hit( &back, a_x, a_y ) )
         {
             hotspot_detail_open = false;
-            hotspot_selected_bssid_valid = false;
+            hotspot_selection_valid = false;
         }
         return;
     }
@@ -1748,7 +1885,7 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     else if( UI_TAB_HOTSPOTS == active_tab && a_y >= TAB_BOTTOM )
     {
         const int scroll = vertical_scrollbar_hit(
-            hotspot_count, HOTSPOT_VISIBLE_ROWS, TAB_BOTTOM, DISPLAY_HEIGHT, a_x, a_y );
+            hotspot_group_count, HOTSPOT_VISIBLE_ROWS, TAB_BOTTOM, DISPLAY_HEIGHT, a_x, a_y );
         if( 0 != scroll )
         {
             scroll_hotspots( scroll );
@@ -1757,13 +1894,13 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 
         const size_t row = ( a_y - TAB_BOTTOM ) / HOTSPOT_ROW_HEIGHT;
         const size_t index = hotspot_scroll_offset + row;
-        if( row < HOTSPOT_VISIBLE_ROWS && index < hotspot_count )
+        if( row < HOTSPOT_VISIBLE_ROWS && index < hotspot_group_count )
         {
+            const hotspot_group_t *group = &hotspot_groups[ index ];
             hotspot_selected_index = index;
-            memcpy( hotspot_selected_bssid,
-                    hotspot_rows[ index ].bssid,
-                    sizeof( hotspot_selected_bssid ) );
-            hotspot_selected_bssid_valid = true;
+            snprintf( hotspot_selected_ssid, sizeof( hotspot_selected_ssid ), "%s", group->ssid );
+            hotspot_selected_auth_mode = group->auth_mode;
+            hotspot_selection_valid = true;
             hotspot_detail_open = true;
         }
     }
@@ -1824,7 +1961,7 @@ static void handle_input_event( const input_event_t *a_event )
         if( INPUT_BACK == a_event->type )
         {
             hotspot_detail_open = false;
-            hotspot_selected_bssid_valid = false;
+            hotspot_selection_valid = false;
         }
         return;
     }
@@ -1920,9 +2057,13 @@ esp_err_t hotspotter_ui_init( void )
     hotspot_detail_open = false;
     hotspot_rows = NULL;
     hotspot_row_capacity = 0U;
+    hotspot_groups = NULL;
+    hotspot_group_capacity = 0U;
+    hotspot_group_count = 0U;
     hotspot_selected_index = 0U;
-    memset( hotspot_selected_bssid, 0, sizeof( hotspot_selected_bssid ) );
-    hotspot_selected_bssid_valid = false;
+    memset( hotspot_selected_ssid, 0, sizeof( hotspot_selected_ssid ) );
+    hotspot_selected_auth_mode = WIFI_AUTH_OPEN;
+    hotspot_selection_valid = false;
     hotspot_scroll_offset = 0U;
     hotspot_count = 0U;
     hotspot_last_refresh_us = 0LL;

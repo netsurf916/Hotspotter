@@ -1132,9 +1132,8 @@ static size_t bssid_detail_line_count( const characterization_ap_view_t *a_ap )
     characterization_history_entry_t history = { 0 };
     characterization_network_config_t network = { 0 };
     const bool have_history =
-        ESP_OK ==
-        characterization_history_detail(
-            a_ap->bssid, a_ap->ssid, a_ap->auth_mode, &history, &network );
+        ESP_OK == characterization_history_detail(
+                      a_ap->bssid, a_ap->ssid, a_ap->auth_mode, &history, &network );
 
     size_t count = 6U;
     if( have_history )

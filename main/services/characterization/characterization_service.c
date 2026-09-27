@@ -1015,8 +1015,7 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
         {
             characterization_entry_t *superseded = find_entry( manual_bssid );
             if( NULL != superseded )
-                superseded->view.characterization_queued =
-                    automatic_attempt_eligible( superseded );
+                superseded->view.characterization_queued = automatic_attempt_eligible( superseded );
         }
 
         manual_request_pending = true;

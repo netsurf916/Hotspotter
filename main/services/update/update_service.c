@@ -390,9 +390,9 @@ bool update_service_build_at( size_t a_index, update_build_info_t *a_build )
             a_build->kind = UPDATE_BUILD_RELEASE;
             break;
     }
-    snprintf( a_build->label, sizeof( a_build->label ), "%s", source->label );
-    snprintf( a_build->version, sizeof( a_build->version ), "%s", source->candidate.version );
-    snprintf( a_build->commit, sizeof( a_build->commit ), "%s", source->candidate.commit );
+    a_build->label = source->label;
+    a_build->version = source->candidate.version;
+    a_build->commit = source->candidate.commit;
     a_build->pull_request = source->pull_request;
     a_build->stable = source->stable;
     a_build->draft = source->draft;

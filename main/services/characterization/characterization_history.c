@@ -62,10 +62,8 @@ static esp_err_t execute_sql( const char *a_sql )
     return ESP_OK;
 }
 
-static esp_err_t table_definition( const char *a_table,
-                                         char *a_definition,
-                                         size_t a_capacity,
-                                         bool *a_found )
+static esp_err_t
+table_definition( const char *a_table, char *a_definition, size_t a_capacity, bool *a_found )
 {
     if( NULL == a_table || NULL == a_definition || 0U == a_capacity || NULL == a_found )
         return ESP_ERR_INVALID_ARG;
@@ -74,11 +72,16 @@ static esp_err_t table_definition( const char *a_table,
     a_definition[ 0 ] = '\0';
 
     sqlite3_stmt *statement = NULL;
-    int result = sqlite3_prepare_v2(
-        database, "SELECT sql FROM sqlite_master WHERE type='table' AND name=?1 LIMIT 1;", -1, &statement, NULL );
+    int result =
+        sqlite3_prepare_v2( database,
+                            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?1 LIMIT 1;",
+                            -1,
+                            &statement,
+                            NULL );
     if( SQLITE_OK != result )
     {
-        ESP_LOGE( TAG, "failed to prepare schema lookup (%d): %s", result, sqlite3_errmsg( database ) );
+        ESP_LOGE(
+            TAG, "failed to prepare schema lookup (%d): %s", result, sqlite3_errmsg( database ) );
         return ESP_FAIL;
     }
 
@@ -123,8 +126,12 @@ static esp_err_t read_schema_version( int *a_version, bool *a_metadata_present )
     {
         *a_metadata_present = true;
         sqlite3_stmt *statement = NULL;
-        int sqlite_result_code = sqlite3_prepare_v2(
-            database, "SELECT schema_version FROM history_metadata LIMIT 1;", -1, &statement, NULL );
+        int sqlite_result_code =
+            sqlite3_prepare_v2( database,
+                                "SELECT schema_version FROM history_metadata LIMIT 1;",
+                                -1,
+                                &statement,
+                                NULL );
         if( SQLITE_OK != sqlite_result_code )
         {
             ESP_LOGE( TAG,

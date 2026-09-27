@@ -19,6 +19,8 @@ Hotspotter borrows the established source/interface conventions from RFScout and
 
 The repository standardizes on **clang-format 18** with the canonical root .clang-format. `tools/check_format.py` is the authoritative checker for hand-maintained C/header files under `main/`; CI runs the full-tree audit.
 
+Generated source such as `main/services/wireless/oui_database.inc` and `main/services/wireless/oui_database_extended.inc` is exempt from hand-formatting rules. The generator must produce deterministic, readable output and generated files should not be edited manually.
+
 ## Memory ownership and stack discipline
 
 ESP32-S3 task stacks are constrained even when PSRAM is plentiful. Interface design must make ownership, lifetime, and copy behavior explicit.

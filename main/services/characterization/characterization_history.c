@@ -62,31 +62,112 @@ static esp_err_t execute_sql( const char *a_sql )
     return ESP_OK;
 }
 
-static esp_err_t read_schema_version( int *a_version )
+static esp_err_t table_definition( const char *a_table,
+                                         char *a_definition,
+                                         size_t a_capacity,
+                                         bool *a_found )
 {
-    if( NULL == a_version )
+    if( NULL == a_table || NULL == a_definition || 0U == a_capacity || NULL == a_found )
         return ESP_ERR_INVALID_ARG;
 
+    *a_found = false;
+    a_definition[ 0 ] = '\0';
+
     sqlite3_stmt *statement = NULL;
-    int result = sqlite3_prepare_v2( database, "PRAGMA user_version;", -1, &statement, NULL );
+    int result = sqlite3_prepare_v2(
+        database, "SELECT sql FROM sqlite_master WHERE type='table' AND name=?1 LIMIT 1;", -1, &statement, NULL );
     if( SQLITE_OK != result )
     {
-        ESP_LOGE( TAG,
-                  "failed to prepare schema version query (%d): %s",
-                  result,
-                  sqlite3_errmsg( database ) );
+        ESP_LOGE( TAG, "failed to prepare schema lookup (%d): %s", result, sqlite3_errmsg( database ) );
         return ESP_FAIL;
     }
 
-    result = sqlite3_step( statement );
+    result = sqlite3_bind_text( statement, 1, a_table, -1, SQLITE_TRANSIENT );
+    if( SQLITE_OK == result )
+        result = sqlite3_step( statement );
+
     if( SQLITE_ROW == result )
-        *a_version = sqlite3_column_int( statement, 0 );
-    else
-        ESP_LOGE(
-            TAG, "failed to read schema version (%d): %s", result, sqlite3_errmsg( database ) );
+    {
+        const unsigned char *definition = sqlite3_column_text( statement, 0 );
+        if( NULL != definition )
+            snprintf( a_definition, a_capacity, "%s", (const char *)definition );
+        *a_found = true;
+        result = SQLITE_OK;
+    }
+    else if( SQLITE_DONE == result )
+        result = SQLITE_OK;
+
+    if( SQLITE_OK != result )
+        ESP_LOGE( TAG, "failed to inspect schema (%d): %s", result, sqlite3_errmsg( database ) );
 
     sqlite3_finalize( statement );
-    return SQLITE_ROW == result ? ESP_OK : ESP_FAIL;
+    return SQLITE_OK == result ? ESP_OK : ESP_FAIL;
+}
+
+static esp_err_t read_schema_version( int *a_version, bool *a_metadata_present )
+{
+    if( NULL == a_version || NULL == a_metadata_present )
+        return ESP_ERR_INVALID_ARG;
+
+    *a_version = 0;
+    *a_metadata_present = false;
+
+    char definition[ 512 ];
+    bool found = false;
+    esp_err_t result =
+        table_definition( "history_metadata", definition, sizeof( definition ), &found );
+    if( ESP_OK != result )
+        return result;
+
+    if( found )
+    {
+        *a_metadata_present = true;
+        sqlite3_stmt *statement = NULL;
+        int sqlite_result_code = sqlite3_prepare_v2(
+            database, "SELECT schema_version FROM history_metadata LIMIT 1;", -1, &statement, NULL );
+        if( SQLITE_OK != sqlite_result_code )
+        {
+            ESP_LOGE( TAG,
+                      "failed to prepare history metadata query (%d): %s",
+                      sqlite_result_code,
+                      sqlite3_errmsg( database ) );
+            return ESP_FAIL;
+        }
+
+        sqlite_result_code = sqlite3_step( statement );
+        if( SQLITE_ROW == sqlite_result_code )
+            *a_version = sqlite3_column_int( statement, 0 );
+        else
+            ESP_LOGE( TAG,
+                      "history metadata has no schema version (%d): %s",
+                      sqlite_result_code,
+                      sqlite3_errmsg( database ) );
+
+        sqlite3_finalize( statement );
+        return SQLITE_ROW == sqlite_result_code ? ESP_OK : ESP_FAIL;
+    }
+
+    result = table_definition( "config_epochs", definition, sizeof( definition ), &found );
+    if( ESP_OK != result )
+        return result;
+    if( !found )
+        return ESP_OK;
+
+    *a_version = NULL != strstr( definition, "network_config_valid" ) ? 2 : 1;
+    ESP_LOGW( TAG, "history schema metadata absent; inferred schema version %d", *a_version );
+    return ESP_OK;
+}
+
+static esp_err_t write_schema_version( int a_version )
+{
+    char sql[ 192 ];
+    snprintf( sql,
+              sizeof( sql ),
+              "CREATE TABLE IF NOT EXISTS history_metadata(schema_version INTEGER NOT NULL);"
+              "DELETE FROM history_metadata;"
+              "INSERT INTO history_metadata(schema_version) VALUES(%d);",
+              a_version );
+    return execute_sql( sql );
 }
 
 static esp_err_t create_schema_v2( void )
@@ -135,7 +216,8 @@ static esp_err_t create_schema_v2( void )
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_config_epochs_active "
         "ON config_epochs(bssid) WHERE ended_at IS NULL;"
         "CREATE INDEX IF NOT EXISTS idx_access_points_last_seen ON access_points(last_seen);"
-        "PRAGMA user_version=2;"
+        "CREATE TABLE history_metadata(schema_version INTEGER NOT NULL);"
+        "INSERT INTO history_metadata(schema_version) VALUES(2);"
         "COMMIT;";
 
     esp_err_t result = execute_sql( schema );
@@ -167,7 +249,8 @@ static esp_err_t migrate_v1_to_v2( void )
         "ALTER TABLE config_epochs ADD COLUMN dns_main INTEGER NOT NULL DEFAULT 0;"
         "ALTER TABLE config_epochs ADD COLUMN dns_backup INTEGER NOT NULL DEFAULT 0;"
         "ALTER TABLE config_epochs ADD COLUMN dns_fallback INTEGER NOT NULL DEFAULT 0;"
-        "PRAGMA user_version=2;"
+        "CREATE TABLE history_metadata(schema_version INTEGER NOT NULL);"
+        "INSERT INTO history_metadata(schema_version) VALUES(2);"
         "COMMIT;";
 
     esp_err_t result = execute_sql( migration );
@@ -179,7 +262,8 @@ static esp_err_t migrate_v1_to_v2( void )
 static esp_err_t establish_schema( void )
 {
     int version = 0;
-    esp_err_t result = read_schema_version( &version );
+    bool metadata_present = false;
+    esp_err_t result = read_schema_version( &version, &metadata_present );
     if( ESP_OK != result )
         return result;
     if( version > HISTORY_SCHEMA_VERSION )
@@ -193,6 +277,8 @@ static esp_err_t establish_schema( void )
         return create_schema_v2();
     if( 1 == version )
         return migrate_v1_to_v2();
+    if( !metadata_present )
+        return write_schema_version( version );
     return ESP_OK;
 }
 

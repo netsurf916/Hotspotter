@@ -10,7 +10,20 @@ The System tab currently shows:
 - current GPS latitude/longitude or no-current-fix state; and
 - SD mounted/unavailable state.
 
-The common header on primary tabs also presents compact GPS, SD, and battery status.
+The common header on primary tabs also presents compact GPS, SD, and battery status. When global input lock is active, the header also shows **LOCK**.
+
+## Input lock
+
+Holding the trackball center button for two seconds toggles the global input lock.
+
+While locked:
+
+- trackball navigation, keyboard input, and touch gestures do not reach the UI;
+- those physical inputs still count as user activity and can wake/reset display idle;
+- waking the display with the center button consumes that press, so the button must be released and held again to unlock; and
+- the lock is intentionally session-only and is not restored after reboot.
+
+The hold that locks or unlocks the device is consumed and does not produce another UI action.
 
 ## Settings
 

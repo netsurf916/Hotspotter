@@ -807,11 +807,15 @@ void characterization_service_poll( void )
     if( !active_request && !wifi_service_scan_active() && manual_request_pending )
     {
         characterization_entry_t *entry = find_entry( manual_bssid );
-        manual_request_pending = false;
-        memset( manual_bssid, 0, sizeof( manual_bssid ) );
-        if( NULL != entry && entry->present && entry->view.eligible )
+        if( NULL == entry || !entry->present || !entry->view.eligible )
         {
-            (void)start_request( entry, true );
+            manual_request_pending = false;
+            memset( manual_bssid, 0, sizeof( manual_bssid ) );
+        }
+        else if( ESP_OK == start_request( entry, true ) )
+        {
+            manual_request_pending = false;
+            memset( manual_bssid, 0, sizeof( manual_bssid ) );
             return;
         }
     }

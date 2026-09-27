@@ -737,12 +737,14 @@ static void poll_active_request( void )
         if( probe_started && CONNECTIVITY_CONNECTED == connectivity.state )
         {
             /*
-             * The HTTPS worker is bounded to the remaining automatic-attempt
-             * budget. If it is still unwinding at the boundary, association
-             * and DHCP have already succeeded, so wait for its terminal
-             * timeout result and classify that as restricted connectivity
+             * Association and DHCP have already succeeded, so stop HTTPS at
+             * the absolute automatic-attempt boundary. The probe worker owns
+             * cleanup and will publish a terminal failure after cancellation;
+             * that result is then classified as restricted connectivity
              * rather than an association-style automatic failure.
              */
+            if( connectivity_probe_active() )
+                (void)connectivity_probe_cancel();
             return;
         }
 

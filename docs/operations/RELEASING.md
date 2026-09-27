@@ -17,6 +17,8 @@ The bundle contains a combined image for ordinary installation, the application/
 
 `ota-image.json` describes the application image for both release and candidate bundles: normalized embedded version, packaged build commit, project ID, stable hardware target ID, ESP-IDF target, partition-layout generation, size, and SHA-256. Release packaging rejects a build when ESP-IDF's generated `project_description.json` does not report the same embedded project version being packaged. Compatibility policy is intentionally not encoded as a pre-1.0 version-range or waypoint field; compatibility is bounded by the currently published build set plus hard identity/layout/image checks on the device.
 
+At startup, Hotspotter logs the running firmware version, OTA partition label, exact stored application-image byte length, and SHA-256 before mandatory platform/UI initialization and OTA confirmation. The digest covers the same application-image bytes used by the packaged `*-app.bin`, so it can be compared directly with `ota-image.json` / `SHA256SUMS`. This provides an explicit boot identity marker when validating OTA success versus crash/reset/rollback behavior.
+
 `manifest.web.json` is consumed by the browser flasher. The Pages deployment mirrors the manifest and referenced combined image onto the same HTTPS origin so flashing does not depend on cross-origin access to GitHub release or Actions URLs.
 
 ## Candidate artifacts

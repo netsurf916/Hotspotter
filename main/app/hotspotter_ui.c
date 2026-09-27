@@ -36,14 +36,16 @@
 #include <string.h>
 
 #define HEADER_HEIGHT 30
-#define TAB_BOTTOM 58
-#define ROW_HEIGHT 30
+#define LIST_HEADER_DIVIDER_Y 52
+#define LIST_TOP 54
+#define LIST_BOTTOM ( UI_TABS_Y - 2 )
+#define ROW_HEIGHT 26
 #define VISIBLE_ROWS 6U
 #define PASSWORD_MASK_MAX 34U
 #define UPDATE_VISIBLE_ROWS 5U
 #define UPDATE_ROW_HEIGHT 28
 #define HOTSPOT_VISIBLE_ROWS 6U
-#define HOTSPOT_ROW_HEIGHT 28
+#define HOTSPOT_ROW_HEIGHT 26
 #define HOTSPOT_REFRESH_INTERVAL_US 5000000LL
 #define UI_WIFI_SETTINGS_STORE_KEY "ui/wifi"
 #define UI_WIFI_SETTINGS_VERSION 1U
@@ -72,7 +74,6 @@ typedef struct
 {
     uint8_t representative_bssid[ 6 ];
     size_t visible_bssid_count;
-    bool hidden;
 } wifi_list_row_t;
 
 typedef struct
@@ -504,34 +505,11 @@ static void refresh_wifi_count( void )
             continue;
 
         if( '\0' == ap->ssid[ 0 ] )
-        {
-            size_t hidden_row = wifi_count;
-            for( size_t row = 0U; row < wifi_count; ++row )
-            {
-                if( wifi_rows[ row ].hidden )
-                {
-                    hidden_row = row;
-                    break;
-                }
-            }
-
-            if( hidden_row == wifi_count )
-            {
-                wifi_rows[ wifi_count ].hidden = true;
-                wifi_rows[ wifi_count ].visible_bssid_count = 1U;
-                ++wifi_count;
-            }
-            else
-                ++wifi_rows[ hidden_row ].visible_bssid_count;
             continue;
-        }
 
         size_t group = wifi_count;
         for( size_t row = 0U; row < wifi_count; ++row )
         {
-            if( wifi_rows[ row ].hidden )
-                continue;
-
             const characterization_ap_view_t *representative =
                 characterization_service_known_access_point_find(
                     wifi_rows[ row ].representative_bssid );
@@ -651,6 +629,23 @@ static void draw_status_dot( int a_x, int a_y, uint16_t a_color )
     display_fill_rect( a_x, a_y, 8, 8, a_color );
 }
 
+static void draw_wifi_column_headers( void )
+{
+    ui_draw_text( 22, 39, "NETWORK", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 185, 39, "SIGNAL", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 250, 39, "SECURITY", HOTSPOTTER_COLOR_MUTED, 1U );
+    display_fill_rect( 0, LIST_HEADER_DIVIDER_Y, SCROLLBAR_X - 2, 1, HOTSPOTTER_COLOR_BORDER );
+}
+
+static void draw_hotspot_column_headers( void )
+{
+    ui_draw_text( 12, 39, "STATUS", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 66, 39, "NETWORK", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 198, 39, "DISTANCE", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 264, 39, "APS", HOTSPOTTER_COLOR_MUTED, 1U );
+    display_fill_rect( 0, LIST_HEADER_DIVIDER_Y, SCROLLBAR_X - 2, 1, HOTSPOTTER_COLOR_BORDER );
+}
+
 static void draw_vertical_scrollbar(
     size_t a_total, size_t a_visible, size_t a_offset, int a_top, int a_bottom )
 {
@@ -718,37 +713,22 @@ static int vertical_scrollbar_hit(
 static void draw_wifi_list( void )
 {
     draw_header( "HOTSPOTTER" );
+    draw_wifi_column_headers();
     ui_tabs_draw( tab_labels, UI_TAB_COUNT, active_tab );
 
     size_t visible = wifi_count < VISIBLE_ROWS ? wifi_count : VISIBLE_ROWS;
     for( size_t row = 0U; row < visible; ++row )
     {
         const size_t index = wifi_scroll_offset + row;
-        int y = TAB_BOTTOM + (int)( row * ROW_HEIGHT );
-        display_fill_rect( 0,
-                           y,
-                           SCROLLBAR_X - 2,
-                           ROW_HEIGHT - 1,
-                           0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
-                                          : HOTSPOTTER_COLOR_SURFACE_ALT );
+        int y = LIST_TOP + (int)( row * ROW_HEIGHT );
 
         const wifi_list_row_t *list_row = &wifi_rows[ index ];
-        if( list_row->hidden )
-        {
-            char hidden[ 25 ];
-            snprintf(
-                hidden, sizeof( hidden ), "<hidden> x%u", (unsigned)list_row->visible_bssid_count );
-            ui_draw_text( 22, y + 9, hidden, HOTSPOTTER_COLOR_MUTED, 1U );
-            ui_draw_text( 250, y + 9, "PASSIVE", HOTSPOTTER_COLOR_MUTED, 1U );
-            continue;
-        }
-
         const characterization_ap_view_t *ap =
             characterization_service_known_access_point_find( list_row->representative_bssid );
         if( NULL == ap )
             continue;
 
-        draw_status_dot( 8, y + 10, status_color( ap->status ) );
+        draw_status_dot( 8, y + 9, status_color( ap->status ) );
 
         char name[ 32 ];
         if( list_row->visible_bssid_count > 1U )
@@ -759,17 +739,17 @@ static void draw_wifi_list( void )
                       (unsigned)list_row->visible_bssid_count );
         else
             snprintf( name, sizeof( name ), "%.20s", ap->ssid );
-        ui_draw_text( 22, y + 9, name, HOTSPOTTER_COLOR_TEXT, 1U );
+        ui_draw_text( 22, y + 8, name, HOTSPOTTER_COLOR_TEXT, 1U );
 
         char rssi[ 15 ];
         if( ap->currently_observed )
             snprintf( rssi, sizeof( rssi ), "%d dBm", ap->rssi_dbm );
         else
             snprintf( rssi, sizeof( rssi ), "RECENT" );
-        ui_draw_text( 185, y + 9, rssi, HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 185, y + 8, rssi, HOTSPOTTER_COLOR_MUTED, 1U );
 
         ui_draw_text( 250,
-                      y + 9,
+                      y + 8,
                       ap->security_label,
                       ap->eligible ? HOTSPOTTER_COLOR_BRAND_YELLOW : HOTSPOTTER_COLOR_MUTED,
                       1U );
@@ -779,7 +759,7 @@ static void draw_wifi_list( void )
         ui_draw_text( 64, 112, "LOOKING FOR ACCESS POINTS", HOTSPOTTER_COLOR_MUTED, 1U );
     else
         draw_vertical_scrollbar(
-            wifi_count, VISIBLE_ROWS, wifi_scroll_offset, TAB_BOTTOM, DISPLAY_HEIGHT );
+            wifi_count, VISIBLE_ROWS, wifi_scroll_offset, LIST_TOP, LIST_BOTTOM );
 }
 
 static void begin_credential_editor( const characterization_ap_view_t *a_ap )
@@ -943,8 +923,7 @@ static void draw_wifi_detail( void )
     size_t visible_bssid_count = 1U;
     for( size_t row = 0U; row < wifi_count; ++row )
     {
-        if( !wifi_rows[ row ].hidden &&
-            0 == memcmp( wifi_rows[ row ].representative_bssid, ap->bssid, sizeof( ap->bssid ) ) )
+        if( 0 == memcmp( wifi_rows[ row ].representative_bssid, ap->bssid, sizeof( ap->bssid ) ) )
         {
             visible_bssid_count = wifi_rows[ row ].visible_bssid_count;
             break;
@@ -1125,6 +1104,7 @@ hotspot_group_nearest_entry( const hotspot_group_t *a_group,
 static void draw_hotspots( void )
 {
     draw_header( "HOTSPOTTER" );
+    draw_hotspot_column_headers();
     ui_tabs_draw( tab_labels, UI_TAB_COUNT, active_tab );
 
     if( !characterization_history_is_available() )
@@ -1151,14 +1131,7 @@ static void draw_hotspots( void )
         const hotspot_group_t *group = &hotspot_groups[ index ];
         const characterization_history_entry_t *entry =
             &hotspot_rows[ group->representative_index ];
-        const int y = TAB_BOTTOM + (int)( row * HOTSPOT_ROW_HEIGHT );
-
-        display_fill_rect( 6,
-                           y,
-                           SCROLLBAR_X - 10,
-                           HOTSPOT_ROW_HEIGHT - 2,
-                           0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
-                                          : HOTSPOTTER_COLOR_SURFACE_ALT );
+        const int y = LIST_TOP + (int)( row * HOTSPOT_ROW_HEIGHT );
 
         ui_draw_text( 12,
                       y + 8,
@@ -1186,11 +1159,8 @@ static void draw_hotspots( void )
         ui_draw_text( 264, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
 
-    draw_vertical_scrollbar( hotspot_group_count,
-                             HOTSPOT_VISIBLE_ROWS,
-                             hotspot_scroll_offset,
-                             TAB_BOTTOM,
-                             DISPLAY_HEIGHT );
+    draw_vertical_scrollbar(
+        hotspot_group_count, HOTSPOT_VISIBLE_ROWS, hotspot_scroll_offset, LIST_TOP, LIST_BOTTOM );
 }
 
 static void draw_hotspot_detail( void )
@@ -1377,17 +1347,17 @@ static void draw_updates( void )
 
     if( UPDATE_STATE_AVAILABLE == update.state && !active )
     {
-        const ui_button_t check = { 10, 184, 92, 40, "CHECK", true };
-        const ui_button_t builds = { 112, 184, 92, 40, "BUILDS", update.catalog_ready };
-        const ui_button_t install = { 214, 184, 96, 40, "INSTALL", true };
+        const ui_button_t check = { 10, 168, 92, 36, "CHECK", true };
+        const ui_button_t builds = { 112, 168, 92, 36, "BUILDS", update.catalog_ready };
+        const ui_button_t install = { 214, 168, 96, 36, "INSTALL", true };
         ui_button_draw( &check );
         ui_button_draw( &builds );
         ui_button_draw( &install );
     }
     else
     {
-        const ui_button_t check = { 18, 184, 136, 40, "CHECK", !active };
-        const ui_button_t builds = { 166, 184, 136, 40, "BUILDS", !active };
+        const ui_button_t check = { 18, 168, 136, 36, "CHECK", !active };
+        const ui_button_t builds = { 166, 168, 136, 36, "BUILDS", !active };
         ui_button_draw( &check );
         ui_button_draw( &builds );
     }
@@ -1420,13 +1390,6 @@ static void draw_update_builds( void )
             continue;
 
         const int y = 54 + (int)( row * UPDATE_ROW_HEIGHT );
-        display_fill_rect( 8,
-                           y,
-                           SCROLLBAR_X - 12,
-                           UPDATE_ROW_HEIGHT - 2,
-                           0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
-                                          : HOTSPOTTER_COLOR_SURFACE_ALT );
-
         char source[ 18 ];
         update_build_source( &build, source, sizeof( source ) );
         ui_draw_text( 14, y + 8, source, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
@@ -1669,7 +1632,7 @@ static void draw_system( void )
                                          : HOTSPOTTER_COLOR_STATUS_YELLOW,
                   1U );
 
-    const ui_button_t settings = { 18, 184, 284, 40, "SETTINGS", true };
+    const ui_button_t settings = { 18, 168, 284, 36, "SETTINGS", true };
     ui_button_draw( &settings );
 }
 
@@ -1866,23 +1829,20 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         return;
     }
 
-    if( UI_TAB_WIFI == active_tab && a_y >= TAB_BOTTOM )
+    if( UI_TAB_WIFI == active_tab && a_y >= LIST_TOP && a_y < LIST_BOTTOM )
     {
-        const int scroll = vertical_scrollbar_hit(
-            wifi_count, VISIBLE_ROWS, TAB_BOTTOM, DISPLAY_HEIGHT, a_x, a_y );
+        const int scroll =
+            vertical_scrollbar_hit( wifi_count, VISIBLE_ROWS, LIST_TOP, LIST_BOTTOM, a_x, a_y );
         if( 0 != scroll )
         {
             scroll_wifi_list( scroll );
             return;
         }
 
-        size_t row = ( a_y - TAB_BOTTOM ) / ROW_HEIGHT;
+        size_t row = ( a_y - LIST_TOP ) / ROW_HEIGHT;
         if( row < VISIBLE_ROWS && wifi_scroll_offset + row < wifi_count )
         {
             const wifi_list_row_t *list_row = &wifi_rows[ wifi_scroll_offset + row ];
-            if( list_row->hidden )
-                return;
-
             const characterization_ap_view_t *ap =
                 characterization_service_known_access_point_find( list_row->representative_bssid );
             if( NULL == ap )
@@ -1892,17 +1852,17 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             detail_open = true;
         }
     }
-    else if( UI_TAB_HOTSPOTS == active_tab && a_y >= TAB_BOTTOM )
+    else if( UI_TAB_HOTSPOTS == active_tab && a_y >= LIST_TOP && a_y < LIST_BOTTOM )
     {
         const int scroll = vertical_scrollbar_hit(
-            hotspot_group_count, HOTSPOT_VISIBLE_ROWS, TAB_BOTTOM, DISPLAY_HEIGHT, a_x, a_y );
+            hotspot_group_count, HOTSPOT_VISIBLE_ROWS, LIST_TOP, LIST_BOTTOM, a_x, a_y );
         if( 0 != scroll )
         {
             scroll_hotspots( scroll );
             return;
         }
 
-        const size_t row = ( a_y - TAB_BOTTOM ) / HOTSPOT_ROW_HEIGHT;
+        const size_t row = ( a_y - LIST_TOP ) / HOTSPOT_ROW_HEIGHT;
         const size_t index = hotspot_scroll_offset + row;
         if( row < HOTSPOT_VISIBLE_ROWS && index < hotspot_group_count )
         {
@@ -1923,9 +1883,9 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 
         if( UPDATE_STATE_AVAILABLE == update.state )
         {
-            const ui_button_t check = { 10, 184, 92, 40, "CHECK", true };
-            const ui_button_t builds = { 112, 184, 92, 40, "BUILDS", update.catalog_ready };
-            const ui_button_t install = { 214, 184, 96, 40, "INSTALL", true };
+            const ui_button_t check = { 10, 168, 92, 36, "CHECK", true };
+            const ui_button_t builds = { 112, 168, 92, 36, "BUILDS", update.catalog_ready };
+            const ui_button_t install = { 214, 168, 96, 36, "INSTALL", true };
             if( ui_button_hit( &check, a_x, a_y ) )
                 (void)update_service_check();
             else if( ui_button_hit( &builds, a_x, a_y ) )
@@ -1940,8 +1900,8 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         }
         else
         {
-            const ui_button_t check = { 18, 184, 136, 40, "CHECK", true };
-            const ui_button_t builds = { 166, 184, 136, 40, "BUILDS", true };
+            const ui_button_t check = { 18, 168, 136, 36, "CHECK", true };
+            const ui_button_t builds = { 166, 168, 136, 36, "BUILDS", true };
             if( ui_button_hit( &check, a_x, a_y ) )
                 (void)update_service_check();
             else if( ui_button_hit( &builds, a_x, a_y ) )
@@ -1955,7 +1915,7 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     }
     else if( UI_TAB_SYSTEM == active_tab )
     {
-        const ui_button_t settings = { 18, 184, 284, 40, "SETTINGS", true };
+        const ui_button_t settings = { 18, 168, 284, 36, "SETTINGS", true };
         if( ui_button_hit( &settings, a_x, a_y ) )
             settings_open = true;
     }

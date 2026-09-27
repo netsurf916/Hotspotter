@@ -36,4 +36,6 @@ The downloaded catalog acquisition buffer grows in managed PSRAM. The update ser
 
 ## Current limitations
 
-Hardware validation remains required for successful OTA, cancellation, interrupted transfer, verification failure, and rollback fault paths.
+- Hardware validation remains required for successful OTA, cancellation, interrupted transfer, verification failure, and rollback fault paths.
+- The project baseline does not enable ESP32-S3 Secure Boot or signed-app enforcement. HTTPS plus catalog/image SHA-256 protects transport/image integrity relative to the published catalog, but the device does not independently authenticate firmware against an embedded signing key.
+- Flash encryption is not enabled by the project baseline.

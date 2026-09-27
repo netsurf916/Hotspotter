@@ -10,7 +10,7 @@ Future/unimplemented work belongs in [ROADMAP.md](docs/ROADMAP.md).
 - Domain code consumes semantic services rather than hardware handles.
 - Keep Wi-Fi mechanism separate from Hotspotter connection/characterization policy.
 - Keep credentials/profile secrets separate from characterization evidence/history.
-- Keep SQLite/storage details beneath a persistence adapter.
+- Keep JSONL/storage details beneath the characterization-history persistence adapter.
 - Keep status derivation in the characterization domain, not UI widgets.
 - Keep active network traffic bounded and explainable.
 - Preserve observation-session policy: no periodic green/yellow chatter while continuously visible; eligible unknown/red networks may retry conservatively; returning after departure permits a fresh characterization.

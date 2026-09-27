@@ -73,6 +73,7 @@ static bool initialized;
 static bool active_request;
 static bool active_request_manual;
 static int64_t active_request_started_us;
+static int64_t active_request_last_poll_us;
 static int8_t active_request_rssi_dbm;
 static uint8_t active_bssid[ 6 ];
 static bool probe_started;
@@ -487,6 +488,7 @@ static esp_err_t start_request( characterization_entry_t *a_entry, bool a_manual
     active_request = true;
     active_request_manual = a_manual;
     active_request_started_us = esp_timer_get_time();
+    active_request_last_poll_us = active_request_started_us;
     active_request_rssi_dbm = a_entry->view.rssi_dbm;
     probe_started = false;
     probe_invalidated = false;
@@ -622,6 +624,7 @@ static void finish_active_request( characterization_ap_view_t *a_view )
     active_request = false;
     active_request_manual = false;
     active_request_started_us = 0LL;
+    active_request_last_poll_us = 0LL;
     active_request_rssi_dbm = 0;
     probe_started = false;
     probe_invalidated = false;
@@ -636,27 +639,32 @@ static void poll_active_request( void )
 
     characterization_entry_t *entry = find_entry( active_bssid );
     characterization_ap_view_t *view = NULL != entry && entry->present ? &entry->view : NULL;
-
-    if( !active_request_manual &&
-        esp_timer_get_time() - active_request_started_us >= CHARACTERIZATION_ATTEMPT_TIMEOUT_US )
-    {
-        record_active_auto_failure( entry );
-        finish_active_request( NULL != entry ? &entry->view : NULL );
-        return;
-    }
     if( NULL == view )
     {
         finish_active_request( NULL != entry ? &entry->view : NULL );
         return;
     }
 
+    const int64_t now = esp_timer_get_time();
     connectivity_status_t connectivity;
     connectivity_service_status( &connectivity );
 
     if( CONNECTIVITY_CLIENT_CHARACTERIZATION != connectivity.client )
     {
+        if( !active_request_manual && 0LL < active_request_last_poll_us )
+            active_request_started_us += now - active_request_last_poll_us;
+        active_request_last_poll_us = now;
         if( probe_started )
             probe_invalidated = true;
+        return;
+    }
+
+    active_request_last_poll_us = now;
+    if( !active_request_manual &&
+        now - active_request_started_us >= CHARACTERIZATION_ATTEMPT_TIMEOUT_US )
+    {
+        record_active_auto_failure( entry );
+        finish_active_request( view );
         return;
     }
 
@@ -782,6 +790,7 @@ esp_err_t characterization_service_init( void )
     active_request = false;
     active_request_manual = false;
     active_request_started_us = 0LL;
+    active_request_last_poll_us = 0LL;
     active_request_rssi_dbm = 0;
     probe_started = false;
     probe_invalidated = false;

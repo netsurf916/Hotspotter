@@ -666,11 +666,96 @@ static void draw_status_dot( int a_x, int a_y, uint16_t a_color )
     display_fill_rect( a_x, a_y, 8, 8, a_color );
 }
 
+static unsigned characterization_activity_priority( characterization_activity_t a_activity )
+{
+    switch( a_activity )
+    {
+        case CHARACTERIZATION_ACTIVITY_HTTPS:
+            return 5U;
+        case CHARACTERIZATION_ACTIVITY_PREEMPTED:
+            return 4U;
+        case CHARACTERIZATION_ACTIVITY_JOIN:
+            return 3U;
+        case CHARACTERIZATION_ACTIVITY_QUEUED:
+            return 2U;
+        case CHARACTERIZATION_ACTIVITY_SIGNAL_GATE:
+            return 1U;
+        case CHARACTERIZATION_ACTIVITY_NONE:
+        default:
+            return 0U;
+    }
+}
+
+static const characterization_ap_view_t *
+wifi_group_characterization_view( const characterization_ap_view_t *a_representative )
+{
+    if( NULL == a_representative )
+        return NULL;
+
+    const characterization_ap_view_t *selected = a_representative;
+    unsigned selected_priority =
+        characterization_activity_priority( selected->characterization_activity );
+
+    for( size_t index = 0U; index < characterization_service_known_access_point_count(); ++index )
+    {
+        const characterization_ap_view_t *candidate =
+            characterization_service_known_access_point_at( index );
+        if( NULL == candidate || !wifi_view_retained( candidate ) ||
+            candidate->auth_mode != a_representative->auth_mode ||
+            0 != strcmp( candidate->ssid, a_representative->ssid ) )
+            continue;
+
+        const unsigned priority =
+            characterization_activity_priority( candidate->characterization_activity );
+        if( priority > selected_priority )
+        {
+            selected = candidate;
+            selected_priority = priority;
+        }
+    }
+
+    return selected;
+}
+
+static void format_characterization_activity( const characterization_ap_view_t *a_ap,
+                                              char a_text[ 8 ] )
+{
+    if( NULL == a_text )
+        return;
+
+    a_text[ 0 ] = '\0';
+    if( NULL == a_ap )
+        return;
+
+    switch( a_ap->characterization_activity )
+    {
+        case CHARACTERIZATION_ACTIVITY_SIGNAL_GATE:
+            snprintf( a_text, 8, "< %d", a_ap->characterization_threshold_dbm );
+            break;
+        case CHARACTERIZATION_ACTIVITY_QUEUED:
+            snprintf( a_text, 8, "Q" );
+            break;
+        case CHARACTERIZATION_ACTIVITY_JOIN:
+            snprintf( a_text, 8, "JOIN" );
+            break;
+        case CHARACTERIZATION_ACTIVITY_HTTPS:
+            snprintf( a_text, 8, "HTTPS" );
+            break;
+        case CHARACTERIZATION_ACTIVITY_PREEMPTED:
+            snprintf( a_text, 8, "PRE" );
+            break;
+        case CHARACTERIZATION_ACTIVITY_NONE:
+        default:
+            break;
+    }
+}
+
 static void draw_wifi_column_headers( void )
 {
     ui_draw_text( 22, 39, "NETWORK", HOTSPOTTER_COLOR_MUTED, 1U );
-    ui_draw_text( 185, 39, "SIGNAL", HOTSPOTTER_COLOR_MUTED, 1U );
-    ui_draw_text( 250, 39, "SECURITY", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 165, 39, "SIGNAL", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 220, 39, "SEC", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 264, 39, "CHAR", HOTSPOTTER_COLOR_MUTED, 1U );
     display_fill_rect( 0, LIST_HEADER_DIVIDER_Y, SCROLLBAR_X - 2, 1, HOTSPOTTER_COLOR_BORDER );
 }
 
@@ -781,13 +866,18 @@ static void draw_wifi_list( void )
             snprintf( rssi, sizeof( rssi ), "%d dBm", ap->rssi_dbm );
         else
             snprintf( rssi, sizeof( rssi ), "RECENT" );
-        ui_draw_text( 185, y + 8, rssi, HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 165, y + 8, rssi, HOTSPOTTER_COLOR_MUTED, 1U );
 
-        ui_draw_text( 250,
+        ui_draw_text( 220,
                       y + 8,
                       ap->security_label,
                       ap->eligible ? HOTSPOTTER_COLOR_BRAND_YELLOW : HOTSPOTTER_COLOR_MUTED,
                       1U );
+
+        const characterization_ap_view_t *activity = wifi_group_characterization_view( ap );
+        char activity_text[ 8 ];
+        format_characterization_activity( activity, activity_text );
+        ui_draw_text( 264, y + 8, activity_text, HOTSPOTTER_COLOR_MUTED, 1U );
     }
 
     if( 0U == wifi_count )

@@ -897,6 +897,8 @@ void characterization_service_poll( void )
         characterization_entry_t *entry = find_entry( manual_bssid );
         if( NULL == entry || !entry->present || !entry->view.eligible )
         {
+            if( NULL != entry )
+                entry->view.characterization_queued = automatic_attempt_eligible( entry );
             manual_request_pending = false;
             memset( manual_bssid, 0, sizeof( manual_bssid ) );
         }
@@ -1007,6 +1009,15 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
     {
         if( 0 == memcmp( active_bssid, a_bssid, sizeof( active_bssid ) ) )
             return ESP_OK;
+
+        if( manual_request_pending &&
+            0 != memcmp( manual_bssid, a_bssid, sizeof( manual_bssid ) ) )
+        {
+            characterization_entry_t *superseded = find_entry( manual_bssid );
+            if( NULL != superseded )
+                superseded->view.characterization_queued =
+                    automatic_attempt_eligible( superseded );
+        }
 
         manual_request_pending = true;
         memcpy( manual_bssid, a_bssid, sizeof( manual_bssid ) );

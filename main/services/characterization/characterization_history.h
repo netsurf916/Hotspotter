@@ -46,10 +46,10 @@ typedef struct
     uint32_t dns_fallback;
 } characterization_network_config_t;
 
-/** Initialize SQLite when SD media is available; absence of media is non-fatal. */
+/** Initialize the SD-backed JSONL history journal; absence of media is non-fatal. */
 esp_err_t characterization_history_init( void );
 
-/** Retry deferred database initialization after later SD insertion. */
+/** Retry deferred journal initialization after later SD insertion. */
 void characterization_history_poll( void );
 
 bool characterization_history_is_available( void );
@@ -86,7 +86,7 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
  * List durable yellow/green BSSID history, ordered green-first then newest validation.
  *
  * The caller owns the destination array. This is a read-only semantic history query;
- * presentation code never receives SQLite handles or SQL ownership.
+ * presentation code never receives filesystem handles or journal ownership.
  */
 esp_err_t characterization_history_list( characterization_history_entry_t *a_entries,
                                          size_t a_capacity,

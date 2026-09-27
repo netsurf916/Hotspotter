@@ -642,6 +642,17 @@ static const characterization_ap_view_t *selected_access_point( void )
 
 static void close_stale_wifi_views( void )
 {
+    if( bssid_detail_open )
+    {
+        const characterization_ap_view_t *ap =
+            characterization_service_known_access_point_find( bssid_detail_bssid );
+        if( NULL == ap || !wifi_view_retained( ap ) )
+        {
+            bssid_detail_open = false;
+            bssid_detail_scroll_offset = 0U;
+        }
+    }
+
     if( !( detail_open || credential_view_open ) )
         return;
 
@@ -650,6 +661,8 @@ static void close_stale_wifi_views( void )
 
     detail_open = false;
     credential_view_open = false;
+    bssid_detail_open = false;
+    bssid_detail_scroll_offset = 0U;
     selected_bssid_valid = false;
     memset( selected_bssid, 0, sizeof( selected_bssid ) );
     memset( selected_ssid, 0, sizeof( selected_ssid ) );
@@ -1111,6 +1124,36 @@ static void format_ipv4( uint32_t a_address, char a_text[ 16 ] )
     snprintf( a_text, 16, "%u.%u.%u.%u", bytes[ 0 ], bytes[ 1 ], bytes[ 2 ], bytes[ 3 ] );
 }
 
+static size_t bssid_detail_line_count( const characterization_ap_view_t *a_ap )
+{
+    if( NULL == a_ap )
+        return 0U;
+
+    characterization_history_entry_t history = { 0 };
+    characterization_network_config_t network = { 0 };
+    const bool have_history =
+        ESP_OK ==
+        characterization_history_detail(
+            a_ap->bssid, a_ap->ssid, a_ap->auth_mode, &history, &network );
+
+    size_t count = 6U;
+    if( have_history )
+    {
+        count += 8U;
+        if( history.location_valid )
+            ++count;
+    }
+    else
+        ++count;
+    return count;
+}
+
+static size_t bssid_detail_max_offset( const characterization_ap_view_t *a_ap )
+{
+    const size_t count = bssid_detail_line_count( a_ap );
+    return count > BSSID_DETAIL_VISIBLE_LINES ? count - BSSID_DETAIL_VISIBLE_LINES : 0U;
+}
+
 static void draw_bssid_detail( void )
 {
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
@@ -1189,7 +1232,7 @@ static void draw_bssid_detail( void )
         if( history.location_valid )
             snprintf( lines[ count++ ],
                       sizeof( lines[ 0 ] ),
-                      "LOCATION: %.5f, %.5f",
+                      "LOCATION CENTER: %.5f, %.5f",
                       history.centroid_latitude_deg,
                       history.centroid_longitude_deg );
     }
@@ -2066,7 +2109,9 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             (void)characterization_service_request( ap->bssid );
         else
         {
-            const int scroll = vertical_scrollbar_hit( 16U,
+            const size_t count = bssid_detail_line_count( ap );
+            const size_t max_offset = bssid_detail_max_offset( ap );
+            const int scroll = vertical_scrollbar_hit( count,
                                                        BSSID_DETAIL_VISIBLE_LINES,
                                                        BSSID_DETAIL_LIST_TOP,
                                                        BSSID_DETAIL_LIST_BOTTOM,
@@ -2074,7 +2119,7 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
                                                        a_y );
             if( scroll < 0 && bssid_detail_scroll_offset > 0U )
                 --bssid_detail_scroll_offset;
-            else if( scroll > 0 )
+            else if( scroll > 0 && bssid_detail_scroll_offset < max_offset )
                 ++bssid_detail_scroll_offset;
         }
         return;
@@ -2349,6 +2394,9 @@ static void handle_input_event( const input_event_t *a_event )
 
     if( bssid_detail_open )
     {
+        const characterization_ap_view_t *ap =
+            characterization_service_known_access_point_find( bssid_detail_bssid );
+        const size_t max_offset = bssid_detail_max_offset( ap );
         if( INPUT_BACK == a_event->type )
         {
             bssid_detail_open = false;
@@ -2356,7 +2404,7 @@ static void handle_input_event( const input_event_t *a_event )
         }
         else if( INPUT_UP == a_event->type && bssid_detail_scroll_offset > 0U )
             --bssid_detail_scroll_offset;
-        else if( INPUT_DOWN == a_event->type )
+        else if( INPUT_DOWN == a_event->type && bssid_detail_scroll_offset < max_offset )
             ++bssid_detail_scroll_offset;
         return;
     }
@@ -2407,13 +2455,6 @@ static void handle_input_event( const input_event_t *a_event )
         {
             if( INPUT_BACK == a_event->type )
                 close_credential_view();
-        }
-        else if( bssid_detail_open )
-        {
-            if( GESTURE_SWIPE_UP == gesture.type )
-                ++bssid_detail_scroll_offset;
-            else if( GESTURE_SWIPE_DOWN == gesture.type && bssid_detail_scroll_offset > 0U )
-                --bssid_detail_scroll_offset;
         }
         else if( detail_open )
         {
@@ -2516,6 +2557,10 @@ esp_err_t hotspotter_ui_init( void )
     wifi_row_capacity = 0U;
     wifi_scroll_offset = 0U;
     wifi_detail_scroll_offset = 0U;
+    bssid_detail_open = false;
+    bssid_detail_scroll_offset = 0U;
+    input_set_trackball_enabled( true );
+    input_primary_select_suspend();
     load_wifi_settings();
     refresh_wifi_count();
     refresh_hotspots( true );
@@ -2562,6 +2607,16 @@ void hotspotter_ui_poll( void )
                 ++update_build_scroll_offset;
             else if( GESTURE_SWIPE_DOWN == gesture.type && update_build_scroll_offset > 0U )
                 --update_build_scroll_offset;
+        }
+        else if( bssid_detail_open )
+        {
+            const characterization_ap_view_t *ap =
+                characterization_service_known_access_point_find( bssid_detail_bssid );
+            const size_t max_offset = bssid_detail_max_offset( ap );
+            if( GESTURE_SWIPE_UP == gesture.type && bssid_detail_scroll_offset < max_offset )
+                ++bssid_detail_scroll_offset;
+            else if( GESTURE_SWIPE_DOWN == gesture.type && bssid_detail_scroll_offset > 0U )
+                --bssid_detail_scroll_offset;
         }
         else if( !hotspot_detail_open && UI_TAB_HOTSPOTS == active_tab )
         {

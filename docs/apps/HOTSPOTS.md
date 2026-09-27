@@ -28,6 +28,7 @@ The current detail screen shows:
 - status and grouped AP count;
 - aggregate successful-characterization count across the group;
 - representative last successful RSSI;
+- latest public egress IP when the successful characterization obtained one;
 - representative validation time;
 - current distance/direction to the nearest located member when GPS is available; and
 - the selected historical entry's aggregate location centroid.

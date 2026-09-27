@@ -483,8 +483,7 @@ static void refresh_activity_state( void )
         }
         else if( entry->failed_auto_rssi_valid )
         {
-            const int threshold =
-                entry->failed_auto_rssi_dbm + AUTOMATIC_RETRY_IMPROVEMENT_DB;
+            const int threshold = entry->failed_auto_rssi_dbm + AUTOMATIC_RETRY_IMPROVEMENT_DB;
             if( view->rssi_dbm < threshold )
             {
                 view->characterization_activity = CHARACTERIZATION_ACTIVITY_SIGNAL_GATE;

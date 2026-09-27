@@ -31,7 +31,7 @@ Automatic characterization is intentionally aggressive enough to provide a rapid
 
 An eligible BSSID may enter the automatic queue only when it is currently observed at **-80 dBm or stronger**. Automatic work remains BSSID-specific and single-flight.
 
-For an uncharacterized BSSID:
+For an eligible BSSID:
 
 1. the first automatic attempt in an observation session becomes eligible once RSSI reaches at least -80 dBm;
 2. if that attempt fails, Hotspotter records the RSSI at which the failed automatic attempt began;

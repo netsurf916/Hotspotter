@@ -13,6 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 WIRELESS_SERVICE = ROOT / "main" / "services" / "wireless"
 MA_L_OUT = WIRELESS_SERVICE / "oui_database.inc"
 EXTENDED_OUT = WIRELESS_SERVICE / "oui_database_extended.inc"
+MA_L_CHUNK_RECORDS = 8000
 REGISTRIES = {
     "ma_l": ("https://standards-oui.ieee.org/oui/oui.csv", 6),
     "ma_m": ("https://standards-oui.ieee.org/oui28/mam.csv", 7),
@@ -86,22 +87,43 @@ def parse_registry(text: str, assignment_length: int) -> dict[int, str]:
 
 
 def write_ma_l(records: dict[int, str]) -> None:
-    """Write the legacy 24-bit include retained for compact binary-search lookup."""
+    """Write the 24-bit MA-L table as deterministic include chunks plus a manifest."""
     if len(records) < 30000:
         raise RuntimeError(f"IEEE MA-L registry unexpectedly small: {len(records)} records")
 
-    lines = [
-        "/* Generated from the IEEE public MA-L/OUI registry. */",
-        "static const oui_record_t oui_records[] = {",
-    ]
-    for prefix, brand in sorted(records.items()):
-        lines.append(f'    {{ 0x{prefix:06X}, "{brand}" }},')
-    lines += [
-        "};",
-        "#define OUI_RECORD_COUNT ( sizeof( oui_records ) / sizeof( oui_records[ 0 ] ) )",
-        "",
-    ]
-    MA_L_OUT.write_text("\n".join(lines), encoding="utf-8")
+    sorted_records = sorted(records.items())
+    chunk_paths: list[pathlib.Path] = []
+    for chunk_index, start in enumerate(range(0, len(sorted_records), MA_L_CHUNK_RECORDS)):
+        end = min(start + MA_L_CHUNK_RECORDS, len(sorted_records))
+        lines: list[str] = []
+
+        if 0 == start:
+            lines += [
+                "/* Generated from the IEEE public MA-L/OUI registry. */",
+                "static const oui_record_t oui_records[] = {",
+            ]
+
+        for prefix, brand in sorted_records[start:end]:
+            lines.append(f'    {{ 0x{prefix:06X}, "{brand}" }},')
+
+        if end == len(sorted_records):
+            lines += [
+                "};",
+                "#define OUI_RECORD_COUNT ( sizeof( oui_records ) / sizeof( oui_records[ 0 ] ) )",
+                "",
+            ]
+
+        chunk_path = MA_L_OUT.with_name(f"oui_database_ma_l_{chunk_index:02d}.inc")
+        chunk_path.write_text("\n".join(lines), encoding="utf-8")
+        chunk_paths.append(chunk_path)
+
+    active_chunks = set(chunk_paths)
+    for stale in MA_L_OUT.parent.glob("oui_database_ma_l_*.inc"):
+        if stale not in active_chunks:
+            stale.unlink()
+
+    manifest = "".join(f'#include "{path.name}"\n' for path in chunk_paths)
+    MA_L_OUT.write_text(manifest, encoding="utf-8")
 
 
 def write_extended(ma_m: dict[int, str], iab: dict[int, str], ma_s: dict[int, str]) -> None:

@@ -1233,7 +1233,8 @@ static void draw_hotspot_detail( void )
               "STATUS: %s   APS: %u",
               CHARACTERIZATION_STATUS_GREEN == representative->status ? "GREEN" : "YELLOW",
               (unsigned)group->bssid_count );
-    ui_draw_text( 12, 86, line, status_color( (characterization_status_t)representative->status ), 1U );
+    ui_draw_text(
+        12, 86, line, status_color( (characterization_status_t)representative->status ), 1U );
 
     snprintf( line,
               sizeof( line ),
@@ -1243,9 +1244,9 @@ static void draw_hotspot_detail( void )
     ui_draw_text( 12, 108, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     char timestamp[ 32 ];
-    if( 0 < representative->validated_at && time_service_format_iso8601_utc( (time_t)representative->validated_at,
-                                                                    timestamp,
-                                                                    sizeof( timestamp ) ) )
+    if( 0 < representative->validated_at &&
+        time_service_format_iso8601_utc(
+            (time_t)representative->validated_at, timestamp, sizeof( timestamp ) ) )
         snprintf( line, sizeof( line ), "VALIDATED: %.24s", timestamp );
     else
         snprintf( line, sizeof( line ), "VALIDATED: unknown" );

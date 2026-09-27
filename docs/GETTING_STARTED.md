@@ -63,6 +63,16 @@ idf.py build
 
 Do not manually approximate formatter output.
 
+## Generated IEEE identity data
+
+The compiled IEEE MA-L, MA-M, MA-S, and legacy IAB identity tables are committed so normal builds do not depend on network access. Refresh them only when intentionally updating the source registry data:
+
+~~~sh
+python3 tools/update_oui.py
+~~~
+
+The generated files under `main/services/wireless/` should not be edited manually.
+
 ## Hardware assumptions
 
 Initial target:

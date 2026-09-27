@@ -9,7 +9,7 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Add ESP-IDF project skeleton for ESP32-S3.
 - [x] Pin CI/release builds to ESP-IDF 6.1.
 - [x] Add canonical clang-format 18 configuration and format checker.
-- [x] Add GitHub Actions formatting/build CI baseline; ESP-IDF build activates once the firmware skeleton exists.
+- [x] Add GitHub Actions formatting/build CI baseline with ESP-IDF 6.1 candidate builds for eligible main/PR runs.
 - [x] Add initial T-Deck Plus BSP/platform services based on CaMo abstractions; hardware validation remains.
 - [x] Align reusable platform responsibilities with RFScout where Hotspotter needs them: semantic events, managed PSRAM, SD I/O arbitration/logging, display idle policy, shared time/SNTP, storage, input, GPS, Wi-Fi, and OTA; BLE is intentionally excluded.
 - [x] Document intentional RFScout exclusions where app orchestration, unsupported hardware semantics, or Hotspotter privacy policy make direct parity inappropriate.
@@ -21,6 +21,8 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Import keyboard input and retained trackball/select path from CaMo.
 - [x] Import GPS/NMEA + UTC time foundation from CaMo; fix-accuracy enrichment remains.
 - [x] Add passive Wi-Fi scan service retaining SSID/BSSID/RSSI/channel/security.
+- [x] Omit unresolved hidden SSIDs from the actionable Wi-Fi list and enrich them only from authoritative AP-originated probe responses.
+- [x] Add IEEE MA-L/MA-M/MA-S/IAB manufacturer lookup to AP detail.
 - [x] Growable PSRAM-backed in-memory AP model keyed by BSSID; service enumeration remains per-BSSID and SSID/security grouping is UI-only.
 - [x] Add initial tabbed touch UI, grouped network list/AP detail view, project theme, and textual security badges.
 - [x] Baseline observation-session tracking with a two-missed-scan grace window; GPS-assisted departure refinement remains.
@@ -83,7 +85,7 @@ README/Architecture/Characterization describe the accepted baseline.
 - [ ] Configurable sorting: RSSI, status, known, last success, etc.
 - [x] Configurable UI retention by time and distance since last observation.
 - [x] SYSTEM settings for active brightness and dim/off timeouts.
-- [ ] Detail screen with characterization evidence and freshness.
+- [ ] Extend the current AP detail screen with richer characterization evidence and freshness.
 - [ ] Show historical result while new-session characterization is pending.
 - [ ] Recent-attempt failure indicator that does not overwrite historical green/yellow.
 - [ ] Profile management/forget flow.
@@ -99,7 +101,7 @@ README/Architecture/Characterization describe the accepted baseline.
 - What global automatic-characterization budget is appropriate in dense environments?
 - How much attempt history should be retained versus aggregated?
 - Should GPS bounds be literal observation bounds, accuracy-expanded bounds, or both?
-- What retention/aging rules should bound long-term database growth?
+- What retention/aging rules should bound long-term history growth?
 - Which public endpoint(s) should be the default minimal outbound viability check?
 - Should Hotspotter operate its own tiny known-response endpoint for deterministic captive-portal testing?
 - How should rotating infrastructure BSSIDs be grouped without over-merging unrelated networks?

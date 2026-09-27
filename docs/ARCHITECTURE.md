@@ -61,7 +61,7 @@ SSID/security grouping is a presentation projection only. The characterization s
 
 ### Network profile
 
-A **profile** represents configured/user-supplied knowledge, not observed evidence. It may contain match criteria, a credential reference, known/trusted marker, expected TLS identity, probe policy, and a user label.
+A **profile** represents configured/user-supplied knowledge, not observed evidence. The current profile record contains a stable ID, SSID, security mode, password, and whether the network was explicitly added by the user. Richer trust/TLS expectations and probe policy remain future work.
 
 Credentials stay behind a credential/profile service. Characterization references profiles rather than owning secrets.
 
@@ -208,7 +208,7 @@ The UI is a projection of characterization-service state. The data path and acti
 
 - list/detail screens obtain AP rows from the characterization service;
 - the UI does not consume raw `wifi_service` records;
-- status color, eligibility, security label, known/captive flags, freshness, and pending state are service-owned semantics;
+- status color, eligibility, security label, profile/user-added state, freshness, and pending state are service-owned semantics; the captive-portal field is reserved for future classification;
 - tapping **Recharacterize** calls the characterization service request API;
 - the service decides whether credentials/policy allow the request and owns all association/probe work.
 

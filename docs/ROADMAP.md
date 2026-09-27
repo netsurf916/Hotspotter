@@ -53,6 +53,7 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - [x] Stream OTA firmware into the inactive slot with SHA-256/image/readback validation, commit, and reboot.
 - [x] Confirm pending OTA images after mandatory startup checks so ESP-IDF rollback remains meaningful.
 - [ ] Move the update service's 32 KiB catalog working copy and materialized build table out of fixed internal RAM or otherwise reduce/justify the retained internal-RAM footprint; review cJSON allocation behavior at the same time.
+- [ ] Decide and document the pre-1.0 firmware-authenticity/storage threat model, including whether to enable Secure Boot/signed-app enforcement and flash encryption.
 - [ ] Hardware-validate OTA success, cancellation, interrupted transfer, verification failure, and rollback behavior.
 
 - [x] Network profile service with stable profile IDs and service-owned JSON schema.

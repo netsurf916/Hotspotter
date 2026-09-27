@@ -112,7 +112,7 @@ typedef struct
     ui_wifi_settings_t settings;
 } ui_wifi_settings_record_t;
 
-static const char *const tab_labels[] = { "WI-FI", "HOTSPOTS", "UPDATES", "SYSTEM" };
+static const char *const tab_labels[] = { "LIVE", "HOTSPOTS", "UPDATES", "SYSTEM" };
 static ui_tab_t active_tab;
 static bool detail_open;
 static uint8_t selected_bssid[ 6 ];

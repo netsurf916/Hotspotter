@@ -277,7 +277,7 @@ Hotspotter intentionally separates internal device configuration from removable 
 
 ### Internal LittleFS
 
-The internal `storage` partition is mounted as LittleFS and exposed through a general atomic `persistent_store` record abstraction. Higher layers build on that abstraction:
+The internal `storage` partition is mounted as LittleFS and exposed through a general atomic `persistent_store` record abstraction. On initial mount registration returning `ESP_FAIL`, the current recovery policy formats the internal LittleFS partition and retries the mount; that recovery can erase profiles, touch calibration, display policy, and Wi-Fi-list retention settings. Higher layers build on the store abstraction:
 
 ```text
 LittleFS

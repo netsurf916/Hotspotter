@@ -737,8 +737,8 @@ static void poll_active_request( void )
 
     if( view->characterized )
     {
-        if( !active_request_manual )
-            entry->failed_auto_rssi_valid = false;
+        entry->attempted_in_session = true;
+        entry->failed_auto_rssi_valid = false;
         hotspotter_wifi_status_t wifi;
         wifi_service_status( &wifi );
         characterization_network_config_t network = {

@@ -1073,9 +1073,8 @@ static void format_bssid_activity( const characterization_ap_view_t *a_ap, char 
     if( NULL == a_ap || '\0' != a_text[ 0 ] )
         return;
 
-    if( a_ap->characterized &&
-        ( CHARACTERIZATION_STATUS_GREEN == a_ap->status ||
-          CHARACTERIZATION_STATUS_YELLOW == a_ap->status ) )
+    if( a_ap->characterized && ( CHARACTERIZATION_STATUS_GREEN == a_ap->status ||
+                                 CHARACTERIZATION_STATUS_YELLOW == a_ap->status ) )
         snprintf( a_text, 8, "OK" );
     else
         snprintf( a_text, 8, "-" );
@@ -2001,8 +2000,9 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
                                                    a_y );
         if( 0 != scroll )
         {
-            const size_t max_offset =
-                bssid_count > WIFI_DETAIL_VISIBLE_ROWS ? bssid_count - WIFI_DETAIL_VISIBLE_ROWS : 0U;
+            const size_t max_offset = bssid_count > WIFI_DETAIL_VISIBLE_ROWS
+                                          ? bssid_count - WIFI_DETAIL_VISIBLE_ROWS
+                                          : 0U;
             if( scroll < 0 && wifi_detail_scroll_offset > 0U )
                 --wifi_detail_scroll_offset;
             else if( scroll > 0 && wifi_detail_scroll_offset < max_offset )

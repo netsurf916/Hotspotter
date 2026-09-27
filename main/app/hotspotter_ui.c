@@ -1298,6 +1298,8 @@ static const char *update_state_text( update_state_t a_state )
             return "DOWNLOADING";
         case UPDATE_STATE_VERIFYING:
             return "VERIFYING";
+        case UPDATE_STATE_VALIDATED:
+            return "UPDATE VALIDATED";
         case UPDATE_STATE_REBOOTING:
             return "REBOOTING";
         case UPDATE_STATE_FAILED:
@@ -1312,7 +1314,7 @@ static bool update_active( update_state_t a_state )
 {
     return UPDATE_STATE_WAITING_FOR_NETWORK == a_state || UPDATE_STATE_CHECKING == a_state ||
            UPDATE_STATE_DOWNLOADING == a_state || UPDATE_STATE_VERIFYING == a_state ||
-           UPDATE_STATE_REBOOTING == a_state;
+           UPDATE_STATE_VALIDATED == a_state || UPDATE_STATE_REBOOTING == a_state;
 }
 
 static const char *
@@ -1373,6 +1375,10 @@ static void draw_updates( void )
                   (unsigned long)( update.expected_bytes / 1024U ) );
         ui_draw_text( 18, 120, line, HOTSPOTTER_COLOR_TEXT, 1U );
     }
+    else if( UPDATE_STATE_VALIDATED == update.state )
+        ui_draw_text( 18, 120, "Flash verified - rebooting shortly", HOTSPOTTER_COLOR_STATUS_GREEN, 1U );
+    else if( UPDATE_STATE_REBOOTING == update.state )
+        ui_draw_text( 18, 120, "Starting validated update", HOTSPOTTER_COLOR_MUTED, 1U );
     else if( UPDATE_STATE_FAILED == update.state )
     {
         snprintf( line, sizeof( line ), "%s", esp_err_to_name( update.error ) );

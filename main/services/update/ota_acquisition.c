@@ -7,6 +7,7 @@
 #include "ota_acquisition.h"
 
 #include "ota_installer.h"
+#include "services/memory/memory.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -14,7 +15,6 @@
 #include "freertos/task.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #define OTA_CATALOG_URL "https://netsurf916.github.io/Hotspotter/ota/catalog.json"
@@ -54,7 +54,7 @@ static esp_err_t ensure_catalog_capacity( size_t a_required )
         capacity *= 2U;
     }
 
-    char *resized = realloc( catalog, capacity );
+    char *resized = memory_resize( MEMORY_OWNER_UPDATE, catalog, capacity, sizeof( *catalog ) );
     if( NULL == resized )
     {
         return ESP_ERR_NO_MEM;
@@ -74,7 +74,10 @@ static bool release_catalog( void )
         return true;
     }
 
-    free( catalog );
+    if( !memory_free( MEMORY_OWNER_UPDATE, catalog ) )
+    {
+        return false;
+    }
     catalog = NULL;
     catalog_length = 0U;
     catalog_capacity = 0U;

@@ -23,6 +23,7 @@ enum
     MEMORY_OWNER_LOGGING = 4,
     MEMORY_OWNER_UI = 5,
     MEMORY_OWNER_WIFI = 6,
+    MEMORY_OWNER_UPDATE = 7,
 };
 
 typedef struct

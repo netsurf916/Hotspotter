@@ -178,7 +178,9 @@ Implemented reusable capabilities include the 320x240 display, GT911 touch, keyb
 
 ## Memory policy
 
-Large/growable observation/model buffers belong in PSRAM. The characterization working set is capacity-managed and grows dynamically in owner-managed PSRAM rather than imposing a fixed AP-result ceiling; only actual PSRAM exhaustion may force recycling of an inactive departed entry. Internal RAM remains preferred for task stacks, driver/RTOS state, latency-sensitive state, DMA/peripheral-constrained buffers, and small fixed metadata.
+The characterization working set, history runtime index, UI history/group arrays, log buffer, Wi-Fi scan storage, and OTA acquisition catalog buffer use external PSRAM, primarily through the owner-managed memory service. The characterization working set grows dynamically rather than imposing a fixed retained-AP ceiling; PSRAM exhaustion may force recycling of an inactive departed entry.
+
+Internal RAM remains preferred for task stacks, driver/RTOS state, latency-sensitive state, DMA/peripheral-constrained buffers, and genuinely small fixed metadata. The current update service still retains a fixed 32 KiB catalog working copy plus its materialized build table as static service state, and cJSON uses its configured/default allocator rather than the owner-managed memory service; this is documented as a current limitation in [Updates](apps/UPDATES.md) and tracked for cleanup in [Roadmap](ROADMAP.md).
 
 Avoid large automatic stack objects. Public APIs make ownership/lifetime explicit.
 
@@ -283,13 +285,13 @@ LittleFS
      -> profile_service    owns profile schema and JSON serialization
 ```
 
-Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service`. Each profile has a stable profile ID plus only enough network identity context to match a visible network and map back to the SD-resident network/history dataset. Passwords/PSKs do not belong in the SD characterization history.
+Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service`. Each profile has a stable profile ID, SSID, security mode, password, and user-added flag. Matching is currently performed against observed SSID/security; the SD characterization journal does not store a profile reference. Passwords/PSKs do not belong in the SD characterization history.
 
 ### SD card
 
 The removable SD card is the home for larger/historical product data. Completed green/yellow characterizations that cannot be appended immediately are retained as ordered PSRAM-backed pending history records containing the original validation timestamp, network configuration, RSSI, status, and GPS snapshot; the characterization service flushes them once the history journal becomes available.
 
-The removable SD card is the home for larger/historical product data:
+Current SD-resident data includes:
 
 - human-readable JSONL characterization/network/AP history;
 - geographic aggregates/history;

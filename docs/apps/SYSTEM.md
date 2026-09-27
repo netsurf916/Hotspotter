@@ -19,7 +19,7 @@ The Settings screen currently edits:
 - active display brightness;
 - dim timeout;
 - screen-off timeout;
-- Wi-Fi list retention age; and
+- Wi-Fi list retention age;
 - Wi-Fi list retention distance; and
 - touch-screen recalibration.
 

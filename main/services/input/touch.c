@@ -204,7 +204,12 @@ static esp_err_t persist_calibration( const touch_calibration_t *a_candidate )
 {
     touch_calibration_t previous;
     const esp_err_t previous_err = read_calibration( &previous );
-    const bool have_previous = ESP_OK == previous_err;
+    bool have_previous = ESP_OK == previous_err;
+    if( !have_previous && calibration_valid )
+    {
+        previous = calibration;
+        have_previous = true;
+    }
 
     if( have_previous )
     {

@@ -30,10 +30,8 @@ typedef struct
     size_t length;
 } probe_response_t;
 
-static void copy_trace_value( const char *a_trace,
-                              const char *a_key,
-                              char *a_destination,
-                              size_t a_capacity )
+static void
+copy_trace_value( const char *a_trace, const char *a_key, char *a_destination, size_t a_capacity )
 {
     if( NULL == a_trace || NULL == a_key || NULL == a_destination || 0U == a_capacity )
         return;
@@ -91,12 +89,9 @@ static void set_result( connectivity_probe_state_t a_state,
     status.http_status = a_http_status;
     if( NULL != a_response )
     {
+        copy_trace_value( a_response->data, "ip", status.public_ip, sizeof( status.public_ip ) );
         copy_trace_value(
-            a_response->data, "ip", status.public_ip, sizeof( status.public_ip ) );
-        copy_trace_value( a_response->data,
-                          "colo",
-                          status.cloudflare_colo,
-                          sizeof( status.cloudflare_colo ) );
+            a_response->data, "colo", status.cloudflare_colo, sizeof( status.cloudflare_colo ) );
     }
     worker_task = NULL;
     portEXIT_CRITICAL( &state_lock );

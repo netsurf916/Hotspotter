@@ -39,6 +39,5 @@ The current profile service is bounded to 32 profiles. Profile passwords are ser
 
 ## Current limitations
 
-- The grouped Wi-Fi row collection is not currently re-sorted after grouping, so the documented product goal of status-first/RSSI ordering is not guaranteed in the displayed list even though BSSID-specific service views have that ordering.
 - Dedicated captive-portal classification and richer probe evidence are not implemented.
 - Profile management/forget UI is not implemented.

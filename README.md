@@ -14,7 +14,7 @@ The central product abstraction is the **characterization service**. It owns the
 - **Observation continuity matters more than wall-clock age.** A continuously visible AP does not need periodic active traffic merely because time has passed.
 - **Leaving and returning is meaningful.** When an AP has been absent long enough to end an observation session and later reappears, it becomes eligible for a fresh characterization attempt.
 - **Useful results lead the UI.** Green and yellow networks are the primary display content; green receives priority when screen space is constrained.
-- **Network properties and usability are separate.** OPEN/WEP/WPA/WPA2/WPA3/KNOWN/PORTAL are textual badges or metadata. Green/yellow/red describes observed usability.
+- **Network properties and usability are separate.** Security/profile metadata is independent from green/yellow/red usability state. Dedicated captive-portal classification remains future work.
 - **Historical knowledge is persistent.** Green/yellow BSSID history is stored on SD in the append-only JSONL journal and can be rehydrated when an AP is rediscovered.
 - **Credentials are policy input, not characterization state.**
 - **AP identity and logical network identity are distinct.** BSSID-specific radio/location history rolls up beneath logical network/profile information such as SSID, security, credentials, and policy.
@@ -66,18 +66,7 @@ Persistent characterization history is stored on removable SD as a human-readabl
 
 Transient scan state remains in RAM/PSRAM. Durable persistence is intentionally selective: a BSSID enters durable history after it produces meaningful green or yellow characterization. Passive-only/red noise is not retained indefinitely. The current journal preserves validated status, validation time, successful-characterization count, latest successful RSSI, configuration epochs, and successful-characterization geographic samples. Failed-attempt summaries and broader passive-observation aggregation remain roadmap work.
 
-Persistent data is reserved for useful historical knowledge such as:
-
-- AP identity (BSSID) and logical network relationship;
-- SSID/security metadata;
-- first/last seen and observation counts;
-- last validated characterization;
-- latest/recent attempt summary;
-- RSSI aggregates;
-- GPS observation bounds and centroid;
-- successful/failed characterization counts;
-- known-network/profile relationship; and
-- freshness/session metadata.
+The current durable record includes BSSID, SSID/security, validated status/time, latest successful RSSI, successful-characterization count, network-configuration epochs, and aggregate location data from successful characterizations. Failed-attempt summaries, broader passive first/last-seen statistics, and observation-session diagnostics remain roadmap work.
 
 GPS history is summarized rather than logged indefinitely. The current journal aggregates valid location samples captured with successful green/yellow characterizations; broader passive-observation updates can extend those aggregates later without retaining every raw point.
 
@@ -86,14 +75,14 @@ GPS history is summarized rather than logged indefinitely. The current journal a
 The primary screen is status-first by default, with RSSI as the tie-breaker within a status. Green and yellow results therefore rise above red/uncharacterized candidates, which remain reachable by scrolling. Additional sorting modes remain planned.
 
 ~~~text
-● Hotel_Guest      -58 dBm   [OPEN] [PORTAL]
-● PhoneHotspot     -61 dBm   [WPA2] [KNOWN]
-● Cafe_Free        -67 dBm   [OPEN]
+● Hotel_Guest      -58 dBm   OPEN
+● PhoneHotspot     -61 dBm   WPA2
+● Cafe_Free        -67 dBm   OPEN
 ~~~
 
 The color indicator represents characterization status. Textual badges represent security/profile facts. Firmware UI and the browser flasher share the visual language established by the Hotspotter logo: dark charcoal/green surfaces, vivid green as the primary accent, yellow for caution/limited states, and red reserved for unavailable/error semantics.
 
-Touch is a primary interaction. Selecting an AP opens its detail view; **RECHECK** explicitly requests recharacterization. Detail views can expose association/DHCP/DNS/TLS evidence, timestamps, recent failed attempts, historical bounds, and profile information.
+Touch is a primary interaction. Selecting an AP opens its detail view; **RECHECK** explicitly requests recharacterization. The current AP detail view shows identity, IEEE manufacturer lookup, signal/channel, security, user-network state, and credential/recheck actions. Richer characterization evidence and freshness presentation remain roadmap work.
 
 ## Documentation map
 
@@ -129,5 +118,5 @@ MIT
 
 ## Firmware delivery
 
-Hotspotter uses the same release lifecycle pattern as RFScout: successful main/PR builds produce short-lived candidate bundles, GitHub Releases provide durable versioned bundles, GitHub Pages hosts the browser flasher, and the same Pages inventory generates the on-device OTA catalog. The Updates tab performs ordinary stable-release checks and also exposes explicit compatible build selection for current main, open PR candidates, prepared drafts, prereleases, and published releases. OTA streams the application-only image into the inactive A/B slot, verifies it before boot selection, then reboots; first-boot confirmation preserves ESP-IDF rollback behavior. Clean installs and recovery use the combined image from offset 0.
+Hotspotter uses a release lifecycle in which successful main/PR builds produce short-lived candidate bundles, GitHub Releases provide durable versioned bundles, GitHub Pages hosts the browser flasher, and the same Pages inventory generates the on-device OTA catalog. The Updates tab performs ordinary stable-release checks and also exposes explicit compatible build selection for current main, open PR candidates, prepared drafts, prereleases, and published releases. OTA streams the application-only image into the inactive A/B slot, verifies it before boot selection, then reboots; first-boot confirmation preserves ESP-IDF rollback behavior. Clean installs and recovery use the combined image from offset 0.
 

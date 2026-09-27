@@ -96,6 +96,7 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - [ ] Profile management/forget flow.
 - [ ] Make profile save/remove transactional in memory so a persistent-store write failure cannot leave RAM diverged from LittleFS.
 - [ ] Propagate/present persistence failures for UI-owned Wi-Fi retention settings instead of silently keeping session-only changes when the LittleFS write fails.
+- [ ] Decide whether automatic internal-LittleFS format-on-mount-failure is the desired long-term recovery policy; if retained, provide clear user-visible data-loss/recovery semantics.
 - [x] HOTSPOTS tab for durable yellow/green BSSID history with validation and aggregate location detail.
 - [ ] Optional broader/coarse location-history visualization beyond the hotspot list.
 

@@ -143,8 +143,7 @@ static esp_err_t read_calibration( touch_calibration_t *a_record )
 static bool calibration_records_equal( const touch_calibration_t *a_left,
                                        const touch_calibration_t *a_right )
 {
-    return NULL != a_left && NULL != a_right &&
-           0 == memcmp( a_left, a_right, sizeof( *a_left ) );
+    return NULL != a_left && NULL != a_right && 0 == memcmp( a_left, a_right, sizeof( *a_left ) );
 }
 
 static esp_err_t write_and_verify_calibration( const char *a_key,

@@ -27,22 +27,45 @@ Reappearance after a session has ended starts a new observation session.
 
 ## Automatic characterization
 
-When an eligible BSSID is observed and has not yet received its automatic attempt for the current session, it may be queued for characterization.
+Automatic characterization is intentionally aggressive enough to provide a rapid view of usable nearby networks while continuing to refresh passive observations.
 
-The current scheduler:
+An eligible BSSID may enter the automatic queue only when it is currently observed at **-80 dBm or stronger**. Automatic work remains BSSID-specific and single-flight.
 
-- keeps work BSSID-specific;
-- requires the BSSID to be currently visible;
-- allows at most one automatic attempt per eligible BSSID per observation session;
-- prefers user-added networks among queued candidates and then stronger RSSI;
-- runs only one characterization station workflow at a time; and
-- gives retained manual requests priority over the next automatic background request.
+For an uncharacterized BSSID:
 
-A new observation session clears the per-session attempt gate.
+1. the first automatic attempt in an observation session becomes eligible once RSSI reaches at least -80 dBm;
+2. if that attempt fails, Hotspotter records the RSSI at which the failed automatic attempt began;
+3. the same BSSID becomes eligible for another automatic attempt in the same observation session only after its observed RSSI improves by at least **4 dB** from the most recent failed automatic-attempt RSSI;
+4. each failed automatic retry establishes the new RSSI baseline for the next +4 dB gate; and
+5. a successful green/yellow characterization ends automatic retries for that BSSID for the current session.
+
+This RSSI-improvement gate is the retry/backoff mechanism. Hotspotter does not add a separate wall-clock retry delay for these same-session automatic retries.
+
+Among queued automatic candidates, stronger currently observed RSSI is the primary scheduling signal so networks most likely to complete quickly are characterized first. Explicit/manual requests retain priority over the next automatic background request and are not blocked by the automatic -80 dBm/+4 dB gates.
+
+A new observation session clears failed-attempt RSSI gating and permits the first >= -80 dBm automatic attempt again.
+
+## Scan / characterization scheduling
+
+Hotspotter alternates passive observation and active characterization in bounded phases rather than allowing either activity to starve the other.
+
+The passive scan dwell target is **200 ms per channel**. A 14-channel sweep therefore defines a **2.8-second nominal scheduling window**, even when the active regulatory channel set contains fewer channels.
+
+After each completed passive scan, Hotspotter refreshes observations/RSSI and enters a characterization phase:
+
+- the nominal characterization budget is **2.8 seconds**;
+- automatic candidates are selected from the freshly observed eligible queue;
+- each individual automatic characterization attempt has a **2.8-second absolute maximum** for association, DHCP, and HTTPS viability;
+- if an attempt finishes before the nominal characterization budget expires, the next eligible candidate may begin immediately;
+- once the nominal characterization budget has expired, no additional automatic attempt is started;
+- an attempt already in progress when that budget expires is allowed to finish or reach its own 2.8-second timeout; and
+- after that attempt completes, Hotspotter immediately returns to a full passive scan.
+
+The characterization phase can therefore overrun its nominal 2.8-second budget by less than one attempt. This deliberately avoids mid-association preemption while bounding how long passive scanning can be deferred.
 
 ## Characterization sequence
 
-The current executable sequence is:
+Each characterization attempt performs:
 
 1. authenticate/associate through the shared Wi-Fi/connectivity services;
 2. complete DHCP/network configuration; and
@@ -76,7 +99,7 @@ If the same BSSID later reappears:
 
 1. historical green/yellow state may be rehydrated when SSID/security still match the active configuration epoch;
 2. a new observation session begins; and
-3. the BSSID becomes eligible for one new automatic characterization attempt if current policy still permits it.
+3. an uncharacterized BSSID can again enter automatic characterization when it reaches the -80 dBm floor, with same-session retries gated by subsequent +4 dB RSSI improvements.
 
 This leave/return transition is the current automatic freshness mechanism.
 
@@ -86,8 +109,8 @@ This leave/return transition is the current automatic freshness mechanism.
 
 A manual request:
 
-- bypasses the one-automatic-attempt-per-session gate;
-- does not bypass eligibility;
+- bypasses the automatic -80 dBm floor and +4 dB retry gate;
+- does not bypass network eligibility;
 - does not preempt an already active characterization;
 - is retained as the next manual request when another characterization is active; and
 - runs before the next automatic background attempt.
@@ -129,4 +152,4 @@ Networks explicitly added by the user are exposed as such so connectivity select
 
 ## Policy summary
 
-> Observe continuously, characterize only eligible named networks, allow one automatic attempt per BSSID/session, preserve validated success across transient failures, avoid periodic chatter while continuously visible, and try again after departure/reappearance or explicit user request.
+> Scan broadly, characterize strong eligible networks quickly, retry failed automatic attempts only after meaningful +4 dB signal improvement, preserve validated success across transient failures, and bound characterization time so passive observation remains fresh.

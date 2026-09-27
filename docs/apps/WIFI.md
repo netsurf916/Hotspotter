@@ -1,6 +1,6 @@
 # Live
 
-Wi-Fi is Hotspotter's current nearby-network observation and characterization surface. Shared radio, characterization, memory, persistence, and connectivity contracts are defined in [Architecture](../ARCHITECTURE.md); characterization policy is defined in [Characterization policy](../CHARACTERIZATION.md). Future Wi-Fi behavior belongs in [Roadmap](../ROADMAP.md).
+Live is Hotspotter's current nearby-network observation and characterization surface. Shared radio, characterization, memory, persistence, and connectivity contracts are defined in [Architecture](../ARCHITECTURE.md); characterization policy is defined in [Characterization policy](../CHARACTERIZATION.md). Future Wi-Fi behavior belongs in [Roadmap](../ROADMAP.md).
 
 ## Characterization activity
 
@@ -23,7 +23,7 @@ The list is a presentation projection over retained BSSID-specific characterizat
 - The group representative prefers a currently observed BSSID, then stronger characterization status, then stronger RSSI.
 - Hidden SSIDs remain internal and are omitted from the actionable list unless an authoritative AP-originated probe response exposes the SSID for the matching BSSID.
 - Client probe requests are not treated as authoritative AP identity evidence.
-- Recently absent groups may remain visible according to the persisted **LIST AGE** and **LIST DIST** presentation-retention settings. They display **RECENT** instead of presenting stale RSSI as current.
+- Recently absent groups may remain visible according to the persisted **LIST AGE** and **LIST DIST** presentation-retention settings. A BSSID is considered currently observed only when it appeared in the latest completed scan; retained-but-absent rows display **RECENT** instead of presenting stale RSSI as current.
 - The scrollbar remains visible for layout consistency and becomes inert when the list fits on one page.
 
 The current default presentation-retention limits are 90 seconds and 150 meters when usable current/last-observation GPS data exists. These settings affect UI retention only; they do not redefine observation truth, characterization scheduling, or connectivity selection.
@@ -39,7 +39,7 @@ Selecting a grouped SSID/security row opens a network detail view. The top of th
 - IEEE manufacturer (including local/randomized and unknown fallbacks); and
 - characterization activity such as `JOIN`, `HTTPS`, `Q`, a signal gate such as `< -80`, or `DONE` when that BSSID already has a successful green/yellow result and no work is pending.
 
-The per-BSSID list is scrollable when more than three radios are retained. Tapping a BSSID opens a second, scrollable detail view for that radio. The BSSID detail exposes the retained characterization evidence, including client IP, netmask, gateway, DNS servers, public IP, Cloudflare colo, and the retained successful-characterization location centroid when available. Touch swipes and trackball up/down both provide vertical scrolling on Wi-Fi lists/detail views.
+The per-BSSID list is scrollable when more than three radios are retained. Tapping a BSSID opens a second, scrollable detail view for that radio. The BSSID detail exposes the retained characterization evidence, including client IP, netmask, gateway, DNS servers, public IP, Cloudflare colo, and the retained successful-characterization location centroid when available. Touch swipes and trackball up/down both provide vertical scrolling on Live lists/detail views.
 
 **RECHECK** lives on the BSSID detail screen and explicitly targets that BSSID. It is available only while that radio is currently observed and eligible. Credential actions remain on the grouped network detail because credentials belong to the SSID/security profile shared by the group.
 

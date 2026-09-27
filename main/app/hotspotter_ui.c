@@ -923,8 +923,7 @@ static void draw_wifi_detail( void )
     size_t visible_bssid_count = 1U;
     for( size_t row = 0U; row < wifi_count; ++row )
     {
-        if( !wifi_rows[ row ].hidden &&
-            0 == memcmp( wifi_rows[ row ].representative_bssid, ap->bssid, sizeof( ap->bssid ) ) )
+        if( 0 == memcmp( wifi_rows[ row ].representative_bssid, ap->bssid, sizeof( ap->bssid ) ) )
         {
             visible_bssid_count = wifi_rows[ row ].visible_bssid_count;
             break;

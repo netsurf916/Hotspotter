@@ -1,4 +1,4 @@
-# Wi-Fi
+# Live
 
 Wi-Fi is Hotspotter's current nearby-network observation and characterization surface. Shared radio, characterization, memory, persistence, and connectivity contracts are defined in [Architecture](../ARCHITECTURE.md); characterization policy is defined in [Characterization policy](../CHARACTERIZATION.md). Future Wi-Fi behavior belongs in [Roadmap](../ROADMAP.md).
 

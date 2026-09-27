@@ -9,11 +9,13 @@
 
 #include "esp_err.h"
 #include "esp_wifi_types_generic.h"
-#include "services/connectivity/connectivity_probe.h"
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#define CHARACTERIZATION_PUBLIC_IP_MAX_LENGTH 45U
+#define CHARACTERIZATION_CLOUDFLARE_COLO_MAX_LENGTH 15U
 
 typedef struct
 {
@@ -32,8 +34,8 @@ typedef struct
     int64_t last_seen;
     uint32_t success_count;
     int8_t rssi_last;
-    char public_ip[ CONNECTIVITY_PROBE_PUBLIC_IP_MAX_LENGTH + 1U ];
-    char cloudflare_colo[ CONNECTIVITY_PROBE_COLO_MAX_LENGTH + 1U ];
+    char public_ip[ CHARACTERIZATION_PUBLIC_IP_MAX_LENGTH + 1U ];
+    char cloudflare_colo[ CHARACTERIZATION_CLOUDFLARE_COLO_MAX_LENGTH + 1U ];
     bool location_valid;
     double centroid_latitude_deg;
     double centroid_longitude_deg;
@@ -47,8 +49,8 @@ typedef struct
     uint32_t dns_main;
     uint32_t dns_backup;
     uint32_t dns_fallback;
-    char public_ip[ CONNECTIVITY_PROBE_PUBLIC_IP_MAX_LENGTH + 1U ];
-    char cloudflare_colo[ CONNECTIVITY_PROBE_COLO_MAX_LENGTH + 1U ];
+    char public_ip[ CHARACTERIZATION_PUBLIC_IP_MAX_LENGTH + 1U ];
+    char cloudflare_colo[ CHARACTERIZATION_CLOUDFLARE_COLO_MAX_LENGTH + 1U ];
 } characterization_network_config_t;
 
 /** Initialize the SD-backed JSONL history journal; absence of media is non-fatal. */

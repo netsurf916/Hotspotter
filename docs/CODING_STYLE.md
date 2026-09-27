@@ -109,7 +109,7 @@ Rules:
 
 - Touch is a primary interaction path.
 - Keyboard support remains first-class where practical.
-- Trackball/select plumbing is retained even where current screens do not require it.
+- Trackball up/down is a supported scrolling path. The center hold is reserved for the global input lock; do not assign conflicting center-button semantics without revisiting the shared input contract.
 - UI consumes normalized/semantic input rather than raw GPIO/controller data.
 - Status colors are domain-derived and are not recomputed independently by widgets.
 - Textual badges are metadata, not substitutes for characterization state.

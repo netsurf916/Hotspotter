@@ -256,6 +256,9 @@ esp_err_t update_service_install_build( size_t a_index )
 
 esp_err_t update_service_cancel( void )
 {
+    if( UPDATE_STATE_VALIDATED == status.state || UPDATE_STATE_REBOOTING == status.state )
+        return ESP_ERR_INVALID_STATE;
+
     if( UPDATE_OPERATION_NONE == operation && !ota_acquisition_is_active() &&
         !ota_installer_is_active() )
         return ESP_OK;

@@ -77,6 +77,7 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - [ ] Attempt summary schema, including durable failed-attempt outcome/counts without overwriting last validated green/yellow.
 - [x] Network-configuration epoch schema for SSID/security/netmask/gateway/DNS, excluding assigned-client-IP churn from material revisions.
 - [x] BSSID-level centroid-sum aggregation for successful characterization samples.
+- [ ] Reset/isolate geographic aggregation when SSID/security or material network configuration starts a new history epoch; the current replay/runtime row resets status/success state but retains accumulated location sums for the reused BSSID.
 - [ ] Add geographic bounds/accuracy-aware aggregation if needed; broader passive-observation aggregation remains separate future work.
 - [ ] SD loss/reinsert/error recovery policy.
 - [ ] JSONL journal compaction/retention policy.

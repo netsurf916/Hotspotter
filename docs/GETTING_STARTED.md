@@ -87,7 +87,7 @@ Target hardware:
 - keyboard;
 - trackball up/down scrolling plus a two-second center hold for the global input lock;
 - GPS;
-- Wi-Fi/BLE hardware;
+- Wi-Fi hardware; the ESP32-S3 BLE capability is present but intentionally outside the current Hotspotter product scope;
 - LoRa/Meshtastic-capable radio present but outside the current Hotspotter product scope;
 - SD storage;
 - external PSRAM.

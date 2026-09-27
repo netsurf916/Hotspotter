@@ -1,189 +1,132 @@
 # Characterization policy
 
-This document is the authoritative behavioral contract for the characterization service: when Hotspotter actively interacts with an observed Wi-Fi network, how it interprets evidence, and what semantic state it exposes to presentation code.
-
-## Goals
-
-The policy should:
-
-- find usable travel connectivity;
-- remain benign and low-chatter;
-- distinguish passive observation from active interaction;
-- preserve useful historical knowledge;
-- avoid declaring a known-good AP unusable from one transient failure;
-- allow failed/uncharacterized eligible APs to eventually succeed;
-- avoid periodic traffic when nothing meaningful has changed; and
-- keep user-triggered recharacterization available.
+This document is the authoritative behavioral contract for the **implemented** characterization service: when Hotspotter actively interacts with an observed Wi-Fi network, how it interprets current evidence, and what semantic state it exposes to presentation code. Future policy and unfinished characterization work belong in [Roadmap](ROADMAP.md).
 
 ## Eligibility
 
-An AP/network can be actively characterized only if:
+An AP can be actively characterized only when:
 
-1. it is open; or
-2. Hotspotter has an applicable profile/credential supplied by the user.
+1. its SSID is known; and
+2. it is open, or Hotspotter has a matching user-supplied profile/credential for the SSID and security mode.
 
-A visible secured network without credentials is passively observed only.
+A secured network without credentials is passively observed only. An unresolved hidden SSID is not eligible.
 
-## Observation states
+## Observation sessions
 
-Each AP is independently tracked as not observed, observed in the current session, temporarily missed but inside the grace window, or departed/prior session ended.
+Each BSSID is independently tracked as currently observed, temporarily missed inside the grace window, or departed/prior session ended.
 
-The current baseline tolerates two consecutive missed completed scans and ends the observation session on the third miss. Queue membership still requires visibility in the latest completed scan, so stale automatic work expires immediately without treating a short scan gap as a departure. GPS movement may refine or accelerate departure later.
+The current session rules are:
 
-## First characterization
+1. first visibility starts a session;
+2. a completed scan containing the BSSID keeps the session active and resets the missed-scan counter;
+3. one or two consecutive completed scans may miss the BSSID without ending the session;
+4. the third consecutive miss ends the session; and
+5. queue membership still requires presence in the latest completed scan, so pending automatic work disappears immediately on a missed scan even while the observation session remains inside its grace window.
 
-When an eligible AP is observed and no successful characterization exists, it is queued for automatic characterization. The queue is BSSID-specific and contains only currently visible APs.
+Reappearance after a session has ended starts a new observation session.
 
-### Red/uncharacterized retries
+## Automatic characterization
 
-The executable baseline allows one automatic attempt per eligible BSSID per observation session. Conservative same-session retry/backoff and a global traffic budget remain planned.
+When an eligible BSSID is observed and has not yet received its automatic attempt for the current session, it may be queued for characterization.
 
-A materially better RF condition, new credentials/profile material, or a new observation session may eventually reset or shorten that backoff policy.
+The current scheduler:
 
-## Successful characterization
+- keeps work BSSID-specific;
+- requires the BSSID to be currently visible;
+- allows at most one automatic attempt per eligible BSSID per observation session;
+- prefers user-added networks among queued candidates and then stronger RSSI;
+- runs only one characterization station workflow at a time; and
+- gives retained manual requests priority over the next automatic background request.
 
-### Green
+A new observation session clears the per-session attempt gate.
 
-Green means association/authentication succeeded, DHCP/network configuration succeeded, and required outbound viability probes succeeded.
+## Characterization sequence
 
-### Yellow
+The current executable sequence is:
 
-In the current baseline, yellow means association/authentication and DHCP succeeded but the certificate-validated HTTPS viability request did not pass. A captive portal or another restriction may cause that outcome, but the baseline does not yet classify the specific cause.
+1. authenticate/associate through the shared Wi-Fi/connectivity services;
+2. complete DHCP/network configuration; and
+3. perform one certificate-validated HTTPS request to the configured Hotspotter endpoint.
 
-Yellow is not unknown; it records a meaningful intermediate connectivity result.
+The sequence is intentionally bounded. Hotspotter does not enumerate LAN hosts, scan subnets, probe arbitrary local devices, or walk unrelated services.
+
+## Status derivation
+
+Green/yellow/red is domain state, not UI state.
+
+- **Green** — association/DHCP succeeded and the verified HTTPS request returned HTTP 200.
+- **Yellow** — association/DHCP succeeded but the verified HTTPS viability request did not pass.
+- **Red / uncharacterized** — no usable successful characterization has been established for the AP.
+
+Yellow records a meaningful intermediate connectivity result, but the current baseline does not classify the specific cause as captive portal, DNS restriction, TLS mismatch, or another restriction.
+
+Security type and profile/user-added state remain independent metadata; they do not directly choose the color status.
 
 ## Continuously visible green/yellow APs
 
-Once an AP has green/yellow characterization in the current observation session:
+A green/yellow AP that remains in one continuous observation session is not periodically associated/probed merely because time passes.
 
-- do **not** periodically associate/probe merely because time passes;
-- continue passive scanning/RSSI/GPS observation;
-- continue presenting cached characterization;
-- permit explicit user recharacterization at any time.
-
-Wall-clock age alone does not make the engine active again.
+Hotspotter continues passive observation and presentation while preserving the validated result. Wall-clock age alone does not reopen automatic characterization.
 
 ## Departure and reappearance
 
-If an AP is absent long enough to end its observation session, preserve its historical characterization.
+When an AP is absent long enough to end its observation session, its successful characterization remains available in memory and, when already durably recorded, in SD history.
 
 If the same BSSID later reappears:
 
-1. immediately rehydrate/display historical characterization;
-2. begin a new observation session;
-3. if still eligible, allow one fresh automatic characterization attempt;
-4. update characterization only from completed evidence.
+1. historical green/yellow state may be rehydrated when SSID/security still match the active configuration epoch;
+2. a new observation session begins; and
+3. the BSSID becomes eligible for one new automatic characterization attempt if current policy still permits it.
 
-This is the preferred automatic freshness mechanism because leaving and returning represents a meaningful environmental transition.
+This leave/return transition is the current automatic freshness mechanism.
 
 ## Manual recharacterization
 
-Pressing **RECHECK** in an AP detail view sends an explicit request to the characterization service for a new characterization run.
+**RECHECK** on the AP detail screen submits an explicit characterization request for a currently observed eligible BSSID.
 
-The user action authorizes the normal characterization sequence for that AP. Future staged DNS/TCP, portal, TLS-identity, or time checks may extend that sequence without changing the user-facing authorization model.
+A manual request:
 
-Manual recharacterization bypasses the no-periodic-refresh rule but still respects single-flight/global concurrency and credential eligibility. It does not preempt an in-flight characterization; instead it is retained as the next characterization request ahead of automatic background work.
+- bypasses the one-automatic-attempt-per-session gate;
+- does not bypass eligibility;
+- does not preempt an already active characterization;
+- is retained as the next manual request when another characterization is active; and
+- runs before the next automatic background attempt.
 
 ## Failed recharacterization
 
-A failed recharacterization does **not** immediately replace green/yellow with red.
+A failed association/connection attempt does **not** replace an already validated green/yellow result with red.
 
-Possible transient causes include weak edge-of-range RF, association throttling, interference, AP load, temporary upstream failure, or captive infrastructure behavior.
-
-Retain both:
-
-- **last validated characterization**; and
-- **latest attempt outcome**.
-
-A future policy may eventually expire/demote old green/yellow after repeated failures across meaningful later sessions; that remains unresolved in the roadmap.
-
-## Status and badges are separate
-
-Color represents usability. Current independent textual metadata includes security type and profile/user-network state. Dedicated portal classification and a corresponding portal badge remain future work.
-
-Security type never directly chooses green/yellow/red.
-
-## Characterization stages
-
-### Stage 1: join
-
-Authenticate/associate, obtain DHCP configuration, and capture gateway/DNS/timing evidence.
-
-### Stage 2: basic outbound viability
-
-Perform one certificate-validated HTTPS request to the configured Hotspotter endpoint. HTTP 200 is enough for baseline green; a failed verified request after a successful join produces baseline yellow.
-
-### Planned Stage 3: restriction characterization
-
-When basic viability does not cleanly pass, gather only enough additional evidence to distinguish captive portal, DNS restriction, outbound restriction, TLS identity mismatch, or another supported yellow/failure reason.
-
-### Planned Stage 4: identity/time
-
-Where configured, validate expected TLS identity, use GPS UTC as an independent reference, compare/obtain NTP time, and record meaningful disagreement/failure.
-
-Deep checks should not run merely to generate telemetry if basic evidence already answers the product question.
-
-## Probe traffic policy
-
-Do:
-
-- DHCP/DNS required for connectivity;
-- tiny configured HTTP(S)/TCP requests;
-- NTP when useful;
-- configured TLS identity checks.
-
-Do not:
-
-- enumerate LAN hosts;
-- port scan;
-- probe arbitrary devices;
-- walk local subnets;
-- repeatedly probe while stationary just to keep data fresh.
-
-## Global scheduling
-
-At minimum:
-
-- passive scans continuously feed eligible, uncharacterized visible BSSIDs into the characterization queue;
-- queued BSSIDs are removed when they are no longer present in the latest completed scan;
-- only one characterization owns the Wi-Fi station workflow at a time;
-- the baseline performs at most one automatic attempt per BSSID per observation session;
-- future same-session retries must be rate-limited;
-- dense environments must not cause an association storm;
-- passive scanning gets opportunities between characterization jobs so stale queued BSSIDs can expire;
-- retained manual requests run before the next automatic background attempt.
-
-Exact budgets are tuning items.
+The current implementation preserves the last successful green/yellow characterization and ends the failed attempt. It does **not** yet retain a separate latest-attempt result/count for presentation or durable history.
 
 ## Persistence semantics
 
-Persistent characterization is historical knowledge, not proof that the network is currently usable.
+Persistent characterization is historical knowledge, not proof that a network is currently visible or usable.
 
-Durable SD history is intentionally selective. A BSSID enters the append-only JSONL history journal only after producing meaningful green or yellow characterization. Passive-only/red observations remain transient. The current journal preserves validated green/yellow status, validation time, successful-characterization count, latest successful RSSI, configuration epochs, and geographic samples captured when a meaningful characterization completes.
+A BSSID enters the append-only SD JSONL history only after producing green or yellow characterization. Passive-only/red observations are not durable history.
 
-Persisting failed-attempt outcomes/counts, broader passive first/last-seen observation statistics, and observation-session diagnostics remains roadmap work. Those future additions must not erase the last validated green/yellow result.
+The current journal preserves:
 
-## UI ordering
+- BSSID;
+- SSID and security mode;
+- validated green/yellow status;
+- validation time;
+- successful-characterization count;
+- latest successful RSSI;
+- network-configuration epoch data (netmask, gateway, and DNS material, with client-IP churn excluded from material-change decisions); and
+- aggregate location samples captured when a successful characterization completes.
 
-The primary list should make useful choices obvious:
+A material SSID/security/network-configuration change starts a new effective configuration epoch so stale usability evidence is not applied to materially changed network state.
 
-1. currently observed green;
-2. currently observed yellow;
-3. historically useful green/yellow being refreshed or carrying a recent failed attempt;
-4. red/uncharacterized eligible candidates;
-5. passive-only networks as UI space permits.
+Failed-attempt summaries, broad passive first/last-seen statistics, and observation-session diagnostics are not currently persisted.
 
-Default sorting within useful groups is expected to favor RSSI. When screen space is constrained, green receives priority over yellow. Scrolling exposes less interesting rows.
+## Shared connectivity interaction
+
+Characterization consumes the shared connectivity service rather than owning the Wi-Fi station directly.
+
+The connectivity service arbitrates product consumers. Foreground Updates work can take priority over background characterization without changing characterization truth; active characterization waits/resumes through the shared ownership path.
+
+Networks explicitly added by the user are exposed as such so connectivity selection can prefer them where otherwise suitable.
 
 ## Policy summary
 
-> Observe continuously, characterize eligible unknowns conservatively, preserve successful knowledge, do not chatter while the environment is unchanged, and try again when the device leaves and returns or the user explicitly asks.
-
-
-## Interaction with shared connectivity
-
-Characterization is a consumer of the shared connectivity service rather than the sole owner of the Wi-Fi station.
-
-Background characterization work may yield radio ownership when another visible foreground consumer has a stronger request, such as the Updates screen performing an explicit update check. This scheduling decision does not alter characterization truth; it only delays or resumes active work.
-
-Characterization exposes whether a network was explicitly added by the user so connectivity consumers can prefer those networks when selecting a path for non-characterization work.
+> Observe continuously, characterize only eligible named networks, allow one automatic attempt per BSSID/session, preserve validated success across transient failures, avoid periodic chatter while continuously visible, and try again after departure/reappearance or explicit user request.

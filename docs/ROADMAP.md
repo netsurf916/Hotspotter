@@ -10,18 +10,20 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - [x] Pin CI/release builds to ESP-IDF 6.1.
 - [x] Add canonical clang-format 18 configuration and format checker.
 - [x] Add GitHub Actions formatting/build CI baseline with ESP-IDF 6.1 candidate builds for eligible main/PR runs.
-- [x] Add initial T-Deck Plus BSP/platform services based on CaMo abstractions; hardware validation remains.
+- [x] Add initial T-Deck Plus BSP/platform services based on CaMo abstractions.
+- [ ] Complete broad T-Deck Plus hardware validation for display, touch/input, GPS, storage, battery, and low-power behavior.
 - [x] Align reusable platform responsibilities with RFScout where Hotspotter needs them: semantic events, managed PSRAM, SD I/O arbitration/logging, display idle policy, shared time/SNTP, storage, input, GPS, Wi-Fi, and OTA; BLE is intentionally excluded.
 - [x] Document intentional RFScout exclusions where app orchestration, unsupported hardware semantics, or Hotspotter privacy policy make direct parity inappropriate.
 
 ## Phase 1 - passive observation
 
-- [x] Import display/framebuffer implementation from CaMo; hardware validation remains.
-- [x] Import touch calibration + gesture normalization from CaMo; hardware validation remains.
-- [x] Import keyboard input and retained trackball/select path from CaMo.
-- [x] Import GPS/NMEA + UTC time foundation from CaMo; fix-accuracy enrichment remains.
+- [x] Import display/framebuffer implementation from CaMo.
+- [x] Import touch calibration + gesture normalization from CaMo, including safe runtime recalibration.
+- [x] Import keyboard input and trackball up/down navigation, plus center-hold global input lock semantics.
+- [x] Import GPS/NMEA + UTC time foundation from CaMo and feed valid GPS UTC into the shared time service.
+- [ ] Add GPS fix-accuracy enrichment where location-quality decisions need more than validity/age.
 - [x] Add passive Wi-Fi scan service retaining SSID/BSSID/RSSI/channel/security.
-- [x] Omit unresolved hidden SSIDs from the actionable Wi-Fi list and enrich them only from authoritative AP-originated probe responses.
+- [x] Omit unresolved hidden SSIDs from the actionable Live list and enrich them only from authoritative AP-originated probe responses.
 - [x] Add IEEE MA-L/MA-M/MA-S/IAB manufacturer lookup to AP detail.
 - [x] Growable PSRAM-backed in-memory AP model keyed by BSSID; service enumeration remains per-BSSID and SSID/security grouping is UI-only.
 - [x] Add initial tabbed touch UI, grouped network list/AP detail view, project theme, and textual security badges.
@@ -29,8 +31,8 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 
 ## Phase 2 - characterization service / engine
 
-- [x] Establish characterization service API and semantic AP view boundary; full observation/event model remains.
-- [x] Initial characterization command scheduler with visible-BSSID queueing; retry/backoff and observation-session grace remain.
+- [x] Establish characterization service API and semantic AP view boundary.
+- [x] Implement characterization command scheduling with visible-BSSID queueing, explicit/manual priority, observation-session grace, and signal-improvement retry gating.
 - [x] Baseline eligibility policy: visible named open or credential-backed APs only.
 - [x] Single-flight station association workflow.
 - [x] Association plus DHCP completion gating.
@@ -62,8 +64,8 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - [x] Credential entry UI for actively observed secured APs.
 - [ ] Known/trusted/profile badges.
 - [ ] TLS expectation model, preferably SPKI/public-key identity where appropriate.
-- [ ] GPS UTC bootstrap/reference.
-- [ ] NTP comparison/check.
+- [x] GPS UTC bootstrap/reference through the shared time service.
+- [ ] Integrate and define policy for network/SNTP comparison or fallback; the reusable SNTP capability exists but is not currently invoked by product flow.
 
 ## Phase 4 - persistent history
 
@@ -86,16 +88,18 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 
 - [x] Establish Hotspotter logo-derived firmware/web visual theme.
 - [x] Add reusable 30-second one-pixel display wander and fail-dark screen-off behavior.
-- [x] Sort grouped Wi-Fi rows status-first with RSSI tie-breaking after UI grouping.
+- [x] Sort grouped Live rows status-first with RSSI tie-breaking after UI grouping.
 - [ ] Configurable sorting: RSSI, status, known, last success, etc.
 - [x] Configurable UI retention by time and distance since last observation.
 - [x] SYSTEM settings for active brightness and dim/off timeouts.
-- [ ] Extend the current AP detail screen with richer characterization evidence and freshness.
+- [x] Session-only global input lock with wake-only behavior while locked and a visible LOCK indicator.
+- [x] Add per-BSSID Live and historical detail with retained network configuration, validation metadata, public egress/colo, location centroid, and explicit RECHECK on live eligible BSSIDs.
+- [ ] Extend BSSID detail with richer freshness/recent-attempt context beyond the currently retained successful evidence.
 - [ ] Show historical result while new-session characterization is pending.
 - [ ] Recent-attempt failure indicator that does not overwrite historical green/yellow.
 - [ ] Profile management/forget flow.
 - [ ] Make profile save/remove transactional in memory so a persistent-store write failure cannot leave RAM diverged from LittleFS.
-- [ ] Propagate/present persistence failures for UI-owned Wi-Fi retention settings instead of silently keeping session-only changes when the LittleFS write fails.
+- [ ] Propagate/present persistence failures for UI-owned Live retention settings instead of silently keeping session-only changes when the LittleFS write fails.
 - [ ] Decide whether automatic internal-LittleFS format-on-mount-failure is the desired long-term recovery policy; if retained, provide clear user-visible data-loss/recovery semantics.
 - [x] HOTSPOTS tab for durable yellow/green BSSID history with validation and aggregate location detail.
 - [ ] Optional broader/coarse location-history visualization beyond the hotspot list.

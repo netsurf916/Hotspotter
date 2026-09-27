@@ -1268,6 +1268,12 @@ static void draw_hotspot_detail( void )
     else
         ui_draw_text( 12, 152, "DISTANCE: no GPS history", HOTSPOTTER_COLOR_MUTED, 1U );
 
+    if( '\0' != entry->public_ip[ 0 ] )
+    {
+        snprintf( line, sizeof( line ), "IP: %.45s", entry->public_ip );
+        ui_draw_text( 12, 170, line, HOTSPOTTER_COLOR_TEXT, 1U );
+    }
+
     if( entry->location_valid )
     {
         snprintf( line,
@@ -1275,10 +1281,10 @@ static void draw_hotspot_detail( void )
                   "CENTER: %.5f, %.5f",
                   entry->centroid_latitude_deg,
                   entry->centroid_longitude_deg );
-        ui_draw_text( 12, 170, line, HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 12, 188, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
 
-    const ui_button_t back = { 18, 190, 116, 36, "BACK", true };
+    const ui_button_t back = { 18, 204, 116, 28, "BACK", true };
     ui_button_draw( &back );
 }
 

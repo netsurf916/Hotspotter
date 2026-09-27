@@ -69,9 +69,9 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Rehydrate matching historical green/yellow characterization for observed APs, including after late SD insertion.
 - [x] Persist only meaningful green/yellow BSSID history; keep passive-only/red noise transient.
 - [ ] AP/network relationship schema.
-- [ ] Attempt summary schema.
+- [ ] Attempt summary schema, including durable failed-attempt outcome/counts without overwriting last validated green/yellow.
 - [x] Network-configuration epoch schema for SSID/security/netmask/gateway/DNS, excluding assigned-client-IP churn from material revisions.
-- [x] BSSID-level geographic bounds and centroid-sum aggregation.
+- [x] BSSID-level geographic bounds and centroid-sum aggregation for successful characterization samples; broader passive-observation aggregation remains.
 - [ ] SD loss/reinsert/error recovery policy.
 - [ ] JSONL journal compaction/retention policy.
 

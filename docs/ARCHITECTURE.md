@@ -216,7 +216,7 @@ The SYSTEM settings screen exposes the display policy owned by `display_idle`: a
 
 - Never log credentials, tokens, or secret profile material.
 - Secrets do not belong in AP/history tables.
-- Persistent history is location-sensitive data.
+- Persistent history is location-sensitive data; the latest public egress IP can also be account/location-correlatable metadata.
 - Prefer aggregate geographic history to indefinite raw GPS traces.
 - Probes target configured, known-purpose endpoints and generate minimum necessary traffic.
 

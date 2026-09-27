@@ -36,14 +36,16 @@
 #include <string.h>
 
 #define HEADER_HEIGHT 30
-#define TAB_BOTTOM 58
-#define ROW_HEIGHT 30
+#define LIST_HEADER_DIVIDER_Y 52
+#define LIST_TOP 54
+#define LIST_BOTTOM ( UI_TABS_Y - 2 )
+#define ROW_HEIGHT 26
 #define VISIBLE_ROWS 6U
 #define PASSWORD_MASK_MAX 34U
 #define UPDATE_VISIBLE_ROWS 5U
 #define UPDATE_ROW_HEIGHT 28
 #define HOTSPOT_VISIBLE_ROWS 6U
-#define HOTSPOT_ROW_HEIGHT 28
+#define HOTSPOT_ROW_HEIGHT 26
 #define HOTSPOT_REFRESH_INTERVAL_US 5000000LL
 #define UI_WIFI_SETTINGS_STORE_KEY "ui/wifi"
 #define UI_WIFI_SETTINGS_VERSION 1U
@@ -651,6 +653,25 @@ static void draw_status_dot( int a_x, int a_y, uint16_t a_color )
     display_fill_rect( a_x, a_y, 8, 8, a_color );
 }
 
+static void draw_wifi_column_headers( void )
+{
+    ui_draw_text( 22, 39, "NETWORK", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 185, 39, "SIGNAL", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 250, 39, "SECURITY", HOTSPOTTER_COLOR_MUTED, 1U );
+    display_fill_rect(
+        0, LIST_HEADER_DIVIDER_Y, SCROLLBAR_X - 2, 1, HOTSPOTTER_COLOR_BORDER );
+}
+
+static void draw_hotspot_column_headers( void )
+{
+    ui_draw_text( 12, 39, "STATUS", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 66, 39, "NETWORK", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 198, 39, "DISTANCE", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 264, 39, "APS", HOTSPOTTER_COLOR_MUTED, 1U );
+    display_fill_rect(
+        0, LIST_HEADER_DIVIDER_Y, SCROLLBAR_X - 2, 1, HOTSPOTTER_COLOR_BORDER );
+}
+
 static void draw_vertical_scrollbar(
     size_t a_total, size_t a_visible, size_t a_offset, int a_top, int a_bottom )
 {
@@ -718,19 +739,14 @@ static int vertical_scrollbar_hit(
 static void draw_wifi_list( void )
 {
     draw_header( "HOTSPOTTER" );
+    draw_wifi_column_headers();
     ui_tabs_draw( tab_labels, UI_TAB_COUNT, active_tab );
 
     size_t visible = wifi_count < VISIBLE_ROWS ? wifi_count : VISIBLE_ROWS;
     for( size_t row = 0U; row < visible; ++row )
     {
         const size_t index = wifi_scroll_offset + row;
-        int y = TAB_BOTTOM + (int)( row * ROW_HEIGHT );
-        display_fill_rect( 0,
-                           y,
-                           SCROLLBAR_X - 2,
-                           ROW_HEIGHT - 1,
-                           0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
-                                          : HOTSPOTTER_COLOR_SURFACE_ALT );
+        int y = LIST_TOP + (int)( row * ROW_HEIGHT );
 
         const wifi_list_row_t *list_row = &wifi_rows[ index ];
         if( list_row->hidden )
@@ -738,8 +754,8 @@ static void draw_wifi_list( void )
             char hidden[ 25 ];
             snprintf(
                 hidden, sizeof( hidden ), "<hidden> x%u", (unsigned)list_row->visible_bssid_count );
-            ui_draw_text( 22, y + 9, hidden, HOTSPOTTER_COLOR_MUTED, 1U );
-            ui_draw_text( 250, y + 9, "PASSIVE", HOTSPOTTER_COLOR_MUTED, 1U );
+            ui_draw_text( 22, y + 8, hidden, HOTSPOTTER_COLOR_MUTED, 1U );
+            ui_draw_text( 250, y + 8, "PASSIVE", HOTSPOTTER_COLOR_MUTED, 1U );
             continue;
         }
 
@@ -748,7 +764,7 @@ static void draw_wifi_list( void )
         if( NULL == ap )
             continue;
 
-        draw_status_dot( 8, y + 10, status_color( ap->status ) );
+        draw_status_dot( 8, y + 8, status_color( ap->status ) );
 
         char name[ 32 ];
         if( list_row->visible_bssid_count > 1U )
@@ -759,17 +775,17 @@ static void draw_wifi_list( void )
                       (unsigned)list_row->visible_bssid_count );
         else
             snprintf( name, sizeof( name ), "%.20s", ap->ssid );
-        ui_draw_text( 22, y + 9, name, HOTSPOTTER_COLOR_TEXT, 1U );
+        ui_draw_text( 22, y + 8, name, HOTSPOTTER_COLOR_TEXT, 1U );
 
         char rssi[ 15 ];
         if( ap->currently_observed )
             snprintf( rssi, sizeof( rssi ), "%d dBm", ap->rssi_dbm );
         else
             snprintf( rssi, sizeof( rssi ), "RECENT" );
-        ui_draw_text( 185, y + 9, rssi, HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 185, y + 8, rssi, HOTSPOTTER_COLOR_MUTED, 1U );
 
         ui_draw_text( 250,
-                      y + 9,
+                      y + 8,
                       ap->security_label,
                       ap->eligible ? HOTSPOTTER_COLOR_BRAND_YELLOW : HOTSPOTTER_COLOR_MUTED,
                       1U );
@@ -779,7 +795,7 @@ static void draw_wifi_list( void )
         ui_draw_text( 64, 112, "LOOKING FOR ACCESS POINTS", HOTSPOTTER_COLOR_MUTED, 1U );
     else
         draw_vertical_scrollbar(
-            wifi_count, VISIBLE_ROWS, wifi_scroll_offset, TAB_BOTTOM, DISPLAY_HEIGHT );
+            wifi_count, VISIBLE_ROWS, wifi_scroll_offset, LIST_TOP, LIST_BOTTOM );
 }
 
 static void begin_credential_editor( const characterization_ap_view_t *a_ap )
@@ -1125,6 +1141,7 @@ hotspot_group_nearest_entry( const hotspot_group_t *a_group,
 static void draw_hotspots( void )
 {
     draw_header( "HOTSPOTTER" );
+    draw_hotspot_column_headers();
     ui_tabs_draw( tab_labels, UI_TAB_COUNT, active_tab );
 
     if( !characterization_history_is_available() )
@@ -1151,14 +1168,7 @@ static void draw_hotspots( void )
         const hotspot_group_t *group = &hotspot_groups[ index ];
         const characterization_history_entry_t *entry =
             &hotspot_rows[ group->representative_index ];
-        const int y = TAB_BOTTOM + (int)( row * HOTSPOT_ROW_HEIGHT );
-
-        display_fill_rect( 6,
-                           y,
-                           SCROLLBAR_X - 10,
-                           HOTSPOT_ROW_HEIGHT - 2,
-                           0U == row % 2U ? HOTSPOTTER_COLOR_SURFACE
-                                          : HOTSPOTTER_COLOR_SURFACE_ALT );
+        const int y = LIST_TOP + (int)( row * HOTSPOT_ROW_HEIGHT );
 
         ui_draw_text( 12,
                       y + 8,
@@ -1189,8 +1199,8 @@ static void draw_hotspots( void )
     draw_vertical_scrollbar( hotspot_group_count,
                              HOTSPOT_VISIBLE_ROWS,
                              hotspot_scroll_offset,
-                             TAB_BOTTOM,
-                             DISPLAY_HEIGHT );
+                             LIST_TOP,
+                             LIST_BOTTOM );
 }
 
 static void draw_hotspot_detail( void )
@@ -1866,17 +1876,17 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         return;
     }
 
-    if( UI_TAB_WIFI == active_tab && a_y >= TAB_BOTTOM )
+    if( UI_TAB_WIFI == active_tab && a_y >= LIST_TOP && a_y < LIST_BOTTOM )
     {
         const int scroll = vertical_scrollbar_hit(
-            wifi_count, VISIBLE_ROWS, TAB_BOTTOM, DISPLAY_HEIGHT, a_x, a_y );
+            wifi_count, VISIBLE_ROWS, LIST_TOP, LIST_BOTTOM, a_x, a_y );
         if( 0 != scroll )
         {
             scroll_wifi_list( scroll );
             return;
         }
 
-        size_t row = ( a_y - TAB_BOTTOM ) / ROW_HEIGHT;
+        size_t row = ( a_y - LIST_TOP ) / ROW_HEIGHT;
         if( row < VISIBLE_ROWS && wifi_scroll_offset + row < wifi_count )
         {
             const wifi_list_row_t *list_row = &wifi_rows[ wifi_scroll_offset + row ];
@@ -1892,17 +1902,17 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             detail_open = true;
         }
     }
-    else if( UI_TAB_HOTSPOTS == active_tab && a_y >= TAB_BOTTOM )
+    else if( UI_TAB_HOTSPOTS == active_tab && a_y >= LIST_TOP && a_y < LIST_BOTTOM )
     {
         const int scroll = vertical_scrollbar_hit(
-            hotspot_group_count, HOTSPOT_VISIBLE_ROWS, TAB_BOTTOM, DISPLAY_HEIGHT, a_x, a_y );
+            hotspot_group_count, HOTSPOT_VISIBLE_ROWS, LIST_TOP, LIST_BOTTOM, a_x, a_y );
         if( 0 != scroll )
         {
             scroll_hotspots( scroll );
             return;
         }
 
-        const size_t row = ( a_y - TAB_BOTTOM ) / HOTSPOT_ROW_HEIGHT;
+        const size_t row = ( a_y - LIST_TOP ) / HOTSPOT_ROW_HEIGHT;
         const size_t index = hotspot_scroll_offset + row;
         if( row < HOTSPOT_VISIBLE_ROWS && index < hotspot_group_count )
         {

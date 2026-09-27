@@ -110,8 +110,7 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - How much attempt history should be retained versus aggregated?
 - Should GPS bounds be literal observation bounds, accuracy-expanded bounds, or both?
 - What retention/aging rules should bound long-term history growth?
-- Which public endpoint(s) should be the default minimal outbound viability check?
-- Should Hotspotter operate its own tiny known-response endpoint for deterministic captive-portal testing?
+- Should Hotspotter supplement the Cloudflare HTTPS viability check with a plain-HTTP known-response probe for deterministic captive-portal detection?
 - How should rotating infrastructure BSSIDs be grouped without over-merging unrelated networks?
 - What later role, if any, should Meshtastic play?
 

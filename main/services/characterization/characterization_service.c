@@ -741,7 +741,7 @@ static void poll_active_request( void )
             entry->failed_auto_rssi_valid = false;
         hotspotter_wifi_status_t wifi;
         wifi_service_status( &wifi );
-        const characterization_network_config_t network = {
+        characterization_network_config_t network = {
             .client_ip = wifi.ipv4_address,
             .netmask = wifi.ipv4_netmask,
             .gateway = wifi.ipv4_gateway,
@@ -749,6 +749,11 @@ static void poll_active_request( void )
             .dns_backup = wifi.dns_backup,
             .dns_fallback = wifi.dns_fallback,
         };
+        snprintf( network.public_ip, sizeof( network.public_ip ), "%s", probe.public_ip );
+        snprintf( network.cloudflare_colo,
+                  sizeof( network.cloudflare_colo ),
+                  "%s",
+                  probe.cloudflare_colo );
         persist_characterization( view, &network );
     }
 

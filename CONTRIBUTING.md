@@ -18,7 +18,7 @@ Future/unimplemented work belongs in [ROADMAP.md](docs/ROADMAP.md).
 
 ## Toolchain and checks
 
-Hotspotter uses clang-format 18 with deterministic full-tree formatting CI. The workflow also contains the ESP-IDF 6.1 ESP32-S3 build job; it activates once the firmware skeleton is present and skips draft pull requests, matching the RFScout/CaMo development pattern.
+Hotspotter uses clang-format 18 with deterministic full-tree formatting CI. Eligible non-draft PR/main runs also execute packaging tests and the ESP-IDF 6.1 ESP32-S3 candidate build; draft PRs skip the expensive firmware build.
 
 ## Change checklist
 

@@ -27,7 +27,8 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - [x] Add IEEE MA-L/MA-M/MA-S/IAB manufacturer lookup to AP detail.
 - [x] Growable PSRAM-backed in-memory AP model keyed by BSSID; service enumeration remains per-BSSID and SSID/security grouping is UI-only.
 - [x] Add initial tabbed touch UI, grouped network list/AP detail view, project theme, and textual security badges.
-- [x] Baseline observation-session tracking with a two-missed-scan grace window; GPS-assisted departure refinement remains.
+- [x] Baseline observation-session tracking with a two-missed-scan grace window.
+- [ ] Evaluate GPS distance/accuracy-assisted departure refinement beyond the current scan-miss session rule.
 
 ## Phase 2 - characterization service / engine
 
@@ -44,7 +45,7 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - [x] Implement aggressive signal-driven same-session retries: first automatic attempt at >= -80 dBm, then retry only after >= +4 dB RSSI improvement from the most recent failed automatic attempt.
 - [x] Replace the fixed 5-second scan cadence with 200 ms/channel passive sweeps followed by a 2.8-second nominal characterization phase; cap each automatic association/DHCP/HTTPS attempt at 2.8 seconds, allow the in-flight attempt to finish after budget expiry, then return immediately to scanning.
 - [x] Route detail-view recharacterization requests through the characterization service API.
-- [x] Preserve prior in-memory green/yellow after transient recharacterization failure; durable latest-attempt history remains Phase 4/5.
+- [x] Preserve prior in-memory green/yellow after transient recharacterization failure.
 
 ## Phase 3 - profiles and identity
 

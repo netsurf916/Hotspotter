@@ -140,7 +140,6 @@ void input_poll( void )
     }
 }
 
-
 bool input_get( input_event_t *event )
 {
     if( !event || q_read == q_write )

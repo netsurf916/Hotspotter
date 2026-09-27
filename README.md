@@ -61,9 +61,9 @@ Routine testing uses the minimum traffic necessary to establish usability. Hotsp
 
 ## Persistent history
 
-The intended persistent store is an embedded database on removable storage, with SQLite as the leading design choice.
+Persistent characterization history is stored on removable SD as a human-readable append-only JSON Lines journal (`/sdcard/history/hotspotter.jsonl`) and replayed into a PSRAM-backed runtime index at startup.
 
-Transient scan state remains in RAM/PSRAM. Phase 4 persistence is intentionally selective: a BSSID enters durable history after it produces meaningful green or yellow characterization. Passive-only/red noise is not retained indefinitely. Once durable history exists, later attempts and material configuration changes can extend that record without discarding the last validated result.
+Transient scan state remains in RAM/PSRAM. Durable persistence is intentionally selective: a BSSID enters durable history after it produces meaningful green or yellow characterization. Passive-only/red noise is not retained indefinitely. Once durable history exists, later attempts and material configuration changes can extend that record without discarding the last validated result.
 
 Persistent data is reserved for useful historical knowledge such as:
 

@@ -26,6 +26,8 @@ Candidate identifiers are not treated as semantic versions for the normal stable
 
 Firmware acquisition streams the application image into the inactive ESP-IDF OTA slot. Before boot selection, the installer checks expected size, transfer SHA-256, embedded application metadata/project identity, and a SHA-256 readback of the flashed bytes.
 
+After those checks pass and the inactive slot is committed as the next boot target, the Updates screen explicitly shows **UPDATE VALIDATED** with a flash-verification success message before reboot begins. The validated state remains visible briefly, followed by a short **REBOOTING** state, so a successful OTA does not appear to end with an incomplete write or unexpected reset.
+
 The new image remains pending after reboot until mandatory Hotspotter startup initialization and UI initialization complete and the firmware confirms the image. ESP-IDF application rollback is enabled; reset/crash/power loss before confirmation causes rollback to the prior valid slot.
 
 Leaving the Updates tab before commit cancels the active acquisition/install path and releases update connectivity ownership.

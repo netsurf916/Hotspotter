@@ -1010,8 +1010,7 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
         if( 0 == memcmp( active_bssid, a_bssid, sizeof( active_bssid ) ) )
             return ESP_OK;
 
-        if( manual_request_pending &&
-            0 != memcmp( manual_bssid, a_bssid, sizeof( manual_bssid ) ) )
+        if( manual_request_pending && 0 != memcmp( manual_bssid, a_bssid, sizeof( manual_bssid ) ) )
         {
             characterization_entry_t *superseded = find_entry( manual_bssid );
             if( NULL != superseded )

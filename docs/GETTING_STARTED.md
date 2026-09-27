@@ -92,7 +92,7 @@ The BSP owns exact pins, buses, controllers, and board-specific details.
 7. station association/DHCP/basic probes;
 8. UI list/status/detail interactions;
 9. profile/credential input;
-10. SD + SQLite history;
+10. SD + JSONL characterization history;
 11. observation-session/geographic aggregation;
 12. hardening, traffic budgeting, and recovery.
 

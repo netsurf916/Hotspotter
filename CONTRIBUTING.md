@@ -13,7 +13,7 @@ Future/unimplemented work belongs in [ROADMAP.md](docs/ROADMAP.md).
 - Keep JSONL/storage details beneath the characterization-history persistence adapter.
 - Keep status derivation in the characterization domain, not UI widgets.
 - Keep active network traffic bounded and explainable.
-- Preserve current observation-session policy: no periodic green/yellow chatter while continuously visible; at most one automatic attempt per eligible BSSID per session; returning after session end permits a fresh automatic attempt.
+- Preserve current observation-session policy: no periodic green/yellow chatter after a successful characterization; automatic work starts at -80 dBm or stronger, failed attempts retry only after +4 dB RSSI improvement, and returning after session end permits a fresh first automatic attempt.
 - Do not add network reconnaissance behavior as part of characterization.
 
 ## Toolchain and checks

@@ -97,7 +97,7 @@ For green/yellow APs, remaining continuously observable does not cause periodic 
 
 Reappearance after an ended session permits a new characterization attempt because the device has left and returned to the AP's observable environment.
 
-The current baseline performs at most one automatic attempt per eligible BSSID per observation session.
+The current baseline starts automatic characterization at -80 dBm or stronger. A failed automatic attempt can retry within the same observation session only after RSSI improves by at least 4 dB from the previous failed-attempt level; a successful green/yellow result stops further automatic retries for that session. Reappearance after session end permits a fresh first attempt even when historical green/yellow state is retained.
 
 ## Probe architecture
 
@@ -106,7 +106,7 @@ Characterization should be layered and traffic-conscious.
 The implemented baseline currently provides:
 
 - **association** — authentication/association plus DHCP through the Wi-Fi/connectivity services;
-- **basic viability** — one certificate-validated HTTPS request to the product-owned Hotspotter Pages endpoint.
+- **basic viability** — one certificate-validated HTTPS request to Cloudflare's globally distributed `/cdn-cgi/trace` endpoint, which also provides public egress-IP and serving-colo metadata.
 
 The characterization service chooses when the implemented join/HTTPS sequence is needed. Probe work is single-flight and does not create unrelated background chatter.
 
@@ -118,7 +118,7 @@ Green/yellow/red is derived domain state, not UI state.
 
 The current executable baseline derives:
 
-- **Green**: association/DHCP succeeded and a certificate-validated HTTPS request to the configured Hotspotter endpoint returned HTTP 200.
+- **Green**: association/DHCP succeeded and the certificate-validated Cloudflare trace request returned HTTP 200.
 - **Yellow**: association/DHCP succeeded but the verified HTTPS viability probe did not pass.
 - **Red**: no usable characterization has yet been established for the AP.
 
@@ -128,7 +128,7 @@ Security type and profile/user-added state remain separate from characterization
 
 Persistent characterization history is stored on removable SD as an append-only JSON Lines journal and replayed into a growable PSRAM-backed runtime index. The persistence adapter remains beneath the characterization domain so filesystem and journal details do not leak into presentation or policy code.
 
-The journal is not a passive RF archive. A BSSID becomes durable after a meaningful green or yellow characterization. Passive-only/red observations remain transient. The current journal preserves BSSID/SSID/security identity, validated status/time, successful-characterization count, latest successful RSSI, network-configuration epochs, and successful-characterization geographic aggregation. Failed-attempt summaries and broader passive-observation statistics remain roadmap work.
+The journal is not a passive RF archive. A BSSID becomes durable after a meaningful green or yellow characterization. Passive-only/red observations remain transient. The current journal preserves BSSID/SSID/security identity, validated status/time, successful-characterization count, latest successful RSSI, network-configuration epochs, the latest Cloudflare-reported public egress IP/serving colo when available, and successful-characterization geographic aggregation. Public egress metadata is informational and is intentionally excluded from network-epoch material-change decisions. Failed-attempt summaries and broader passive-observation statistics remain roadmap work.
 
 ### Geographic aggregation
 
@@ -216,7 +216,7 @@ The SYSTEM settings screen exposes the display policy owned by `display_idle`: a
 
 - Never log credentials, tokens, or secret profile material.
 - Secrets do not belong in AP/history tables.
-- Persistent history is location-sensitive data.
+- Persistent history is location-sensitive data; the latest public egress IP can also be account/location-correlatable metadata.
 - Prefer aggregate geographic history to indefinite raw GPS traces.
 - Probes target configured, known-purpose endpoints and generate minimum necessary traffic.
 
@@ -246,7 +246,7 @@ GitHub Pages publishes the static browser flasher plus a bounded OTA catalog der
 - IDF target: esp32s3; and
 - partition layout: ab-v1.
 
-The embedded updater separates catalog selection, HTTPS acquisition, and image installation. The normal check path considers only newer published non-prerelease releases using semantic-version ordering. The explicit build browser exposes every compatible entry retained in the Pages OTA catalog, including current main, open PR candidates, prepared drafts, prereleases, and published releases; exact-build installation does not pretend candidate identifiers participate in SemVer ordering. The installer streams into the inactive OTA partition, verifies the downloaded SHA-256, validates ESP-IDF application metadata/project identity, re-reads flash and verifies the stored image hash, marks the verified slot as the next boot target, and reboots. Leaving the Updates tab before commit cancels acquisition/install and leaves the current slot bootable.
+The embedded updater separates catalog selection, HTTPS acquisition, and image installation. The normal check path considers only newer published non-prerelease releases using semantic-version ordering. The explicit build browser exposes every compatible entry retained in the Pages OTA catalog, including current main, open PR candidates, prepared drafts, prereleases, and published releases; exact-build installation does not pretend candidate identifiers participate in SemVer ordering. The installer streams into the inactive OTA partition, verifies the downloaded SHA-256, validates ESP-IDF application metadata/project identity, re-reads flash and verifies the stored image hash, and marks the verified slot as the next boot target. The update service then exposes a brief validated-success UI state before transitioning through a short rebooting state and restarting; reboot is intentionally deferred long enough for the normal UI render loop to make successful verification visible to the user. Leaving the Updates tab before commit cancels acquisition/install and leaves the current slot bootable.
 
 ESP-IDF rollback is enabled. A newly booted OTA image remains pending until mandatory startup initialization and UI initialization succeed and Hotspotter calls the OTA confirmation hook. A reset/crash before confirmation causes ESP-IDF rollback. The current project baseline does not enable Secure Boot, signed-app enforcement, or flash encryption; OTA authenticity therefore ultimately relies on the HTTPS/publication channel rather than a device-anchored firmware signing key.
 

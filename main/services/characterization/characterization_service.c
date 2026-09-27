@@ -22,8 +22,11 @@
 #include <stdio.h>
 #include <string.h>
 
-#define PASSIVE_SCAN_INTERVAL_US 5000000LL
 #define OBSERVATION_MISS_GRACE_SCANS 2U
+#define AUTOMATIC_MIN_RSSI_DBM -80
+#define AUTOMATIC_RETRY_IMPROVEMENT_DB 4
+#define CHARACTERIZATION_WINDOW_US 2800000LL
+#define CHARACTERIZATION_ATTEMPT_TIMEOUT_US 2800000LL
 #define CHARACTERIZATION_INITIAL_CAPACITY 32U
 #define HISTORY_PENDING_INITIAL_CAPACITY 8U
 
@@ -35,6 +38,8 @@ typedef struct
     bool session_active;
     uint8_t missed_scans;
     bool attempted_in_session;
+    bool failed_auto_rssi_valid;
+    int8_t failed_auto_rssi_dbm;
     bool history_checked;
 } characterization_entry_t;
 
@@ -62,10 +67,14 @@ static pending_history_write_t *pending_history_writes;
 static size_t pending_history_count;
 static size_t pending_history_capacity;
 static uint32_t scan_generation;
-static int64_t last_scan_request_us;
+static int64_t characterization_window_deadline_us;
 static bool initialized;
 
 static bool active_request;
+static bool active_request_manual;
+static int64_t active_request_started_us;
+static int64_t active_request_last_poll_us;
+static int8_t active_request_rssi_dbm;
 static uint8_t active_bssid[ 6 ];
 static bool probe_started;
 static bool probe_invalidated;
@@ -255,6 +264,29 @@ static void apply_profile_metadata( characterization_ap_view_t *a_view )
         snprintf( a_view->profile_id, sizeof( a_view->profile_id ), "%s", profile->id );
 }
 
+static void reset_session_attempt_state( characterization_entry_t *a_entry )
+{
+    if( NULL == a_entry )
+        return;
+
+    a_entry->attempted_in_session = false;
+    a_entry->failed_auto_rssi_valid = false;
+    a_entry->failed_auto_rssi_dbm = 0;
+}
+
+static bool automatic_attempt_eligible( const characterization_entry_t *a_entry )
+{
+    if( NULL == a_entry || !a_entry->present || !a_entry->view.eligible ||
+        a_entry->view.characterization_pending || a_entry->view.rssi_dbm < AUTOMATIC_MIN_RSSI_DBM )
+        return false;
+
+    if( !a_entry->attempted_in_session )
+        return true;
+
+    return a_entry->failed_auto_rssi_valid &&
+           a_entry->view.rssi_dbm >= a_entry->failed_auto_rssi_dbm + AUTOMATIC_RETRY_IMPROVEMENT_DB;
+}
+
 static void update_observation( characterization_entry_t *a_entry,
                                 const hotspotter_wifi_ap_t *a_observation,
                                 bool a_new_entry )
@@ -273,7 +305,7 @@ static void update_observation( characterization_entry_t *a_entry,
         memset( view, 0, sizeof( *view ) );
         a_entry->session_active = true;
         a_entry->missed_scans = 0U;
-        a_entry->attempted_in_session = false;
+        reset_session_attempt_state( a_entry );
         a_entry->history_checked = false;
     }
     else if( identity_changed )
@@ -283,7 +315,7 @@ static void update_observation( characterization_entry_t *a_entry,
         view->captive_portal = false;
         view->characterization_queued = false;
         view->characterization_pending = false;
-        a_entry->attempted_in_session = false;
+        reset_session_attempt_state( a_entry );
         a_entry->history_checked = false;
     }
 
@@ -363,7 +395,7 @@ static void refresh_observations( void )
         if( !entry->session_active )
         {
             entry->session_active = true;
-            entry->attempted_in_session = false;
+            reset_session_attempt_state( entry );
         }
         entry->missed_scans = 0U;
         update_observation( entry, observation, false );
@@ -403,12 +435,62 @@ static void refresh_observations( void )
             }
         }
 
-        entry->view.characterization_queued = entry->present && entry->view.eligible &&
-                                              !entry->attempted_in_session &&
-                                              !entry->view.characterization_pending;
+        entry->view.characterization_queued = automatic_attempt_eligible( entry );
     }
 
     rebuild_order();
+    characterization_window_deadline_us = esp_timer_get_time() + CHARACTERIZATION_WINDOW_US;
+}
+
+static void refresh_activity_state( void )
+{
+    connectivity_status_t connectivity = { 0 };
+    connectivity_service_status( &connectivity );
+
+    for( size_t index = 0U; index < entry_count; ++index )
+    {
+        characterization_entry_t *entry = &entries[ index ];
+        characterization_ap_view_t *view = &entry->view;
+        view->characterization_activity = CHARACTERIZATION_ACTIVITY_NONE;
+        view->characterization_threshold_dbm = 0;
+
+        if( !entry->occupied || !entry->present || !view->eligible )
+            continue;
+
+        if( view->characterization_pending &&
+            0 == memcmp( view->bssid, active_bssid, sizeof( view->bssid ) ) )
+        {
+            if( CONNECTIVITY_CLIENT_UPDATE == connectivity.client )
+                view->characterization_activity = CHARACTERIZATION_ACTIVITY_PREEMPTED;
+            else if( CONNECTIVITY_CLIENT_CHARACTERIZATION != connectivity.client ||
+                     CONNECTIVITY_CONNECTED != connectivity.state || !probe_started )
+                view->characterization_activity = CHARACTERIZATION_ACTIVITY_JOIN;
+            else
+                view->characterization_activity = CHARACTERIZATION_ACTIVITY_HTTPS;
+            continue;
+        }
+
+        if( view->characterization_queued )
+        {
+            view->characterization_activity = CHARACTERIZATION_ACTIVITY_QUEUED;
+            continue;
+        }
+
+        if( !entry->attempted_in_session && view->rssi_dbm < AUTOMATIC_MIN_RSSI_DBM )
+        {
+            view->characterization_activity = CHARACTERIZATION_ACTIVITY_SIGNAL_GATE;
+            view->characterization_threshold_dbm = AUTOMATIC_MIN_RSSI_DBM;
+        }
+        else if( entry->failed_auto_rssi_valid )
+        {
+            const int threshold = entry->failed_auto_rssi_dbm + AUTOMATIC_RETRY_IMPROVEMENT_DB;
+            if( view->rssi_dbm < threshold )
+            {
+                view->characterization_activity = CHARACTERIZATION_ACTIVITY_SIGNAL_GATE;
+                view->characterization_threshold_dbm = (int8_t)threshold;
+            }
+        }
+    }
 }
 
 static characterization_ap_view_t *find_present_view( const uint8_t a_bssid[ 6 ] )
@@ -432,18 +514,19 @@ static characterization_entry_t *find_next_queued_entry( void )
             continue;
         }
 
-        const bool better = entry->view.user_added != selected->view.user_added
-                                ? entry->view.user_added
-                                : entry->view.rssi_dbm > selected->view.rssi_dbm;
-        if( better )
+        if( entry->view.rssi_dbm > selected->view.rssi_dbm ||
+            ( entry->view.rssi_dbm == selected->view.rssi_dbm && entry->view.user_added &&
+              !selected->view.user_added ) )
             selected = entry;
     }
     return selected;
 }
 
-static esp_err_t start_request( characterization_entry_t *a_entry )
+static esp_err_t start_request( characterization_entry_t *a_entry, bool a_manual )
 {
     if( NULL == a_entry || !a_entry->present || !a_entry->view.eligible )
+        return ESP_ERR_INVALID_STATE;
+    if( !a_manual && !automatic_attempt_eligible( a_entry ) )
         return ESP_ERR_INVALID_STATE;
     if( active_request || connectivity_probe_active() )
         return ESP_ERR_INVALID_STATE;
@@ -454,10 +537,15 @@ static esp_err_t start_request( characterization_entry_t *a_entry )
         return result;
 
     active_request = true;
+    active_request_manual = a_manual;
+    active_request_started_us = esp_timer_get_time();
+    active_request_last_poll_us = active_request_started_us;
+    active_request_rssi_dbm = a_entry->view.rssi_dbm;
     probe_started = false;
     probe_invalidated = false;
     memcpy( active_bssid, a_entry->view.bssid, sizeof( active_bssid ) );
-    a_entry->attempted_in_session = true;
+    if( !a_manual )
+        a_entry->attempted_in_session = true;
     a_entry->view.characterization_queued = false;
     a_entry->view.characterization_pending = true;
     return ESP_OK;
@@ -566,6 +654,15 @@ static void persist_characterization( const characterization_ap_view_t *a_view,
                   write.bssid[ 5 ] );
 }
 
+static void record_active_auto_failure( characterization_entry_t *a_entry )
+{
+    if( NULL == a_entry || active_request_manual )
+        return;
+
+    a_entry->failed_auto_rssi_valid = true;
+    a_entry->failed_auto_rssi_dbm = active_request_rssi_dbm;
+}
+
 static void finish_active_request( characterization_ap_view_t *a_view )
 {
     if( NULL != a_view )
@@ -576,6 +673,10 @@ static void finish_active_request( characterization_ap_view_t *a_view )
         (void)connectivity_probe_reset();
 
     active_request = false;
+    active_request_manual = false;
+    active_request_started_us = 0LL;
+    active_request_last_poll_us = 0LL;
+    active_request_rssi_dbm = 0;
     probe_started = false;
     probe_invalidated = false;
     memset( active_bssid, 0, sizeof( active_bssid ) );
@@ -595,16 +696,24 @@ static void poll_active_request( void )
         return;
     }
 
+    const int64_t now = esp_timer_get_time();
     connectivity_status_t connectivity;
     connectivity_service_status( &connectivity );
 
     if( CONNECTIVITY_CLIENT_CHARACTERIZATION != connectivity.client )
     {
+        if( !active_request_manual && 0LL < active_request_last_poll_us )
+            active_request_started_us += now - active_request_last_poll_us;
+        active_request_last_poll_us = now;
         if( probe_started )
             probe_invalidated = true;
         return;
     }
 
+    active_request_last_poll_us = now;
+
+    connectivity_probe_status_t probe = { 0 };
+    bool probe_terminal = false;
     if( probe_invalidated )
     {
         if( connectivity_probe_active() )
@@ -614,6 +723,34 @@ static void poll_active_request( void )
         probe_started = false;
         probe_invalidated = false;
     }
+    else if( probe_started )
+    {
+        connectivity_probe_status( &probe );
+        probe_terminal =
+            CONNECTIVITY_PROBE_SUCCEEDED == probe.state || CONNECTIVITY_PROBE_FAILED == probe.state;
+    }
+
+    if( !probe_terminal && !active_request_manual &&
+        now - active_request_started_us >= CHARACTERIZATION_ATTEMPT_TIMEOUT_US )
+    {
+        if( probe_started && CONNECTIVITY_CONNECTED == connectivity.state )
+        {
+            /*
+             * Association and DHCP have already succeeded, so stop HTTPS at
+             * the absolute automatic-attempt boundary. The probe worker owns
+             * cleanup and will publish a terminal failure after cancellation;
+             * that result is then classified as restricted connectivity
+             * rather than an association-style automatic failure.
+             */
+            if( connectivity_probe_active() )
+                (void)connectivity_probe_cancel();
+            return;
+        }
+
+        record_active_auto_failure( entry );
+        finish_active_request( view );
+        return;
+    }
 
     if( CONNECTIVITY_FAILED == connectivity.state ||
         CONNECTIVITY_UNAVAILABLE == connectivity.state )
@@ -622,6 +759,7 @@ static void poll_active_request( void )
          * Association failure is attempt evidence only. Preserve any prior
          * validated green/yellow state and simply end this attempt.
          */
+        record_active_auto_failure( entry );
         finish_active_request( view );
         return;
     }
@@ -632,8 +770,24 @@ static void poll_active_request( void )
     if( !probe_started )
     {
         (void)connectivity_probe_reset();
-        if( ESP_OK != connectivity_probe_start() )
+
+        uint32_t probe_timeout_ms = 10000U;
+        if( !active_request_manual )
         {
+            const int64_t elapsed_us = esp_timer_get_time() - active_request_started_us;
+            const int64_t remaining_us = CHARACTERIZATION_ATTEMPT_TIMEOUT_US - elapsed_us;
+            if( remaining_us <= 0LL )
+            {
+                record_active_auto_failure( entry );
+                finish_active_request( view );
+                return;
+            }
+            probe_timeout_ms = (uint32_t)( ( remaining_us + 999LL ) / 1000LL );
+        }
+
+        if( ESP_OK != connectivity_probe_start( probe_timeout_ms ) )
+        {
+            record_active_auto_failure( entry );
             finish_active_request( view );
             return;
         }
@@ -641,10 +795,12 @@ static void poll_active_request( void )
         return;
     }
 
-    connectivity_probe_status_t probe;
-    connectivity_probe_status( &probe );
-    if( CONNECTIVITY_PROBE_RUNNING == probe.state || CONNECTIVITY_PROBE_IDLE == probe.state )
-        return;
+    if( !probe_terminal )
+    {
+        connectivity_probe_status( &probe );
+        if( CONNECTIVITY_PROBE_RUNNING == probe.state || CONNECTIVITY_PROBE_IDLE == probe.state )
+            return;
+    }
 
     if( CONNECTIVITY_PROBE_SUCCEEDED == probe.state )
     {
@@ -665,9 +821,11 @@ static void poll_active_request( void )
 
     if( view->characterized )
     {
+        entry->attempted_in_session = true;
+        entry->failed_auto_rssi_valid = false;
         hotspotter_wifi_status_t wifi;
         wifi_service_status( &wifi );
-        const characterization_network_config_t network = {
+        characterization_network_config_t network = {
             .client_ip = wifi.ipv4_address,
             .netmask = wifi.ipv4_netmask,
             .gateway = wifi.ipv4_gateway,
@@ -675,6 +833,11 @@ static void poll_active_request( void )
             .dns_backup = wifi.dns_backup,
             .dns_fallback = wifi.dns_fallback,
         };
+        snprintf( network.public_ip, sizeof( network.public_ip ), "%s", probe.public_ip );
+        snprintf( network.cloudflare_colo,
+                  sizeof( network.cloudflare_colo ),
+                  "%s",
+                  probe.cloudflare_colo );
         persist_characterization( view, &network );
     }
 
@@ -699,7 +862,12 @@ esp_err_t characterization_service_init( void )
         return ESP_ERR_NO_MEM;
     }
     scan_generation = UINT32_MAX;
+    characterization_window_deadline_us = 0LL;
     active_request = false;
+    active_request_manual = false;
+    active_request_started_us = 0LL;
+    active_request_last_poll_us = 0LL;
+    active_request_rssi_dbm = 0;
     probe_started = false;
     probe_invalidated = false;
     memset( active_bssid, 0, sizeof( active_bssid ) );
@@ -709,8 +877,6 @@ esp_err_t characterization_service_init( void )
     initialized = true;
 
     const esp_err_t result = wifi_service_passive_scan_start();
-    if( ESP_OK == result )
-        last_scan_request_us = esp_timer_get_time();
     return ESP_OK == result || ESP_ERR_INVALID_STATE == result ? ESP_OK : result;
 }
 
@@ -725,32 +891,42 @@ void characterization_service_poll( void )
     poll_active_request();
 
     const int64_t now = esp_timer_get_time();
-    if( !active_request && !wifi_service_scan_active() &&
-        now - last_scan_request_us >= PASSIVE_SCAN_INTERVAL_US )
-    {
-        last_scan_request_us = now;
-        (void)wifi_service_passive_scan_start();
-        return;
-    }
 
     if( !active_request && !wifi_service_scan_active() && manual_request_pending )
     {
         characterization_entry_t *entry = find_entry( manual_bssid );
-        manual_request_pending = false;
-        memset( manual_bssid, 0, sizeof( manual_bssid ) );
-        if( NULL != entry && entry->present && entry->view.eligible )
+        if( NULL == entry || !entry->present || !entry->view.eligible )
         {
-            (void)start_request( entry );
+            if( NULL != entry )
+                entry->view.characterization_queued = automatic_attempt_eligible( entry );
+            manual_request_pending = false;
+            memset( manual_bssid, 0, sizeof( manual_bssid ) );
+        }
+        else if( ESP_OK == start_request( entry, true ) )
+        {
+            manual_request_pending = false;
+            memset( manual_bssid, 0, sizeof( manual_bssid ) );
+            refresh_activity_state();
+            return;
+        }
+    }
+
+    if( !active_request && !wifi_service_scan_active() &&
+        now < characterization_window_deadline_us )
+    {
+        characterization_entry_t *next = find_next_queued_entry();
+        if( NULL != next )
+        {
+            (void)start_request( next, false );
+            refresh_activity_state();
             return;
         }
     }
 
     if( !active_request && !wifi_service_scan_active() )
-    {
-        characterization_entry_t *next = find_next_queued_entry();
-        if( NULL != next )
-            (void)start_request( next );
-    }
+        (void)wifi_service_passive_scan_start();
+
+    refresh_activity_state();
 }
 
 size_t characterization_service_access_point_count( void )
@@ -834,13 +1010,20 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
         if( 0 == memcmp( active_bssid, a_bssid, sizeof( active_bssid ) ) )
             return ESP_OK;
 
+        if( manual_request_pending && 0 != memcmp( manual_bssid, a_bssid, sizeof( manual_bssid ) ) )
+        {
+            characterization_entry_t *superseded = find_entry( manual_bssid );
+            if( NULL != superseded )
+                superseded->view.characterization_queued = automatic_attempt_eligible( superseded );
+        }
+
         manual_request_pending = true;
         memcpy( manual_bssid, a_bssid, sizeof( manual_bssid ) );
         entry->view.characterization_queued = true;
         return ESP_OK;
     }
 
-    return start_request( entry );
+    return start_request( entry, true );
 }
 
 bool characterization_service_busy( void )

@@ -2,6 +2,19 @@
 
 Wi-Fi is Hotspotter's current nearby-network observation and characterization surface. Shared radio, characterization, memory, persistence, and connectivity contracts are defined in [Architecture](../ARCHITECTURE.md); characterization policy is defined in [Characterization policy](../CHARACTERIZATION.md). Future Wi-Fi behavior belongs in [Roadmap](../ROADMAP.md).
 
+## Characterization activity
+
+The far-right **CHAR** column exposes the characterization engine's current per-network activity. For grouped SSID/security rows, it shows the highest-priority active state among retained BSSIDs in the group.
+
+- `< -80` (or another threshold such as `< -74`) means automatic characterization is signal-gated until RSSI reaches that threshold.
+- `Q` means eligible characterization is queued.
+- `JOIN` covers association and DHCP/connectivity establishment.
+- `HTTPS` means the certificate-validated outbound Cloudflare probe is running.
+- `PRE` means characterization is temporarily preempted by another connectivity consumer.
+- blank means no characterization action or signal gate currently applies.
+
+The column intentionally does not expose a separate TLS state because TLS is currently internal to the HTTPS probe rather than an independently tracked engine stage.
+
 ## List behavior
 
 The list is a presentation projection over retained BSSID-specific characterization state.

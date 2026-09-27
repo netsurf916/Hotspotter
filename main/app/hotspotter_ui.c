@@ -666,11 +666,96 @@ static void draw_status_dot( int a_x, int a_y, uint16_t a_color )
     display_fill_rect( a_x, a_y, 8, 8, a_color );
 }
 
+static unsigned characterization_activity_priority( characterization_activity_t a_activity )
+{
+    switch( a_activity )
+    {
+        case CHARACTERIZATION_ACTIVITY_HTTPS:
+            return 5U;
+        case CHARACTERIZATION_ACTIVITY_PREEMPTED:
+            return 4U;
+        case CHARACTERIZATION_ACTIVITY_JOIN:
+            return 3U;
+        case CHARACTERIZATION_ACTIVITY_QUEUED:
+            return 2U;
+        case CHARACTERIZATION_ACTIVITY_SIGNAL_GATE:
+            return 1U;
+        case CHARACTERIZATION_ACTIVITY_NONE:
+        default:
+            return 0U;
+    }
+}
+
+static const characterization_ap_view_t *
+wifi_group_characterization_view( const characterization_ap_view_t *a_representative )
+{
+    if( NULL == a_representative )
+        return NULL;
+
+    const characterization_ap_view_t *selected = a_representative;
+    unsigned selected_priority =
+        characterization_activity_priority( selected->characterization_activity );
+
+    for( size_t index = 0U; index < characterization_service_known_access_point_count(); ++index )
+    {
+        const characterization_ap_view_t *candidate =
+            characterization_service_known_access_point_at( index );
+        if( NULL == candidate || !wifi_view_retained( candidate ) ||
+            candidate->auth_mode != a_representative->auth_mode ||
+            0 != strcmp( candidate->ssid, a_representative->ssid ) )
+            continue;
+
+        const unsigned priority =
+            characterization_activity_priority( candidate->characterization_activity );
+        if( priority > selected_priority )
+        {
+            selected = candidate;
+            selected_priority = priority;
+        }
+    }
+
+    return selected;
+}
+
+static void format_characterization_activity( const characterization_ap_view_t *a_ap,
+                                              char a_text[ 8 ] )
+{
+    if( NULL == a_text )
+        return;
+
+    a_text[ 0 ] = '\0';
+    if( NULL == a_ap )
+        return;
+
+    switch( a_ap->characterization_activity )
+    {
+        case CHARACTERIZATION_ACTIVITY_SIGNAL_GATE:
+            snprintf( a_text, 8, "< %d", a_ap->characterization_threshold_dbm );
+            break;
+        case CHARACTERIZATION_ACTIVITY_QUEUED:
+            snprintf( a_text, 8, "Q" );
+            break;
+        case CHARACTERIZATION_ACTIVITY_JOIN:
+            snprintf( a_text, 8, "JOIN" );
+            break;
+        case CHARACTERIZATION_ACTIVITY_HTTPS:
+            snprintf( a_text, 8, "HTTPS" );
+            break;
+        case CHARACTERIZATION_ACTIVITY_PREEMPTED:
+            snprintf( a_text, 8, "PRE" );
+            break;
+        case CHARACTERIZATION_ACTIVITY_NONE:
+        default:
+            break;
+    }
+}
+
 static void draw_wifi_column_headers( void )
 {
     ui_draw_text( 22, 39, "NETWORK", HOTSPOTTER_COLOR_MUTED, 1U );
-    ui_draw_text( 185, 39, "SIGNAL", HOTSPOTTER_COLOR_MUTED, 1U );
-    ui_draw_text( 250, 39, "SECURITY", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 165, 39, "SIGNAL", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 220, 39, "SEC", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 264, 39, "CHAR", HOTSPOTTER_COLOR_MUTED, 1U );
     display_fill_rect( 0, LIST_HEADER_DIVIDER_Y, SCROLLBAR_X - 2, 1, HOTSPOTTER_COLOR_BORDER );
 }
 
@@ -781,13 +866,18 @@ static void draw_wifi_list( void )
             snprintf( rssi, sizeof( rssi ), "%d dBm", ap->rssi_dbm );
         else
             snprintf( rssi, sizeof( rssi ), "RECENT" );
-        ui_draw_text( 185, y + 8, rssi, HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 165, y + 8, rssi, HOTSPOTTER_COLOR_MUTED, 1U );
 
-        ui_draw_text( 250,
+        ui_draw_text( 220,
                       y + 8,
                       ap->security_label,
                       ap->eligible ? HOTSPOTTER_COLOR_BRAND_YELLOW : HOTSPOTTER_COLOR_MUTED,
                       1U );
+
+        const characterization_ap_view_t *activity = wifi_group_characterization_view( ap );
+        char activity_text[ 8 ];
+        format_characterization_activity( activity, activity_text );
+        ui_draw_text( 264, y + 8, activity_text, HOTSPOTTER_COLOR_MUTED, 1U );
     }
 
     if( 0U == wifi_count )
@@ -1209,41 +1299,44 @@ static void draw_hotspot_detail( void )
     }
 
     const hotspot_group_t *group = &hotspot_groups[ hotspot_selected_index ];
-    const characterization_history_entry_t *entry = &hotspot_rows[ group->representative_index ];
+    const characterization_history_entry_t *representative =
+        &hotspot_rows[ group->representative_index ];
+    const characterization_history_entry_t *location_entry = representative;
     char line[ 80 ];
 
-    snprintf( line, sizeof( line ), "SSID: %.32s", entry->ssid );
+    snprintf( line, sizeof( line ), "SSID: %.32s", representative->ssid );
     ui_draw_text( 12, 42, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     snprintf( line,
               sizeof( line ),
               "BSSID: %02X:%02X:%02X:%02X:%02X:%02X",
-              entry->bssid[ 0 ],
-              entry->bssid[ 1 ],
-              entry->bssid[ 2 ],
-              entry->bssid[ 3 ],
-              entry->bssid[ 4 ],
-              entry->bssid[ 5 ] );
+              representative->bssid[ 0 ],
+              representative->bssid[ 1 ],
+              representative->bssid[ 2 ],
+              representative->bssid[ 3 ],
+              representative->bssid[ 4 ],
+              representative->bssid[ 5 ] );
     ui_draw_text( 12, 64, line, HOTSPOTTER_COLOR_MUTED, 1U );
 
     snprintf( line,
               sizeof( line ),
               "STATUS: %s   APS: %u",
-              CHARACTERIZATION_STATUS_GREEN == entry->status ? "GREEN" : "YELLOW",
+              CHARACTERIZATION_STATUS_GREEN == representative->status ? "GREEN" : "YELLOW",
               (unsigned)group->bssid_count );
-    ui_draw_text( 12, 86, line, status_color( (characterization_status_t)entry->status ), 1U );
+    ui_draw_text(
+        12, 86, line, status_color( (characterization_status_t)representative->status ), 1U );
 
     snprintf( line,
               sizeof( line ),
               "SUCCESSES: %lu   LAST RSSI: %d dBm",
               (unsigned long)group->success_count,
-              entry->rssi_last );
+              representative->rssi_last );
     ui_draw_text( 12, 108, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     char timestamp[ 32 ];
-    if( 0 < entry->validated_at && time_service_format_iso8601_utc( (time_t)entry->validated_at,
-                                                                    timestamp,
-                                                                    sizeof( timestamp ) ) )
+    if( 0 < representative->validated_at &&
+        time_service_format_iso8601_utc(
+            (time_t)representative->validated_at, timestamp, sizeof( timestamp ) ) )
         snprintf( line, sizeof( line ), "VALIDATED: %.24s", timestamp );
     else
         snprintf( line, sizeof( line ), "VALIDATED: unknown" );
@@ -1254,7 +1347,7 @@ static void draw_hotspot_detail( void )
     const char *direction = NULL;
     if( gps_snapshot_get( &gps ) && gps.location_valid )
     {
-        entry = hotspot_group_nearest_entry( group, &gps, &distance_m, &direction );
+        location_entry = hotspot_group_nearest_entry( group, &gps, &distance_m, &direction );
     }
     if( NULL != direction )
     {
@@ -1263,22 +1356,28 @@ static void draw_hotspot_detail( void )
         snprintf( line, sizeof( line ), "DISTANCE: %s", distance );
         ui_draw_text( 12, 152, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
     }
-    else if( entry->location_valid )
+    else if( NULL != location_entry && location_entry->location_valid )
         ui_draw_text( 12, 152, "DISTANCE: current GPS unavailable", HOTSPOTTER_COLOR_MUTED, 1U );
     else
         ui_draw_text( 12, 152, "DISTANCE: no GPS history", HOTSPOTTER_COLOR_MUTED, 1U );
 
-    if( entry->location_valid )
+    if( '\0' != representative->public_ip[ 0 ] )
+    {
+        snprintf( line, sizeof( line ), "IP: %.45s", representative->public_ip );
+        ui_draw_text( 12, 170, line, HOTSPOTTER_COLOR_TEXT, 1U );
+    }
+
+    if( NULL != location_entry && location_entry->location_valid )
     {
         snprintf( line,
                   sizeof( line ),
                   "CENTER: %.5f, %.5f",
-                  entry->centroid_latitude_deg,
-                  entry->centroid_longitude_deg );
-        ui_draw_text( 12, 170, line, HOTSPOTTER_COLOR_MUTED, 1U );
+                  location_entry->centroid_latitude_deg,
+                  location_entry->centroid_longitude_deg );
+        ui_draw_text( 12, 188, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
 
-    const ui_button_t back = { 18, 190, 116, 36, "BACK", true };
+    const ui_button_t back = { 18, 204, 116, 28, "BACK", true };
     ui_button_draw( &back );
 }
 
@@ -1298,6 +1397,8 @@ static const char *update_state_text( update_state_t a_state )
             return "DOWNLOADING";
         case UPDATE_STATE_VERIFYING:
             return "VERIFYING";
+        case UPDATE_STATE_VALIDATED:
+            return "UPDATE VALIDATED";
         case UPDATE_STATE_REBOOTING:
             return "REBOOTING";
         case UPDATE_STATE_FAILED:
@@ -1312,7 +1413,7 @@ static bool update_active( update_state_t a_state )
 {
     return UPDATE_STATE_WAITING_FOR_NETWORK == a_state || UPDATE_STATE_CHECKING == a_state ||
            UPDATE_STATE_DOWNLOADING == a_state || UPDATE_STATE_VERIFYING == a_state ||
-           UPDATE_STATE_REBOOTING == a_state;
+           UPDATE_STATE_VALIDATED == a_state || UPDATE_STATE_REBOOTING == a_state;
 }
 
 static const char *
@@ -1373,6 +1474,11 @@ static void draw_updates( void )
                   (unsigned long)( update.expected_bytes / 1024U ) );
         ui_draw_text( 18, 120, line, HOTSPOTTER_COLOR_TEXT, 1U );
     }
+    else if( UPDATE_STATE_VALIDATED == update.state )
+        ui_draw_text(
+            18, 120, "Flash verified - rebooting shortly", HOTSPOTTER_COLOR_STATUS_GREEN, 1U );
+    else if( UPDATE_STATE_REBOOTING == update.state )
+        ui_draw_text( 18, 120, "Starting validated update", HOTSPOTTER_COLOR_MUTED, 1U );
     else if( UPDATE_STATE_FAILED == update.state )
     {
         snprintf( line, sizeof( line ), "%s", esp_err_to_name( update.error ) );
@@ -1717,7 +1823,7 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 {
     if( hotspot_detail_open )
     {
-        const ui_button_t back = { 18, 190, 116, 36, "BACK", true };
+        const ui_button_t back = { 18, 204, 116, 28, "BACK", true };
         if( ui_button_hit( &back, a_x, a_y ) )
         {
             hotspot_detail_open = false;

@@ -42,7 +42,9 @@ Active characterization is permitted only for:
 
 The current characterization sequence performs association/authentication, DHCP, and one certificate-validated HTTPS viability request. HTTP 200 produces **green**. A successful join/DHCP followed by a failed verified HTTPS viability request produces **yellow**. APs without a usable successful result remain **red/uncharacterized**.
 
-Characterization freshness follows observation continuity rather than periodic wall-clock retesting. A BSSID receives at most one automatic characterization attempt per observation session. Two consecutive missed completed scans are tolerated; the third ends the session. Reappearance after an ended session permits a fresh automatic attempt. **RECHECK** provides explicit user-triggered recharacterization while the AP is observed and eligible.
+Automatic characterization is signal-driven. Eligible observed BSSIDs enter automatic characterization at **-80 dBm or stronger**; after a failed automatic attempt, the same BSSID is retried in the current observation session only after RSSI improves by at least **4 dB** from the previous failed-attempt level. Successful green/yellow characterization ends automatic retries for that session.
+
+Passive scans target **200 ms per channel**. A 14-channel sweep defines a **2.8-second nominal scheduling window**: after each scan, Hotspotter spends up to that nominal window starting strongest eligible characterization work, with each individual automatic attempt capped at 2.8 seconds. An attempt already running when the nominal budget expires is allowed to finish or time out, then scanning resumes. Two consecutive missed completed scans are tolerated; the third ends the observation session. **RECHECK** remains an explicit user-triggered path and bypasses the automatic RSSI gates while preserving ordinary eligibility.
 
 A failed later attempt does not erase an already validated green/yellow result. Failed-attempt summaries are not currently retained as a separate model.
 
@@ -50,7 +52,7 @@ See [Characterization policy](docs/CHARACTERIZATION.md) for the domain contract.
 
 ## Persistence and identity
 
-Durable successful characterization history is stored on removable SD as append-only JSON Lines and replayed into a PSRAM-backed runtime index. The current journal records BSSID/SSID/security identity, validated status/time, successful-characterization count, latest successful RSSI, network-configuration epochs, and aggregate location samples from successful characterizations.
+Durable successful characterization history is stored on removable SD as append-only JSON Lines and replayed into a PSRAM-backed runtime index. The current journal records BSSID/SSID/security identity, validated status/time, successful-characterization count, latest successful RSSI, network-configuration epochs, Cloudflare-reported public egress metadata when available, and aggregate location samples from successful characterizations.
 
 Credentials and user-added network profiles are stored separately in internal LittleFS. Secrets are not written into normal SD characterization history or logs.
 

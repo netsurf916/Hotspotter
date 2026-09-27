@@ -150,6 +150,11 @@ static void apply_record( const uint8_t a_bssid[ 6 ],
     row->entry.last_seen = a_validated_at;
     ++row->entry.success_count;
     row->entry.rssi_last = a_rssi_dbm;
+    snprintf( row->entry.public_ip, sizeof( row->entry.public_ip ), "%s", a_network->public_ip );
+    snprintf( row->entry.cloudflare_colo,
+              sizeof( row->entry.cloudflare_colo ),
+              "%s",
+              a_network->cloudflare_colo );
 
     if( a_location_valid )
     {
@@ -241,6 +246,18 @@ static bool replay_line( const char *a_line )
         config.dns_main = (uint32_t)dns_main;
         config.dns_backup = (uint32_t)dns_backup;
         config.dns_fallback = (uint32_t)dns_fallback;
+
+        const cJSON *public_ip = cJSON_GetObjectItemCaseSensitive( network, "public_ip" );
+        if( cJSON_IsString( public_ip ) )
+            snprintf( config.public_ip, sizeof( config.public_ip ), "%s", public_ip->valuestring );
+
+        const cJSON *cloudflare_colo =
+            cJSON_GetObjectItemCaseSensitive( network, "cloudflare_colo" );
+        if( cJSON_IsString( cloudflare_colo ) )
+            snprintf( config.cloudflare_colo,
+                      sizeof( config.cloudflare_colo ),
+                      "%s",
+                      cloudflare_colo->valuestring );
 
         bool location_valid = false;
         double latitude = 0.0;
@@ -431,6 +448,10 @@ static esp_err_t append_record_locked( const uint8_t a_bssid[ 6 ],
     cJSON_AddNumberToObject( network, "dns_main", a_network->dns_main );
     cJSON_AddNumberToObject( network, "dns_backup", a_network->dns_backup );
     cJSON_AddNumberToObject( network, "dns_fallback", a_network->dns_fallback );
+    if( '\0' != a_network->public_ip[ 0 ] )
+        cJSON_AddStringToObject( network, "public_ip", a_network->public_ip );
+    if( '\0' != a_network->cloudflare_colo[ 0 ] )
+        cJSON_AddStringToObject( network, "cloudflare_colo", a_network->cloudflare_colo );
     cJSON_AddItemToObject( root, "network", network );
 
     if( a_location_valid )

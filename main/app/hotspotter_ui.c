@@ -279,7 +279,7 @@ static void rebuild_hotspot_groups( void )
         for( size_t candidate = 0U; candidate < hotspot_group_count; ++candidate )
         {
             if( hotspot_groups[ candidate ].auth_mode == entry->auth_mode &&
-                0 == strcmp( hotspot_groups[ candidate ].ssid, entry->ssid ) )
+                0 == strcmp( hotspot_groups[ candidate ].ssid, representative->ssid ) )
             {
                 group = candidate;
                 break;
@@ -290,7 +290,7 @@ static void rebuild_hotspot_groups( void )
         {
             hotspot_group_t *created = &hotspot_groups[ hotspot_group_count++ ];
             memset( created, 0, sizeof( *created ) );
-            snprintf( created->ssid, sizeof( created->ssid ), "%s", entry->ssid );
+            snprintf( created->ssid, sizeof( created->ssid ), "%s", representative->ssid );
             created->auth_mode = entry->auth_mode;
             created->representative_index = index;
         }
@@ -1109,7 +1109,7 @@ hotspot_group_nearest_entry( const hotspot_group_t *a_group,
     for( size_t index = 0U; index < hotspot_count; ++index )
     {
         const characterization_history_entry_t *entry = &hotspot_rows[ index ];
-        if( entry->auth_mode != a_group->auth_mode || 0 != strcmp( entry->ssid, a_group->ssid ) )
+        if( entry->auth_mode != a_group->auth_mode || 0 != strcmp( representative->ssid, a_group->ssid ) )
             continue;
 
         double distance = 0.0;
@@ -1172,12 +1172,12 @@ static void draw_hotspots( void )
 
         ui_draw_text( 12,
                       y + 8,
-                      CHARACTERIZATION_STATUS_GREEN == entry->status ? "GREEN" : "YELLOW",
-                      status_color( (characterization_status_t)entry->status ),
+                      CHARACTERIZATION_STATUS_GREEN == representative->status ? "GREEN" : "YELLOW",
+                      status_color( (characterization_status_t)representative->status ),
                       1U );
 
         char line[ 34 ];
-        snprintf( line, sizeof( line ), "%.20s", entry->ssid );
+        snprintf( line, sizeof( line ), "%.20s", representative->ssid );
         ui_draw_text( 66, y + 8, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
         double distance_m = 0.0;
@@ -1209,39 +1209,41 @@ static void draw_hotspot_detail( void )
     }
 
     const hotspot_group_t *group = &hotspot_groups[ hotspot_selected_index ];
-    const characterization_history_entry_t *entry = &hotspot_rows[ group->representative_index ];
+    const characterization_history_entry_t *representative =
+        &hotspot_rows[ group->representative_index ];
+    const characterization_history_entry_t *location_entry = representative;
     char line[ 80 ];
 
-    snprintf( line, sizeof( line ), "SSID: %.32s", entry->ssid );
+    snprintf( line, sizeof( line ), "SSID: %.32s", representative->ssid );
     ui_draw_text( 12, 42, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     snprintf( line,
               sizeof( line ),
               "BSSID: %02X:%02X:%02X:%02X:%02X:%02X",
-              entry->bssid[ 0 ],
-              entry->bssid[ 1 ],
-              entry->bssid[ 2 ],
-              entry->bssid[ 3 ],
-              entry->bssid[ 4 ],
-              entry->bssid[ 5 ] );
+              representative->bssid[ 0 ],
+              representative->bssid[ 1 ],
+              representative->bssid[ 2 ],
+              representative->bssid[ 3 ],
+              representative->bssid[ 4 ],
+              representative->bssid[ 5 ] );
     ui_draw_text( 12, 64, line, HOTSPOTTER_COLOR_MUTED, 1U );
 
     snprintf( line,
               sizeof( line ),
               "STATUS: %s   APS: %u",
-              CHARACTERIZATION_STATUS_GREEN == entry->status ? "GREEN" : "YELLOW",
+              CHARACTERIZATION_STATUS_GREEN == representative->status ? "GREEN" : "YELLOW",
               (unsigned)group->bssid_count );
-    ui_draw_text( 12, 86, line, status_color( (characterization_status_t)entry->status ), 1U );
+    ui_draw_text( 12, 86, line, status_color( (characterization_status_t)representative->status ), 1U );
 
     snprintf( line,
               sizeof( line ),
               "SUCCESSES: %lu   LAST RSSI: %d dBm",
               (unsigned long)group->success_count,
-              entry->rssi_last );
+              representative->rssi_last );
     ui_draw_text( 12, 108, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     char timestamp[ 32 ];
-    if( 0 < entry->validated_at && time_service_format_iso8601_utc( (time_t)entry->validated_at,
+    if( 0 < representative->validated_at && time_service_format_iso8601_utc( (time_t)representative->validated_at,
                                                                     timestamp,
                                                                     sizeof( timestamp ) ) )
         snprintf( line, sizeof( line ), "VALIDATED: %.24s", timestamp );
@@ -1254,7 +1256,7 @@ static void draw_hotspot_detail( void )
     const char *direction = NULL;
     if( gps_snapshot_get( &gps ) && gps.location_valid )
     {
-        entry = hotspot_group_nearest_entry( group, &gps, &distance_m, &direction );
+        location_entry = hotspot_group_nearest_entry( group, &gps, &distance_m, &direction );
     }
     if( NULL != direction )
     {
@@ -1263,24 +1265,24 @@ static void draw_hotspot_detail( void )
         snprintf( line, sizeof( line ), "DISTANCE: %s", distance );
         ui_draw_text( 12, 152, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
     }
-    else if( entry->location_valid )
+    else if( NULL != location_entry && location_entry->location_valid )
         ui_draw_text( 12, 152, "DISTANCE: current GPS unavailable", HOTSPOTTER_COLOR_MUTED, 1U );
     else
         ui_draw_text( 12, 152, "DISTANCE: no GPS history", HOTSPOTTER_COLOR_MUTED, 1U );
 
-    if( '\0' != entry->public_ip[ 0 ] )
+    if( '\0' != representative->public_ip[ 0 ] )
     {
-        snprintf( line, sizeof( line ), "IP: %.45s", entry->public_ip );
+        snprintf( line, sizeof( line ), "IP: %.45s", representative->public_ip );
         ui_draw_text( 12, 170, line, HOTSPOTTER_COLOR_TEXT, 1U );
     }
 
-    if( entry->location_valid )
+    if( NULL != location_entry && location_entry->location_valid )
     {
         snprintf( line,
                   sizeof( line ),
                   "CENTER: %.5f, %.5f",
-                  entry->centroid_latitude_deg,
-                  entry->centroid_longitude_deg );
+                  location_entry->centroid_latitude_deg,
+                  location_entry->centroid_longitude_deg );
         ui_draw_text( 12, 188, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
 

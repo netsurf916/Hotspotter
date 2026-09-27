@@ -20,7 +20,10 @@ The Settings screen currently edits:
 - dim timeout;
 - screen-off timeout;
 - Wi-Fi list retention age; and
-- Wi-Fi list retention distance.
+- Wi-Fi list retention distance; and
+- touch-screen recalibration.
+
+Selecting **CALIBRATE TOUCH** reruns the same five-point calibration used when no valid stored calibration is available. The new calibration replaces the persisted touch calibration after it passes geometry validation.
 
 Display policy is owned and persisted by `display_idle`. Wi-Fi list-retention policy is UI-owned and persisted separately through the internal persistent store.
 

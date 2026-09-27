@@ -396,7 +396,7 @@ static void refresh_observations( void )
         if( !entry->session_active )
         {
             entry->session_active = true;
-            entry->attempted_in_session = false;
+            reset_session_attempt_state( entry );
         }
         entry->missed_scans = 0U;
         update_observation( entry, observation, false );
@@ -639,7 +639,8 @@ static void poll_active_request( void )
     characterization_entry_t *entry = find_entry( active_bssid );
     characterization_ap_view_t *view = NULL != entry && entry->present ? &entry->view : NULL;
 
-    if( esp_timer_get_time() - active_request_started_us >= CHARACTERIZATION_ATTEMPT_TIMEOUT_US )
+    if( !active_request_manual &&
+        esp_timer_get_time() - active_request_started_us >= CHARACTERIZATION_ATTEMPT_TIMEOUT_US )
     {
         record_active_auto_failure( entry );
         finish_active_request( NULL != entry ? &entry->view : NULL );
@@ -689,7 +690,22 @@ static void poll_active_request( void )
     if( !probe_started )
     {
         (void)connectivity_probe_reset();
-        if( ESP_OK != connectivity_probe_start() )
+
+        uint32_t probe_timeout_ms = 10000U;
+        if( !active_request_manual )
+        {
+            const int64_t elapsed_us = esp_timer_get_time() - active_request_started_us;
+            const int64_t remaining_us = CHARACTERIZATION_ATTEMPT_TIMEOUT_US - elapsed_us;
+            if( remaining_us <= 0LL )
+            {
+                record_active_auto_failure( entry );
+                finish_active_request( view );
+                return;
+            }
+            probe_timeout_ms = (uint32_t)( ( remaining_us + 999LL ) / 1000LL );
+        }
+
+        if( ESP_OK != connectivity_probe_start( probe_timeout_ms ) )
         {
             record_active_auto_failure( entry );
             finish_active_request( view );

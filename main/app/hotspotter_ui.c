@@ -47,6 +47,10 @@
 #define WIFI_DETAIL_ROW_HEIGHT 28
 #define WIFI_DETAIL_LIST_TOP 104
 #define WIFI_DETAIL_LIST_BOTTOM 188
+#define BSSID_DETAIL_LINE_HEIGHT 18
+#define BSSID_DETAIL_LIST_TOP 38
+#define BSSID_DETAIL_LIST_BOTTOM 198
+#define BSSID_DETAIL_VISIBLE_LINES 9U
 #define PASSWORD_MASK_MAX 34U
 #define UPDATE_VISIBLE_ROWS 5U
 #define UPDATE_ROW_HEIGHT 28
@@ -115,6 +119,9 @@ static size_t wifi_row_capacity;
 static size_t wifi_count;
 static size_t wifi_scroll_offset;
 static size_t wifi_detail_scroll_offset;
+static bool bssid_detail_open;
+static uint8_t bssid_detail_bssid[ 6 ];
+static size_t bssid_detail_scroll_offset;
 static characterization_history_entry_t *hotspot_rows;
 static size_t hotspot_row_capacity;
 static size_t hotspot_count;
@@ -1098,6 +1105,131 @@ static void format_bssid_activity( const characterization_ap_view_t *a_ap, char 
         snprintf( a_text, 8, "-" );
 }
 
+static void format_ipv4( uint32_t a_address, char a_text[ 16 ] )
+{
+    const uint8_t *bytes = (const uint8_t *)&a_address;
+    snprintf( a_text, 16, "%u.%u.%u.%u", bytes[ 0 ], bytes[ 1 ], bytes[ 2 ], bytes[ 3 ] );
+}
+
+static void draw_bssid_detail( void )
+{
+    display_clear( HOTSPOTTER_COLOR_BACKGROUND );
+    draw_header( "BSSID DETAIL" );
+
+    const characterization_ap_view_t *ap =
+        characterization_service_known_access_point_find( bssid_detail_bssid );
+    if( NULL == ap )
+    {
+        bssid_detail_open = false;
+        return;
+    }
+
+    characterization_history_entry_t history = { 0 };
+    characterization_network_config_t network = { 0 };
+    const bool have_history =
+        ESP_OK == characterization_history_detail(
+                      ap->bssid, ap->ssid, ap->auth_mode, &history, &network );
+
+    char lines[ 16 ][ 64 ];
+    size_t count = 0U;
+    snprintf( lines[ count++ ],
+              sizeof( lines[ 0 ] ),
+              "%02X:%02X:%02X:%02X:%02X:%02X",
+              ap->bssid[ 0 ],
+              ap->bssid[ 1 ],
+              ap->bssid[ 2 ],
+              ap->bssid[ 3 ],
+              ap->bssid[ 4 ],
+              ap->bssid[ 5 ] );
+    snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "SSID: %.32s", ap->ssid );
+    snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "SECURITY: %s", ap->security_label );
+
+    const char *vendor = oui_database_lookup( ap->bssid );
+    if( NULL != vendor )
+        snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "VENDOR: %.42s", vendor );
+    else if( 0U != ( ap->bssid[ 0 ] & 0x02U ) )
+        snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "VENDOR: LOCAL/RANDOMIZED MAC" );
+    else
+        snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "VENDOR: UNKNOWN" );
+
+    snprintf( lines[ count++ ],
+              sizeof( lines[ 0 ] ),
+              "%s: %d dBm   CHANNEL: %u",
+              ap->currently_observed ? "SIGNAL" : "LAST SIGNAL",
+              ap->rssi_dbm,
+              ap->channel );
+
+    char activity[ 8 ];
+    format_bssid_activity( ap, activity );
+    snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "STATE: %s", activity );
+
+    if( have_history )
+    {
+        char ip[ 16 ];
+        format_ipv4( network.client_ip, ip );
+        snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "CLIENT IP: %s", ip );
+        format_ipv4( network.netmask, ip );
+        snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "NETMASK: %s", ip );
+        format_ipv4( network.gateway, ip );
+        snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "GATEWAY: %s", ip );
+        format_ipv4( network.dns_main, ip );
+        snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "DNS 1: %s", ip );
+        format_ipv4( network.dns_backup, ip );
+        snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "DNS 2: %s", ip );
+        format_ipv4( network.dns_fallback, ip );
+        snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "DNS FALLBACK: %s", ip );
+        snprintf( lines[ count++ ],
+                  sizeof( lines[ 0 ] ),
+                  "PUBLIC IP: %s",
+                  '\0' != network.public_ip[ 0 ] ? network.public_ip : "-" );
+        snprintf( lines[ count++ ],
+                  sizeof( lines[ 0 ] ),
+                  "CLOUDFLARE COLO: %s",
+                  '\0' != network.cloudflare_colo[ 0 ] ? network.cloudflare_colo : "-" );
+        if( history.location_valid )
+            snprintf( lines[ count++ ],
+                      sizeof( lines[ 0 ] ),
+                      "LOCATION: %.5f, %.5f",
+                      history.centroid_latitude_deg,
+                      history.centroid_longitude_deg );
+    }
+    else
+        snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "NO DURABLE CHARACTERIZATION DETAIL" );
+
+    const size_t max_offset =
+        count > BSSID_DETAIL_VISIBLE_LINES ? count - BSSID_DETAIL_VISIBLE_LINES : 0U;
+    if( bssid_detail_scroll_offset > max_offset )
+        bssid_detail_scroll_offset = max_offset;
+    const size_t visible = count - bssid_detail_scroll_offset < BSSID_DETAIL_VISIBLE_LINES
+                               ? count - bssid_detail_scroll_offset
+                               : BSSID_DETAIL_VISIBLE_LINES;
+    for( size_t row = 0U; row < visible; ++row )
+        ui_draw_text( 12,
+                      BSSID_DETAIL_LIST_TOP + (int)( row * BSSID_DETAIL_LINE_HEIGHT ),
+                      lines[ bssid_detail_scroll_offset + row ],
+                      0U == row && 0U == bssid_detail_scroll_offset ? status_color( ap->status )
+                                                                  : HOTSPOTTER_COLOR_TEXT,
+                      1U );
+
+    draw_vertical_scrollbar( count,
+                             BSSID_DETAIL_VISIBLE_LINES,
+                             bssid_detail_scroll_offset,
+                             BSSID_DETAIL_LIST_TOP,
+                             BSSID_DETAIL_LIST_BOTTOM );
+
+    const ui_button_t back = { 10, 204, 96, 28, "BACK", true };
+    const ui_button_t recheck = {
+        204,
+        204,
+        106,
+        28,
+        ap->characterization_pending ? "CHECKING" : "RECHECK",
+        !ap->characterization_pending && ap->eligible && ap->currently_observed,
+    };
+    ui_button_draw( &back );
+    ui_button_draw( &recheck );
+}
+
 static void draw_wifi_detail( void )
 {
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
@@ -1201,17 +1333,8 @@ static void draw_wifi_detail( void )
         has_credentials ? "CREDENTIALS" : "ADD CREDS",
         has_credentials || can_add_credentials,
     };
-    const ui_button_t action = {
-        204,
-        204,
-        106,
-        28,
-        ap->characterization_pending ? "CHECKING" : "RECHECK",
-        !ap->characterization_pending && ap->eligible && ap->currently_observed,
-    };
     ui_button_draw( &back );
     ui_button_draw( &credentials );
-    ui_button_draw( &action );
 }
 
 static bool hotspot_distance_and_direction( const gps_snapshot_t *a_gps,
@@ -1877,7 +2000,9 @@ static void draw_system( void )
 static void render( void )
 {
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
-    if( hotspot_detail_open )
+    if( bssid_detail_open )
+        draw_bssid_detail();
+    else if( hotspot_detail_open )
         draw_hotspot_detail();
     else if( update_build_detail_open )
         draw_update_build_detail();
@@ -1919,6 +2044,42 @@ static void handle_credential_tap( uint16_t a_x, uint16_t a_y )
 
 static void handle_tap( uint16_t a_x, uint16_t a_y )
 {
+    if( bssid_detail_open )
+    {
+        const characterization_ap_view_t *ap =
+            characterization_service_known_access_point_find( bssid_detail_bssid );
+        const ui_button_t back = { 10, 204, 96, 28, "BACK", true };
+        const ui_button_t recheck = {
+            204,
+            204,
+            106,
+            28,
+            NULL != ap && ap->characterization_pending ? "CHECKING" : "RECHECK",
+            NULL != ap && !ap->characterization_pending && ap->eligible && ap->currently_observed,
+        };
+        if( ui_button_hit( &back, a_x, a_y ) )
+        {
+            bssid_detail_open = false;
+            bssid_detail_scroll_offset = 0U;
+        }
+        else if( NULL != ap && ui_button_hit( &recheck, a_x, a_y ) )
+            (void)characterization_service_request( ap->bssid );
+        else
+        {
+            const int scroll = vertical_scrollbar_hit( 16U,
+                                                       BSSID_DETAIL_VISIBLE_LINES,
+                                                       BSSID_DETAIL_LIST_TOP,
+                                                       BSSID_DETAIL_LIST_BOTTOM,
+                                                       a_x,
+                                                       a_y );
+            if( scroll < 0 && bssid_detail_scroll_offset > 0U )
+                --bssid_detail_scroll_offset;
+            else if( scroll > 0 )
+                ++bssid_detail_scroll_offset;
+        }
+        return;
+    }
+
     if( hotspot_detail_open )
     {
         const ui_button_t back = { 18, 204, 116, 28, "BACK", true };
@@ -2040,15 +2201,6 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             has_credentials ? "CREDENTIALS" : "ADD CREDS",
             has_credentials || can_add_credentials,
         };
-        const ui_button_t action = {
-            204,
-            204,
-            106,
-            28,
-            NULL != ap && ap->characterization_pending ? "CHECKING" : "RECHECK",
-            NULL != ap && !ap->characterization_pending && ap->eligible,
-        };
-
         if( ui_button_hit( &back, a_x, a_y ) )
         {
             detail_open = false;
@@ -2061,8 +2213,18 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             else
                 begin_credential_editor( ap );
         }
-        else if( NULL != ap && ui_button_hit( &action, a_x, a_y ) )
-            (void)characterization_service_request( ap->bssid );
+        else if( NULL != ap && a_y >= WIFI_DETAIL_LIST_TOP && a_y < WIFI_DETAIL_LIST_BOTTOM )
+        {
+            const size_t row = ( a_y - WIFI_DETAIL_LIST_TOP ) / WIFI_DETAIL_ROW_HEIGHT;
+            const characterization_ap_view_t *member =
+                wifi_detail_bssid_at( ap, wifi_detail_scroll_offset + row );
+            if( NULL != member )
+            {
+                memcpy( bssid_detail_bssid, member->bssid, sizeof( bssid_detail_bssid ) );
+                bssid_detail_scroll_offset = 0U;
+                bssid_detail_open = true;
+            }
+        }
         return;
     }
 
@@ -2184,6 +2346,20 @@ static void handle_input_event( const input_event_t *a_event )
 {
     if( NULL == a_event )
         return;
+
+    if( bssid_detail_open )
+    {
+        if( INPUT_BACK == a_event->type )
+        {
+            bssid_detail_open = false;
+            bssid_detail_scroll_offset = 0U;
+        }
+        else if( INPUT_UP == a_event->type && bssid_detail_scroll_offset > 0U )
+            --bssid_detail_scroll_offset;
+        else if( INPUT_DOWN == a_event->type )
+            ++bssid_detail_scroll_offset;
+        return;
+    }
 
     if( hotspot_detail_open )
     {

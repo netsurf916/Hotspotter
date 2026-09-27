@@ -1,6 +1,6 @@
 # Hotspotter architecture
 
-This document defines the accepted architectural baseline for Hotspotter. The repository begins documentation-first, so these are contracts to preserve as implementation starts.
+This document defines the accepted architectural baseline for the implemented Hotspotter firmware. It describes current ownership and behavior; unfinished work and unresolved choices belong in the roadmap.
 
 The [README](../README.md) is the product anchor. Detailed characterization behavior belongs in [CHARACTERIZATION.md](CHARACTERIZATION.md). Future work and unresolved implementation choices belong in [ROADMAP.md](ROADMAP.md).
 
@@ -32,7 +32,7 @@ history store <─────────────────────�
 
 Hotspotter distinguishes facts that happened from work the product requests.
 
-Representative **observations** include AP seen/departed, RSSI/security metadata, GPS fixes, association/DHCP/DNS/TLS results, captive-portal detection, and completed characterization attempts.
+Representative **observations** include AP seen/departed, RSSI/security metadata, GPS fixes, association/DHCP/HTTPS viability results, and completed characterization attempts. Dedicated captive-portal and decomposed DNS/TCP evidence remain planned.
 
 Representative **commands** include scan, characterize, associate with an available profile, run a minimal probe set, persist history, and update/forget a profile.
 
@@ -57,7 +57,7 @@ BSSID is a strong practical identifier but not a cryptographic identity; it can 
 
 A **network** groups facts meaningful above one radio, such as SSID, security mode, relationships among BSSIDs, historical usability, and association with a user profile.
 
-SSID/security grouping is a presentation projection only. The characterization service continues to expose every currently visible BSSID independently so characterization, connectivity selection, observation sessions, geographic aggregates, and persistent history remain AP-specific. The Wi-Fi UI groups named APs with the same non-hidden SSID and advertised security mode, choosing the best-characterized member and then strongest RSSI as the current representative. All currently visible hidden-SSID APs are collapsed into one non-actionable `<hidden> xN` row to avoid consuming list space before they can be meaningfully identified. The Wi-Fi list is scrollable, and presentation selection tracks the logical network as well as the current representative BSSID so representative changes do not strand the detail UI. If the selected network disappears entirely, detail/credential views are dismissed back to the list rather than retaining a dead record.
+SSID/security grouping is a presentation projection only. The characterization service continues to expose BSSID-specific state so characterization, connectivity selection, observation sessions, geographic aggregates, and persistent history remain AP-specific. The Wi-Fi UI groups named APs with the same SSID and advertised security mode, choosing the best-characterized member and then strongest RSSI as the current representative. Hidden SSIDs are retained internally but omitted from the actionable list unless an authoritative AP-originated probe response exposes the SSID for the matching BSSID. Client probe requests alone are not treated as authoritative identity evidence. The Wi-Fi list is scrollable, and presentation selection tracks the logical network as well as the current representative BSSID so representative changes do not strand the detail UI. If the selected network disappears entirely, detail/credential views are dismissed back to the list rather than retaining a dead record.
 
 ### Network profile
 
@@ -108,7 +108,7 @@ For green/yellow APs, remaining continuously observable does not cause periodic 
 
 Reappearance after an ended session permits a new characterization attempt because the device has left and returned to the AP's observable environment.
 
-Red/uncharacterized eligible APs may retry conservatively while visible because no successful characterization exists yet.
+The current baseline performs at most one automatic attempt per eligible BSSID per observation session. Conservative same-session retry/backoff remains planned.
 
 ## Probe architecture
 
@@ -146,33 +146,17 @@ Security type, known/profile state, captive-portal knowledge, freshness, and rec
 
 ## Persistence model
 
-Persistent history should use a real embedded datastore rather than flat text. SQLite on SD is the current leading design.
+Persistent characterization history is stored on removable SD as an append-only JSON Lines journal and replayed into a growable PSRAM-backed runtime index. The persistence adapter remains beneath the characterization domain so filesystem and journal details do not leak into presentation or policy code.
 
-The persistence layer is an adapter beneath the domain model. Characterization code should not contain SQL or depend directly on SQLite row layout.
-
-Expected logical entities include networks, access points, profiles/credential references, characterization summaries, attempt summaries, configuration epochs, and geographic aggregates.
-
-The database is not a passive RF archive. A BSSID becomes durable after a meaningful green or yellow characterization. Passive-only/red observations remain transient unless durable history already exists for that BSSID.
+The journal is not a passive RF archive. A BSSID becomes durable after a meaningful green or yellow characterization. Passive-only/red observations remain transient. The current journal preserves BSSID/SSID/security identity, validated status/time, successful-characterization count, latest successful RSSI, network-configuration epochs, and successful-characterization geographic aggregation. Failed-attempt summaries and broader passive-observation statistics remain roadmap work.
 
 ### Geographic aggregation
 
-For every valid GPS observation while an AP is visible, maintain:
-
-- minimum/maximum latitude;
-- minimum/maximum longitude;
-- running centroid/mean;
-- observation count; and
-- optional representative/best RSSI information later.
-
-The bounds grow with observations, avoiding indefinite storage of every GPS point.
-
-Reported GPS accuracy may be used to expand a fix before updating bounds. Longitude wrapping near +/-180 degrees must be handled explicitly if geographic indexing is implemented.
+The current durable geographic aggregate is updated from valid GPS samples attached to successful green/yellow characterizations. It maintains accumulated location samples and exposes a centroid for history presentation without storing every raw point. Broader passive-observation bounds/aggregation and GPS-accuracy-aware expansion remain future work.
 
 ### Write behavior
 
-The live working set belongs in RAM/PSRAM. Database writes should be batched/transactional rather than performed for every scan.
-
-Natural flush points include characterization completion, observation-session end, profile change, periodic dirty-state checkpoint, and orderly shutdown.
+The live working set and deferred dirty history use managed PSRAM. Meaningful history updates are appended to the SD journal; unavailable/failed writes remain queued and are retried when the journal becomes available. Journal compaction/retention policy and fuller SD loss/reinsert recovery remain roadmap work.
 
 ## Platform/foundation boundary
 
@@ -232,7 +216,7 @@ The UI is a projection of characterization/model state. It may sort/filter APs, 
 
 The **HOTSPOTS** tab is a read-only projection of durable characterization history, not another observation list. It enumerates only BSSID records that have reached meaningful yellow or green characterization, ordered green-first and then by validation recency. Detail presentation may show historical validation time, success count, last RSSI, BSSID identity, and aggregate geographic centroid; it does not imply the hotspot is currently visible or usable.
 
-It must not independently decide status colors, characterize networks, or manipulate credentials/SQL.
+It must not independently decide status colors, characterize networks, or manipulate credentials or journal storage directly.
 
 Touch is primary. Keyboard remains supported where useful; trackball plumbing should not be discarded merely because the initial product does not depend on it. The credential editor uses the physical T-Deck keyboard, persists profiles through `profile_service` directly onto the LittleFS-backed persistent store, and immediately hands the AP back to the characterization service. Normalized keyboard/trackball input and completed gestures are also published on the common event bus so future consumers do not require an app-session framework.
 

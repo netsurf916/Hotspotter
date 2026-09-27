@@ -38,4 +38,5 @@ Durable location data currently comes from successful green/yellow characterizat
 
 - Failed-attempt summaries are not durable or shown here.
 - Broader passive first/last-seen history and geographic bounds are not persisted.
+- Geographic sums currently remain attached to a BSSID across an SSID/security or material network-configuration epoch reset, so a reused/reconfigured BSSID can temporarily carry location history from the prior epoch.
 - Grouping is label-based SSID/security grouping, not proof that BSSIDs belong to one physical or administrative network.

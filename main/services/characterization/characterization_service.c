@@ -660,14 +660,9 @@ static void poll_active_request( void )
     }
 
     active_request_last_poll_us = now;
-    if( !active_request_manual &&
-        now - active_request_started_us >= CHARACTERIZATION_ATTEMPT_TIMEOUT_US )
-    {
-        record_active_auto_failure( entry );
-        finish_active_request( view );
-        return;
-    }
 
+    connectivity_probe_status_t probe = { 0 };
+    bool probe_terminal = false;
     if( probe_invalidated )
     {
         if( connectivity_probe_active() )
@@ -676,6 +671,20 @@ static void poll_active_request( void )
         (void)connectivity_probe_reset();
         probe_started = false;
         probe_invalidated = false;
+    }
+    else if( probe_started )
+    {
+        connectivity_probe_status( &probe );
+        probe_terminal = CONNECTIVITY_PROBE_SUCCEEDED == probe.state ||
+                         CONNECTIVITY_PROBE_FAILED == probe.state;
+    }
+
+    if( !probe_terminal && !active_request_manual &&
+        now - active_request_started_us >= CHARACTERIZATION_ATTEMPT_TIMEOUT_US )
+    {
+        record_active_auto_failure( entry );
+        finish_active_request( view );
+        return;
     }
 
     if( CONNECTIVITY_FAILED == connectivity.state ||
@@ -721,10 +730,12 @@ static void poll_active_request( void )
         return;
     }
 
-    connectivity_probe_status_t probe;
-    connectivity_probe_status( &probe );
-    if( CONNECTIVITY_PROBE_RUNNING == probe.state || CONNECTIVITY_PROBE_IDLE == probe.state )
-        return;
+    if( !probe_terminal )
+    {
+        connectivity_probe_status( &probe );
+        if( CONNECTIVITY_PROBE_RUNNING == probe.state || CONNECTIVITY_PROBE_IDLE == probe.state )
+            return;
+    }
 
     if( CONNECTIVITY_PROBE_SUCCEEDED == probe.state )
     {

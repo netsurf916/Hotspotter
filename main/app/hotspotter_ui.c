@@ -764,7 +764,7 @@ static void draw_wifi_list( void )
         if( NULL == ap )
             continue;
 
-        draw_status_dot( 8, y + 8, status_color( ap->status ) );
+        draw_status_dot( 8, y + 9, status_color( ap->status ) );
 
         char name[ 32 ];
         if( list_row->visible_bssid_count > 1U )
@@ -1387,17 +1387,17 @@ static void draw_updates( void )
 
     if( UPDATE_STATE_AVAILABLE == update.state && !active )
     {
-        const ui_button_t check = { 10, 184, 92, 40, "CHECK", true };
-        const ui_button_t builds = { 112, 184, 92, 40, "BUILDS", update.catalog_ready };
-        const ui_button_t install = { 214, 184, 96, 40, "INSTALL", true };
+        const ui_button_t check = { 10, 168, 92, 36, "CHECK", true };
+        const ui_button_t builds = { 112, 168, 92, 36, "BUILDS", update.catalog_ready };
+        const ui_button_t install = { 214, 168, 96, 36, "INSTALL", true };
         ui_button_draw( &check );
         ui_button_draw( &builds );
         ui_button_draw( &install );
     }
     else
     {
-        const ui_button_t check = { 18, 184, 136, 40, "CHECK", !active };
-        const ui_button_t builds = { 166, 184, 136, 40, "BUILDS", !active };
+        const ui_button_t check = { 18, 168, 136, 36, "CHECK", !active };
+        const ui_button_t builds = { 166, 168, 136, 36, "BUILDS", !active };
         ui_button_draw( &check );
         ui_button_draw( &builds );
     }
@@ -1679,7 +1679,7 @@ static void draw_system( void )
                                          : HOTSPOTTER_COLOR_STATUS_YELLOW,
                   1U );
 
-    const ui_button_t settings = { 18, 184, 284, 40, "SETTINGS", true };
+    const ui_button_t settings = { 18, 168, 284, 36, "SETTINGS", true };
     ui_button_draw( &settings );
 }
 
@@ -1933,9 +1933,9 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 
         if( UPDATE_STATE_AVAILABLE == update.state )
         {
-            const ui_button_t check = { 10, 184, 92, 40, "CHECK", true };
-            const ui_button_t builds = { 112, 184, 92, 40, "BUILDS", update.catalog_ready };
-            const ui_button_t install = { 214, 184, 96, 40, "INSTALL", true };
+            const ui_button_t check = { 10, 168, 92, 36, "CHECK", true };
+            const ui_button_t builds = { 112, 168, 92, 36, "BUILDS", update.catalog_ready };
+            const ui_button_t install = { 214, 168, 96, 36, "INSTALL", true };
             if( ui_button_hit( &check, a_x, a_y ) )
                 (void)update_service_check();
             else if( ui_button_hit( &builds, a_x, a_y ) )
@@ -1950,8 +1950,8 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
         }
         else
         {
-            const ui_button_t check = { 18, 184, 136, 40, "CHECK", true };
-            const ui_button_t builds = { 166, 184, 136, 40, "BUILDS", true };
+            const ui_button_t check = { 18, 168, 136, 36, "CHECK", true };
+            const ui_button_t builds = { 166, 168, 136, 36, "BUILDS", true };
             if( ui_button_hit( &check, a_x, a_y ) )
                 (void)update_service_check();
             else if( ui_button_hit( &builds, a_x, a_y ) )
@@ -1965,7 +1965,7 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
     }
     else if( UI_TAB_SYSTEM == active_tab )
     {
-        const ui_button_t settings = { 18, 184, 284, 40, "SETTINGS", true };
+        const ui_button_t settings = { 18, 168, 284, 36, "SETTINGS", true };
         if( ui_button_hit( &settings, a_x, a_y ) )
             settings_open = true;
     }

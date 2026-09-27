@@ -16,7 +16,7 @@ Everything else either:
 4. persists/restores engine knowledge; or
 5. presents a curated view of engine state.
 
-The characterization service must not become a god object. Wi-Fi drivers, credential storage, GPS, SQLite, UI rendering, and transport/probe implementations remain independent services/adapters with explicit contracts. Presentation code depends on the characterization service's semantic view contract, not on raw `wifi_service` scan records.
+The characterization service must not become a god object. Wi-Fi drivers, credential storage, GPS, history persistence, UI rendering, and transport/probe implementations remain independent services/adapters with explicit contracts. Presentation code depends on the characterization service's semantic view contract, not on raw `wifi_service` scan records.
 
 ~~~text
 Wi-Fi scan ─┐
@@ -318,22 +318,22 @@ LittleFS
      -> profile_service    owns profile schema and JSON serialization
 ```
 
-Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service`. Each profile has a stable profile ID plus only enough network identity context to match a visible network and map back to the SD-resident network/history dataset. Passwords/PSKs do not belong in the SD characterization database.
+Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service`. Each profile has a stable profile ID plus only enough network identity context to match a visible network and map back to the SD-resident network/history dataset. Passwords/PSKs do not belong in the SD characterization history.
 
 ### SD card
 
-The removable SD card is the home for larger/historical product data. Completed green/yellow characterizations that cannot be committed immediately are retained as ordered PSRAM-backed pending history records containing the original validation timestamp, network configuration, RSSI, status, and GPS snapshot; the characterization service flushes them once the history database becomes available.
+The removable SD card is the home for larger/historical product data. Completed green/yellow characterizations that cannot be appended immediately are retained as ordered PSRAM-backed pending history records containing the original validation timestamp, network configuration, RSSI, status, and GPS snapshot; the characterization service flushes them once the history journal becomes available.
 
 The removable SD card is the home for larger/historical product data:
 
-- characterization/network/AP database;
+- human-readable JSONL characterization/network/AP history;
 - geographic aggregates/history;
 - logs and diagnostics; and
 - other retained datasets that should not consume internal flash.
 
 The SD-side network/profile relationship stores a stable profile/credential reference, not the secret itself.
 
-This separation means removal or corruption of the SD card does not erase user credentials/configuration, while replacing or exporting the SD card does not expose the internal credential document through the normal history database.
+This separation means removal or corruption of the SD card does not erase user credentials/configuration, while replacing or exporting the SD card does not expose the internal credential document through the normal history journal.
 
 ## RFScout platform parity
 

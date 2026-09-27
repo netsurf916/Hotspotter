@@ -643,8 +643,7 @@ static void draw_hotspot_column_headers( void )
     ui_draw_text( 66, 39, "NETWORK", HOTSPOTTER_COLOR_MUTED, 1U );
     ui_draw_text( 198, 39, "DISTANCE", HOTSPOTTER_COLOR_MUTED, 1U );
     ui_draw_text( 264, 39, "APS", HOTSPOTTER_COLOR_MUTED, 1U );
-    display_fill_rect(
-        0, LIST_HEADER_DIVIDER_Y, SCROLLBAR_X - 2, 1, HOTSPOTTER_COLOR_BORDER );
+    display_fill_rect( 0, LIST_HEADER_DIVIDER_Y, SCROLLBAR_X - 2, 1, HOTSPOTTER_COLOR_BORDER );
 }
 
 static void draw_vertical_scrollbar(

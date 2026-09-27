@@ -626,3 +626,26 @@ esp_err_t characterization_history_list( characterization_history_entry_t *a_ent
     qsort( a_entries, *a_count, sizeof( *a_entries ), compare_entries );
     return ESP_OK;
 }
+
+esp_err_t characterization_history_detail( const uint8_t a_bssid[ 6 ],
+                                           const char *a_ssid,
+                                           wifi_auth_mode_t a_auth_mode,
+                                           characterization_history_entry_t *a_entry,
+                                           characterization_network_config_t *a_network )
+{
+    if( NULL == a_bssid || NULL == a_ssid || NULL == a_entry || NULL == a_network )
+        return ESP_ERR_INVALID_ARG;
+
+    const esp_err_t result = ensure_history_loaded();
+    if( ESP_OK != result )
+        return result;
+
+    const history_row_t *row = find_row( a_bssid );
+    if( NULL == row || !row->network_valid || 0 != strcmp( row->entry.ssid, a_ssid ) ||
+        row->entry.auth_mode != a_auth_mode )
+        return ESP_ERR_NOT_FOUND;
+
+    *a_entry = row->entry;
+    *a_network = row->network;
+    return ESP_OK;
+}

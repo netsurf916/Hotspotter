@@ -95,6 +95,7 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - [ ] Recent-attempt failure indicator that does not overwrite historical green/yellow.
 - [ ] Profile management/forget flow.
 - [ ] Make profile save/remove transactional in memory so a persistent-store write failure cannot leave RAM diverged from LittleFS.
+- [ ] Propagate/present persistence failures for UI-owned Wi-Fi retention settings instead of silently keeping session-only changes when the LittleFS write fails.
 - [x] HOTSPOTS tab for durable yellow/green BSSID history with validation and aggregate location detail.
 - [ ] Optional broader/coarse location-history visualization beyond the hotspot list.
 

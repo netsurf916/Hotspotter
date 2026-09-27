@@ -1,0 +1,44 @@
+# Wi-Fi
+
+Wi-Fi is Hotspotter's current nearby-network observation and characterization surface. Shared radio, characterization, memory, persistence, and connectivity contracts are defined in [Architecture](../ARCHITECTURE.md); characterization policy is defined in [Characterization policy](../CHARACTERIZATION.md). Future Wi-Fi behavior belongs in [Roadmap](../ROADMAP.md).
+
+## List behavior
+
+The list is a presentation projection over retained BSSID-specific characterization state.
+
+- Named APs with the same SSID and advertised security mode are grouped into one row.
+- The group representative prefers a currently observed BSSID, then stronger characterization status, then stronger RSSI.
+- Hidden SSIDs remain internal and are omitted from the actionable list unless an authoritative AP-originated probe response exposes the SSID for the matching BSSID.
+- Client probe requests are not treated as authoritative AP identity evidence.
+- Recently absent groups may remain visible according to the persisted **LIST AGE** and **LIST DIST** presentation-retention settings. They display **RECENT** instead of presenting stale RSSI as current.
+- The scrollbar remains visible for layout consistency and becomes inert when the list fits on one page.
+
+The current default presentation-retention limits are 90 seconds and 150 meters when usable current/last-observation GPS data exists. These settings affect UI retention only; they do not redefine observation truth, characterization scheduling, or connectivity selection.
+
+## AP detail
+
+Selecting a group opens the current representative AP detail. The screen shows:
+
+- characterization status;
+- SSID;
+- BSSID, or preferred BSSID plus grouped AP count;
+- IEEE manufacturer lookup from MA-L, MA-M, MA-S, and legacy IAB data;
+- explicit local/randomized-MAC or unknown-manufacturer fallback;
+- current or last signal and channel;
+- security type;
+- **USER NETWORK** when the matching profile was explicitly added by the user; and
+- credential/recheck actions when applicable.
+
+**RECHECK** requests explicit recharacterization only while the representative AP is currently observed and eligible.
+
+## Credentials
+
+A secured observed network without a matching profile can open the credential editor. Password entry uses the T-Deck keyboard. Profiles are stored in internal LittleFS through `profile_service` and currently contain a stable ID, SSID, security mode, password, and user-added flag.
+
+The current profile service is bounded to 32 profiles. The credential-view screen displays the stored password on the device; credentials are not written into the SD characterization journal or normal logs.
+
+## Current limitations
+
+- The grouped Wi-Fi row collection is not currently re-sorted after grouping, so the documented product goal of status-first/RSSI ordering is not guaranteed in the displayed list even though BSSID-specific service views have that ordering.
+- Dedicated captive-portal classification and richer probe evidence are not implemented.
+- Profile management/forget UI is not implemented.

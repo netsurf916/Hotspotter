@@ -85,7 +85,7 @@ Target hardware:
 - 320x240 display;
 - touchscreen;
 - keyboard;
-- trackball/select hardware retained as a supported input path;
+- trackball up/down scrolling plus a two-second center hold for the global input lock;
 - GPS;
 - Wi-Fi/BLE hardware;
 - LoRa/Meshtastic-capable radio present but outside the current Hotspotter product scope;
@@ -98,7 +98,7 @@ The BSP owns exact pins, buses, controllers, and board-specific details.
 
 The BSP, display/input, GPS/time foundation, passive Wi-Fi scanner, PSRAM-backed AP model, characterization scheduler, association/DHCP/HTTPS viability probe, profile/credential flow, JSONL history, OTA delivery path, and primary UI are implemented.
 
-User-facing details live in [Wi-Fi](apps/WIFI.md), [Hotspots](apps/HOTSPOTS.md), [Updates](apps/UPDATES.md), and [System](apps/SYSTEM.md). Unfinished behavior and validation work are tracked only in [ROADMAP.md](ROADMAP.md).
+User-facing details live in [Live](apps/WIFI.md), [Hotspots](apps/HOTSPOTS.md), [Updates](apps/UPDATES.md), and [System](apps/SYSTEM.md). Unfinished behavior and validation work are tracked only in [ROADMAP.md](ROADMAP.md).
 
 ## Security during development
 

@@ -2403,7 +2403,12 @@ static void handle_input_event( const input_event_t *a_event )
 
     if( !credential_editor_open )
     {
-        if( detail_open )
+        if( credential_view_open )
+        {
+            if( INPUT_BACK == a_event->type )
+                close_credential_view();
+        }
+        else if( detail_open )
         {
             const characterization_ap_view_t *ap = selected_access_point();
             const size_t count = wifi_detail_bssid_count( ap );

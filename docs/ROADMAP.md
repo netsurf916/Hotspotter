@@ -62,10 +62,10 @@ README/Architecture/Characterization describe the accepted baseline.
 
 ## Phase 4 - persistent history
 
-- [x] Select and CI-validate pinned embedded SQLite component on ESP-IDF 6.1; hardware validation remains.
-- [x] SD-hosted database with versioned schema and v1-to-v2 migration.
-- [x] Characterization-owned persistence adapter keeping SQL below domain logic.
-- [x] Deferred transactional dirty-state flush: failed/unavailable history writes are queued in growable PSRAM and retried in order when SQLite becomes available.
+- [x] SD-hosted append-only JSON Lines characterization journal with explicit format versioning.
+- [x] Replay durable JSONL history into a growable PSRAM-backed runtime index.
+- [x] Characterization-owned persistence adapter keeping filesystem/journal details below domain logic.
+- [x] Deferred ordered dirty-state flush: failed/unavailable history writes are queued in growable PSRAM and retried when the history journal becomes available.
 - [x] Rehydrate matching historical green/yellow characterization for observed APs, including after late SD insertion.
 - [x] Persist only meaningful green/yellow BSSID history; keep passive-only/red noise transient.
 - [ ] AP/network relationship schema.
@@ -73,7 +73,7 @@ README/Architecture/Characterization describe the accepted baseline.
 - [x] Network-configuration epoch schema for SSID/security/netmask/gateway/DNS, excluding assigned-client-IP churn from material revisions.
 - [x] BSSID-level geographic bounds and centroid-sum aggregation.
 - [ ] SD loss/reinsert/error recovery policy.
-- [ ] Database maintenance/compaction/retention policy.
+- [ ] JSONL journal compaction/retention policy.
 
 ## Phase 5 - travel UX
 

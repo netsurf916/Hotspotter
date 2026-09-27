@@ -47,6 +47,8 @@ copy_trace_value( const char *a_trace, const char *a_key, char *a_destination, s
         {
             const char *value = line + key_length + 1U;
             size_t value_length = line_length - key_length - 1U;
+            if( 0U < value_length && '\r' == value[ value_length - 1U ] )
+                --value_length;
             if( value_length >= a_capacity )
                 value_length = a_capacity - 1U;
             memcpy( a_destination, value, value_length );

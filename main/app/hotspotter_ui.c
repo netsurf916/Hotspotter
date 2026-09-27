@@ -2799,10 +2799,9 @@ void hotspotter_ui_poll( void )
         }
         else if( hotspot_detail_open )
         {
-            const hotspot_group_t *group =
-                hotspot_selected_index < hotspot_group_count
-                    ? &hotspot_groups[ hotspot_selected_index ]
-                    : NULL;
+            const hotspot_group_t *group = hotspot_selected_index < hotspot_group_count
+                                               ? &hotspot_groups[ hotspot_selected_index ]
+                                               : NULL;
             const size_t max_offset =
                 NULL != group && group->bssid_count > HOTSPOT_DETAIL_VISIBLE_ROWS
                     ? group->bssid_count - HOTSPOT_DETAIL_VISIBLE_ROWS

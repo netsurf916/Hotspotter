@@ -52,7 +52,7 @@ idf.py flash monitor
 
 ## Formatting
 
-Hotspotter uses the same deterministic clang-format 18 policy as RFScout. Pull-request and main-branch CI run the full-tree formatting audit. The ESP-IDF build job becomes active once the firmware skeleton is present.
+Hotspotter uses deterministic clang-format 18 formatting. Pull-request and main-branch CI run the full-tree formatting audit, packaging tests, and ESP-IDF 6.1 build for eligible non-draft firmware runs.
 
 Run locally:
 
@@ -91,22 +91,11 @@ Initial target:
 
 The BSP owns exact pins, buses, controllers, and board-specific details.
 
-## Initial bring-up order
+## Implemented baseline and next work
 
-1. minimal ESP-IDF/T-Deck BSP skeleton;
-2. display + normalized input;
-3. GPS/time;
-4. passive Wi-Fi scanner;
-5. in-memory AP/network model;
-6. characterization engine + scheduler;
-7. station association/DHCP/basic probes;
-8. UI list/status/detail interactions;
-9. profile/credential input;
-10. SD + JSONL characterization history;
-11. observation-session/geographic aggregation;
-12. hardening, traffic budgeting, and recovery.
+The BSP, display/input, GPS/time foundation, passive Wi-Fi scanner, PSRAM-backed AP model, characterization scheduler, association/DHCP/HTTPS viability probe, profile/credential flow, JSONL history, OTA delivery path, and primary UI are implemented.
 
-See [ROADMAP.md](ROADMAP.md) for authoritative planning.
+Hardware validation, richer characterization evidence, retry/traffic budgeting, history retention/compaction, and other unfinished behavior are tracked in [ROADMAP.md](ROADMAP.md).
 
 ## Security during development
 

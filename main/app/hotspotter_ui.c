@@ -756,8 +756,7 @@ static void draw_wifi_list( void )
     if( 0U == wifi_count )
         ui_draw_text( 64, 112, "LOOKING FOR ACCESS POINTS", HOTSPOTTER_COLOR_MUTED, 1U );
 
-    draw_vertical_scrollbar(
-        wifi_count, VISIBLE_ROWS, wifi_scroll_offset, LIST_TOP, LIST_BOTTOM );
+    draw_vertical_scrollbar( wifi_count, VISIBLE_ROWS, wifi_scroll_offset, LIST_TOP, LIST_BOTTOM );
 }
 
 static void begin_credential_editor( const characterization_ap_view_t *a_ap )
@@ -1159,7 +1158,6 @@ static void draw_hotspots( void )
         snprintf( line, sizeof( line ), "%u AP", (unsigned)group->bssid_count );
         ui_draw_text( 264, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
-
 }
 
 static void draw_hotspot_detail( void )

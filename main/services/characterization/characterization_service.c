@@ -276,16 +276,14 @@ static void reset_session_attempt_state( characterization_entry_t *a_entry )
 static bool automatic_attempt_eligible( const characterization_entry_t *a_entry )
 {
     if( NULL == a_entry || !a_entry->present || !a_entry->view.eligible ||
-        a_entry->view.characterization_pending ||
-        a_entry->view.rssi_dbm < AUTOMATIC_MIN_RSSI_DBM )
+        a_entry->view.characterization_pending || a_entry->view.rssi_dbm < AUTOMATIC_MIN_RSSI_DBM )
         return false;
 
     if( !a_entry->attempted_in_session )
         return true;
 
     return a_entry->failed_auto_rssi_valid &&
-           a_entry->view.rssi_dbm >=
-               a_entry->failed_auto_rssi_dbm + AUTOMATIC_RETRY_IMPROVEMENT_DB;
+           a_entry->view.rssi_dbm >= a_entry->failed_auto_rssi_dbm + AUTOMATIC_RETRY_IMPROVEMENT_DB;
 }
 
 static void update_observation( characterization_entry_t *a_entry,

@@ -28,21 +28,19 @@ The list is a presentation projection over retained BSSID-specific characterizat
 
 The current default presentation-retention limits are 90 seconds and 150 meters when usable current/last-observation GPS data exists. These settings affect UI retention only; they do not redefine observation truth, characterization scheduling, or connectivity selection.
 
-## AP detail
+## Network detail
 
-Selecting a group opens the current representative AP detail. The screen shows:
+Selecting a grouped SSID/security row opens a network detail view. The top of the screen shows the representative group status, SSID, security type, and BSSID count. The middle of the screen enumerates each retained BSSID in the group with its own:
 
-- characterization status;
-- SSID;
-- BSSID, or preferred BSSID plus grouped AP count;
-- IEEE manufacturer lookup from MA-L, MA-M, MA-S, and legacy IAB data;
-- explicit local/randomized-MAC or unknown-manufacturer fallback;
-- current or last signal and channel;
-- security type;
-- **USER NETWORK** when the matching profile was explicitly added by the user; and
-- credential/recheck actions when applicable.
+- green/yellow/red characterization status;
+- full BSSID;
+- current RSSI, or `REC` when retained but not currently observed;
+- channel; and
+- characterization activity such as `JOIN`, `HTTPS`, `Q`, a signal gate such as `< -80`, or `OK` when that BSSID already has a successful green/yellow result and no work is pending.
 
-**RECHECK** requests explicit recharacterization only while the representative AP is currently observed and eligible.
+The per-BSSID list is scrollable when more than four radios are retained. Grouping remains presentation-only: the characterization service continues to own independent BSSID-specific observation sessions, status, retries, and evidence.
+
+**RECHECK** still targets the current representative BSSID and is available only while that AP is currently observed and eligible. Credential actions continue to apply to the SSID/security profile shared by the group.
 
 ## Credentials
 

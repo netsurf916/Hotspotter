@@ -33,6 +33,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define HEADER_HEIGHT 30
@@ -464,6 +465,39 @@ static bool better_wifi_representative( const characterization_ap_view_t *a_cand
     return a_candidate->rssi_dbm > a_current->rssi_dbm;
 }
 
+static int compare_wifi_rows( const void *a_left, const void *a_right )
+{
+    const wifi_list_row_t *left = a_left;
+    const wifi_list_row_t *right = a_right;
+    const characterization_ap_view_t *left_ap =
+        characterization_service_known_access_point_find( left->representative_bssid );
+    const characterization_ap_view_t *right_ap =
+        characterization_service_known_access_point_find( right->representative_bssid );
+
+    if( NULL == left_ap || NULL == right_ap )
+    {
+        if( NULL != left_ap )
+            return -1;
+        if( NULL != right_ap )
+            return 1;
+        return memcmp( left->representative_bssid,
+                       right->representative_bssid,
+                       sizeof( left->representative_bssid ) );
+    }
+
+    if( left_ap->status != right_ap->status )
+        return left_ap->status > right_ap->status ? -1 : 1;
+    if( left_ap->rssi_dbm != right_ap->rssi_dbm )
+        return left_ap->rssi_dbm > right_ap->rssi_dbm ? -1 : 1;
+
+    const int ssid_order = strcmp( left_ap->ssid, right_ap->ssid );
+    if( 0 != ssid_order )
+        return ssid_order;
+    if( left_ap->auth_mode != right_ap->auth_mode )
+        return left_ap->auth_mode < right_ap->auth_mode ? -1 : 1;
+    return memcmp( left_ap->bssid, right_ap->bssid, sizeof( left_ap->bssid ) );
+}
+
 static bool ensure_wifi_row_capacity( size_t a_required )
 {
     if( a_required <= wifi_row_capacity )
@@ -542,6 +576,9 @@ static void refresh_wifi_count( void )
                     ap->bssid,
                     sizeof( wifi_rows[ group ].representative_bssid ) );
     }
+
+    if( wifi_count > 1U )
+        qsort( wifi_rows, wifi_count, sizeof( *wifi_rows ), compare_wifi_rows );
 
     const size_t max_offset = wifi_count > VISIBLE_ROWS ? wifi_count - VISIBLE_ROWS : 0U;
     if( wifi_scroll_offset > max_offset )

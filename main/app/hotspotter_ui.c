@@ -400,6 +400,28 @@ static void scroll_hotspots( int a_direction )
         ++hotspot_scroll_offset;
 }
 
+static const char *auth_mode_label( wifi_auth_mode_t a_mode )
+{
+    switch( a_mode )
+    {
+        case WIFI_AUTH_OPEN:
+            return "OPEN";
+        case WIFI_AUTH_WEP:
+            return "WEP";
+        case WIFI_AUTH_WPA_PSK:
+            return "WPA";
+        case WIFI_AUTH_WPA2_PSK:
+            return "WPA2";
+        case WIFI_AUTH_WPA_WPA2_PSK:
+            return "WPA1/2";
+        case WIFI_AUTH_WPA3_PSK:
+        case WIFI_AUTH_WPA2_WPA3_PSK:
+            return "WPA3";
+        default:
+            return "SECURE";
+    }
+}
+
 static uint16_t status_color( characterization_status_t a_status )
 {
     switch( a_status )
@@ -826,10 +848,10 @@ static void draw_wifi_column_headers( void )
 
 static void draw_hotspot_column_headers( void )
 {
-    ui_draw_text( 12, 39, "STATUS", HOTSPOTTER_COLOR_MUTED, 1U );
-    ui_draw_text( 66, 39, "NETWORK", HOTSPOTTER_COLOR_MUTED, 1U );
-    ui_draw_text( 198, 39, "DISTANCE", HOTSPOTTER_COLOR_MUTED, 1U );
-    ui_draw_text( 264, 39, "APS", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 12, 39, "NETWORK", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 158, 39, "SEC", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 206, 39, "DISTANCE", HOTSPOTTER_COLOR_MUTED, 1U );
+    ui_draw_text( 270, 39, "APS", HOTSPOTTER_COLOR_MUTED, 1U );
     display_fill_rect( 0, LIST_HEADER_DIVIDER_Y, SCROLLBAR_X - 2, 1, HOTSPOTTER_COLOR_BORDER );
 }
 
@@ -893,6 +915,11 @@ static int vertical_scrollbar_hit(
     if( ui_button_hit( &down, a_x, a_y ) )
         return 1;
     return 0;
+}
+
+static bool vertical_scrollbar_contains( size_t a_total, size_t a_visible, uint16_t a_x )
+{
+    return a_total > a_visible && a_x >= SCROLLBAR_X && a_x < SCROLLBAR_X + SCROLLBAR_WIDTH;
 }
 
 static void draw_wifi_list( void )
@@ -1221,8 +1248,7 @@ static void draw_bssid_detail( void )
     snprintf( lines[ count++ ],
               sizeof( lines[ 0 ] ),
               "SECURITY: %s",
-              bssid_detail_historical ? ( WIFI_AUTH_OPEN == detail_auth_mode ? "OPEN" : "SECURED" )
-                                      : ap->security_label );
+              bssid_detail_historical ? auth_mode_label( detail_auth_mode ) : ap->security_label );
 
     const char *vendor = oui_database_lookup( bssid_detail_bssid );
     if( NULL != vendor )
@@ -1650,15 +1676,12 @@ static void draw_hotspots( void )
             &hotspot_rows[ group->representative_index ];
         const int y = LIST_TOP + (int)( row * HOTSPOT_ROW_HEIGHT );
 
-        ui_draw_text( 12,
-                      y + 8,
-                      CHARACTERIZATION_STATUS_GREEN == entry->status ? "GREEN" : "YELLOW",
-                      status_color( (characterization_status_t)entry->status ),
-                      1U );
-
         char line[ 34 ];
-        snprintf( line, sizeof( line ), "%.20s", entry->ssid );
-        ui_draw_text( 66, y + 8, line, HOTSPOTTER_COLOR_TEXT, 1U );
+        snprintf( line, sizeof( line ), "%.21s", entry->ssid );
+        ui_draw_text( 12, y + 8, line, HOTSPOTTER_COLOR_TEXT, 1U );
+
+        ui_draw_text(
+            158, y + 8, auth_mode_label( group->auth_mode ), HOTSPOTTER_COLOR_MUTED, 1U );
 
         double distance_m = 0.0;
         const char *direction = NULL;
@@ -1668,12 +1691,12 @@ static void draw_hotspots( void )
             if( NULL != direction )
             {
                 format_hotspot_distance( line, sizeof( line ), distance_m, direction );
-                ui_draw_text( 198, y + 8, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+                ui_draw_text( 206, y + 8, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
             }
         }
 
         snprintf( line, sizeof( line ), "%u AP", (unsigned)group->bssid_count );
-        ui_draw_text( 264, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
+        ui_draw_text( 270, y + 8, line, HOTSPOTTER_COLOR_MUTED, 1U );
     }
 }
 
@@ -1699,7 +1722,7 @@ static void draw_hotspot_detail( void )
     snprintf( line,
               sizeof( line ),
               "%s  %u AP%s",
-              representative->auth_mode == WIFI_AUTH_OPEN ? "OPEN" : "SECURED",
+              auth_mode_label( representative->auth_mode ),
               (unsigned)group->bssid_count,
               1U == group->bssid_count ? "" : "s" );
     ui_draw_text( 12, 56, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
@@ -2282,6 +2305,9 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
                 --hotspot_detail_scroll_offset;
             else if( scroll > 0 && hotspot_detail_scroll_offset < max_offset )
                 ++hotspot_detail_scroll_offset;
+            else if( vertical_scrollbar_contains(
+                         group->bssid_count, HOTSPOT_DETAIL_VISIBLE_ROWS, a_x ) )
+                return;
             else if( 0 == scroll && a_y >= HOTSPOT_DETAIL_LIST_TOP &&
                      a_y < HOTSPOT_DETAIL_LIST_BOTTOM )
             {
@@ -2399,6 +2425,8 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
                 ++wifi_detail_scroll_offset;
             return;
         }
+        if( vertical_scrollbar_contains( bssid_count, WIFI_DETAIL_VISIBLE_ROWS, a_x ) )
+            return;
 
         const ui_button_t back = { 10, 204, 76, 28, "BACK", true };
         const bool has_credentials = NULL != ap && '\0' != ap->profile_id[ 0 ];
@@ -2470,6 +2498,8 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             scroll_wifi_list( scroll );
             return;
         }
+        if( vertical_scrollbar_contains( wifi_count, VISIBLE_ROWS, a_x ) )
+            return;
 
         size_t row = ( a_y - LIST_TOP ) / ROW_HEIGHT;
         if( row < VISIBLE_ROWS && wifi_scroll_offset + row < wifi_count )
@@ -2494,6 +2524,8 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             scroll_hotspots( scroll );
             return;
         }
+        if( vertical_scrollbar_contains( hotspot_group_count, HOTSPOT_VISIBLE_ROWS, a_x ) )
+            return;
 
         const size_t row = ( a_y - LIST_TOP ) / HOTSPOT_ROW_HEIGHT;
         const size_t index = hotspot_scroll_offset + row;

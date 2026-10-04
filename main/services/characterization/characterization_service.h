@@ -47,6 +47,7 @@ typedef struct
     bool known;
     bool user_added;
     char profile_id[ 32 ];
+    char credential_id[ 32 ];
     bool captive_portal;
     bool characterization_queued;
     bool characterization_pending;
@@ -111,6 +112,20 @@ void characterization_service_profiles_changed( void );
 
 /** @brief Request explicit characterization/recharacterization of one observed BSSID. */
 esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] );
+
+/** @brief Explicitly characterize one BSSID with a selected saved credential. */
+esp_err_t characterization_service_request_credential( const uint8_t a_bssid[ 6 ],
+                                                       const char *a_credential_id );
+
+/**
+ * @brief Explicitly try the SSID itself as a transient personal-network passphrase.
+ *
+ * The candidate is persisted only after association/DHCP succeeds.
+ */
+esp_err_t characterization_service_request_ssid_password( const uint8_t a_bssid[ 6 ] );
+
+/** @brief Whether TRY SSID is meaningful for this currently observed AP. */
+bool characterization_service_ssid_password_supported( const characterization_ap_view_t *a_view );
 
 /** @brief Return whether the service currently has characterization work in flight. */
 bool characterization_service_busy( void );

@@ -1018,18 +1018,24 @@ static void credential_backspace( void )
 
 static void save_credentials( void )
 {
-    credential_result =
-        profile_service_save( credential_ssid, credential_auth_mode, credential_password, NULL );
-    if( ESP_OK != credential_result )
+    const hotspotter_network_profile_t *profile = NULL;
+    const hotspotter_network_credential_t *credential = NULL;
+    credential_result = profile_service_save_credential(
+        credential_ssid, credential_auth_mode, credential_password, &profile, &credential );
+    if( ESP_OK != credential_result || NULL == profile || NULL == credential )
         return;
+
+    char credential_id[ HOTSPOTTER_CREDENTIAL_ID_MAX_LENGTH + 1U ];
+    snprintf( credential_id, sizeof( credential_id ), "%s", credential->id );
 
     characterization_service_profiles_changed();
     refresh_wifi_count();
     close_credential_editor();
 
-    const characterization_ap_view_t *ap = selected_access_point();
+    const characterization_ap_view_t *ap =
+        characterization_service_access_point_find( credential_bssid );
     if( NULL != ap )
-        (void)characterization_service_request( ap->bssid );
+        (void)characterization_service_request_credential( ap->bssid, credential_id );
     else
     {
         detail_open = false;
@@ -1101,23 +1107,56 @@ static void draw_credential_view( void )
 
     char line[ 80 ];
     snprintf( line, sizeof( line ), "SSID: %.44s", profile->ssid );
-    ui_draw_text( 12, 56, line, HOTSPOTTER_COLOR_TEXT, 1U );
+    ui_draw_text( 12, 44, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
-    snprintf( line, sizeof( line ), "SECURITY: %s", ap->security_label );
-    ui_draw_text( 12, 80, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+    snprintf( line,
+              sizeof( line ),
+              "%s  %u CREDENTIAL%s",
+              ap->security_label,
+              (unsigned)profile->credential_count,
+              1U == profile->credential_count ? "" : "S" );
+    ui_draw_text( 12, 62, line, HOTSPOTTER_COLOR_BRAND_YELLOW, 1U );
+    ui_draw_text( 12, 80, "Tap a credential to test it", HOTSPOTTER_COLOR_MUTED, 1U );
 
-    ui_draw_text( 12, 112, "PASSWORD", HOTSPOTTER_COLOR_MUTED, 1U );
-    display_fill_rect( 12, 128, 296, 34, HOTSPOTTER_COLOR_SURFACE_ALT );
-    ui_draw_text( 20,
-                  140,
-                  '\0' != profile->password[ 0 ] ? profile->password : "<none>",
-                  HOTSPOTTER_COLOR_TEXT,
-                  1U );
+    for( size_t index = 0U; index < profile->credential_count; ++index )
+    {
+        const hotspotter_network_credential_t *credential =
+            profile_service_credential_at( profile, index );
+        if( NULL == credential )
+            continue;
 
-    ui_draw_text( 12, 172, "Stored in internal LittleFS", HOTSPOTTER_COLOR_MUTED, 1U );
+        const bool preferred =
+            '\0' != ap->credential_id[ 0 ] && 0 == strcmp( ap->credential_id, credential->id );
+        snprintf( line,
+                  sizeof( line ),
+                  "%c%u  %.42s",
+                  preferred ? '*' : ' ',
+                  (unsigned)( index + 1U ),
+                  '\0' != credential->password[ 0 ] ? credential->password : "<none>" );
+        ui_draw_text( 18,
+                      104 + (int)( index * 22U ),
+                      line,
+                      preferred ? HOTSPOTTER_COLOR_BRAND_YELLOW : HOTSPOTTER_COLOR_TEXT,
+                      1U );
+    }
 
-    const ui_button_t close = { 92, 194, 136, 34, "CLOSE", true };
+    const ui_button_t close = { 10, 204, 86, 28, "CLOSE", true };
+    const ui_button_t add = { 106,
+                              204,
+                              86,
+                              28,
+                              "ADD",
+                              profile->credential_count < HOTSPOTTER_PROFILE_CREDENTIAL_MAX_COUNT };
+    const ui_button_t try_ssid = { 202,
+                                   204,
+                                   108,
+                                   28,
+                                   "TRY SSID",
+                                   !ap->characterization_pending &&
+                                       characterization_service_ssid_password_supported( ap ) };
     ui_button_draw( &close );
+    ui_button_draw( &add );
+    ui_button_draw( &try_ssid );
 }
 
 static size_t wifi_detail_bssid_count( const characterization_ap_view_t *a_ap )
@@ -1192,6 +1231,10 @@ static size_t bssid_detail_line_count( const characterization_ap_view_t *a_ap )
                       bssid_detail_bssid, detail_ssid, detail_auth_mode, &history, &network );
 
     size_t count = 6U;
+    const char *credential_id =
+        have_history ? history.credential_id : ( NULL != a_ap ? a_ap->credential_id : "" );
+    if( NULL != credential_id && '\0' != credential_id[ 0 ] )
+        ++count;
     if( have_history )
     {
         count += 10U;
@@ -1283,6 +1326,36 @@ static void draw_bssid_detail( void )
         char activity[ 8 ];
         format_bssid_activity( ap, activity );
         snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "STATE: %s", activity );
+    }
+
+    const char *credential_id =
+        have_history ? history.credential_id : ( NULL != ap ? ap->credential_id : "" );
+    if( NULL != credential_id && '\0' != credential_id[ 0 ] )
+    {
+        const hotspotter_network_profile_t *profile =
+            profile_service_find( detail_ssid, detail_auth_mode );
+        size_t credential_number = 0U;
+        if( NULL != profile )
+        {
+            for( size_t index = 0U; index < profile->credential_count; ++index )
+            {
+                const hotspotter_network_credential_t *credential =
+                    profile_service_credential_at( profile, index );
+                if( NULL != credential && 0 == strcmp( credential->id, credential_id ) )
+                {
+                    credential_number = index + 1U;
+                    break;
+                }
+            }
+        }
+
+        if( 0U < credential_number )
+            snprintf( lines[ count++ ],
+                      sizeof( lines[ 0 ] ),
+                      "CREDENTIAL: #%u",
+                      (unsigned)credential_number );
+        else
+            snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "CREDENTIAL: known" );
     }
 
     if( have_history )
@@ -1469,11 +1542,20 @@ static void draw_wifi_detail( void )
         204,
         102,
         28,
-        has_credentials ? "CREDENTIALS" : "ADD CREDS",
+        has_credentials ? "CREDS" : "ADD CREDS",
         has_credentials || can_add_credentials,
+    };
+    const ui_button_t try_ssid = {
+        204,
+        204,
+        106,
+        28,
+        ap->characterization_pending ? "TRYING" : "TRY SSID",
+        !ap->characterization_pending && characterization_service_ssid_password_supported( ap ),
     };
     ui_button_draw( &back );
     ui_button_draw( &credentials );
+    ui_button_draw( &try_ssid );
 }
 
 static bool hotspot_distance_and_direction( const gps_snapshot_t *a_gps,
@@ -2412,9 +2494,52 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 
     if( credential_view_open )
     {
-        const ui_button_t close = { 92, 194, 136, 34, "CLOSE", true };
+        const characterization_ap_view_t *ap = selected_access_point();
+        const hotspotter_network_profile_t *profile = NULL != ap && '\0' != ap->profile_id[ 0 ]
+                                                          ? profile_service_get( ap->profile_id )
+                                                          : NULL;
+        const ui_button_t close = { 10, 204, 86, 28, "CLOSE", true };
+        const ui_button_t add = { 106,
+                                  204,
+                                  86,
+                                  28,
+                                  "ADD",
+                                  NULL != profile && profile->credential_count <
+                                                         HOTSPOTTER_PROFILE_CREDENTIAL_MAX_COUNT };
+        const ui_button_t try_ssid = {
+            202,
+            204,
+            108,
+            28,
+            "TRY SSID",
+            NULL != ap && !ap->characterization_pending &&
+                characterization_service_ssid_password_supported( ap ),
+        };
+
         if( ui_button_hit( &close, a_x, a_y ) )
             close_credential_view();
+        else if( NULL != ap && ui_button_hit( &add, a_x, a_y ) )
+        {
+            close_credential_view();
+            begin_credential_editor( ap );
+        }
+        else if( NULL != ap && ui_button_hit( &try_ssid, a_x, a_y ) )
+        {
+            close_credential_view();
+            (void)characterization_service_request_ssid_password( ap->bssid );
+        }
+        else if( NULL != ap && NULL != profile && a_y >= 96 &&
+                 a_y < 96 + profile->credential_count * 22U )
+        {
+            const size_t index = ( a_y - 96 ) / 22U;
+            const hotspotter_network_credential_t *credential =
+                profile_service_credential_at( profile, index );
+            if( NULL != credential )
+            {
+                close_credential_view();
+                (void)characterization_service_request_credential( ap->bssid, credential->id );
+            }
+        }
         return;
     }
 
@@ -2457,8 +2582,17 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             204,
             102,
             28,
-            has_credentials ? "CREDENTIALS" : "ADD CREDS",
+            has_credentials ? "CREDS" : "ADD CREDS",
             has_credentials || can_add_credentials,
+        };
+        const ui_button_t try_ssid = {
+            204,
+            204,
+            106,
+            28,
+            NULL != ap && ap->characterization_pending ? "TRYING" : "TRY SSID",
+            NULL != ap && !ap->characterization_pending &&
+                characterization_service_ssid_password_supported( ap ),
         };
         if( ui_button_hit( &back, a_x, a_y ) )
         {
@@ -2472,6 +2606,8 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             else
                 begin_credential_editor( ap );
         }
+        else if( NULL != ap && ui_button_hit( &try_ssid, a_x, a_y ) )
+            (void)characterization_service_request_ssid_password( ap->bssid );
         else if( NULL != ap && a_y >= WIFI_DETAIL_LIST_TOP && a_y < WIFI_DETAIL_LIST_BOTTOM )
         {
             const size_t row = ( a_y - WIFI_DETAIL_LIST_TOP ) / WIFI_DETAIL_ROW_HEIGHT;

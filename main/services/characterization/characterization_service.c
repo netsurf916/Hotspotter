@@ -38,6 +38,7 @@
 #define LOCATION_BACKFILL_INTERVAL_US 250000LL
 #define CHARACTERIZATION_INITIAL_CAPACITY 32U
 #define HISTORY_PENDING_INITIAL_CAPACITY 8U
+#define WPA_PASSPHRASE_MIN_LENGTH 8U
 
 typedef struct
 {
@@ -64,6 +65,7 @@ typedef struct
     uint8_t status;
     int8_t rssi_dbm;
     characterization_network_config_t network;
+    char credential_id[ HOTSPOTTER_CREDENTIAL_ID_MAX_LENGTH + 1U ];
     int64_t validated_at;
     bool location_valid;
     double latitude_deg;
@@ -96,6 +98,11 @@ static bool probe_started;
 static bool probe_invalidated;
 static bool manual_request_pending;
 static uint8_t manual_bssid[ 6 ];
+static char manual_credential_id[ HOTSPOTTER_CREDENTIAL_ID_MAX_LENGTH + 1U ];
+static bool manual_try_ssid_password;
+static char active_credential_id[ HOTSPOTTER_CREDENTIAL_ID_MAX_LENGTH + 1U ];
+static bool active_try_ssid_password;
+static char active_transient_password[ HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH + 1U ];
 
 static const char *security_label( wifi_auth_mode_t a_mode )
 {
@@ -122,6 +129,23 @@ static const char *security_label( wifi_auth_mode_t a_mode )
 static bool is_open( wifi_auth_mode_t a_mode )
 {
     return WIFI_AUTH_OPEN == a_mode;
+}
+
+static bool personal_password_mode( wifi_auth_mode_t a_mode )
+{
+    return WIFI_AUTH_WPA_PSK == a_mode || WIFI_AUTH_WPA2_PSK == a_mode ||
+           WIFI_AUTH_WPA_WPA2_PSK == a_mode || WIFI_AUTH_WPA3_PSK == a_mode ||
+           WIFI_AUTH_WPA2_WPA3_PSK == a_mode;
+}
+
+bool characterization_service_ssid_password_supported( const characterization_ap_view_t *a_view )
+{
+    if( NULL == a_view || !a_view->currently_observed ||
+        !personal_password_mode( a_view->auth_mode ) )
+        return false;
+
+    const size_t length = strnlen( a_view->ssid, HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U );
+    return length >= WPA_PASSPHRASE_MIN_LENGTH && length <= HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH;
 }
 
 static bool grow_capacity( size_t a_current, size_t a_required, size_t *a_capacity )
@@ -343,6 +367,7 @@ static void update_observation( characterization_entry_t *a_entry,
         view->captive_portal = false;
         view->characterization_queued = false;
         view->characterization_pending = false;
+        memset( view->credential_id, 0, sizeof( view->credential_id ) );
         reset_session_attempt_state( a_entry );
         a_entry->history_checked = false;
         a_entry->history_location_done = false;
@@ -373,6 +398,10 @@ static void update_observation( characterization_entry_t *a_entry,
             view->status = (characterization_status_t)historical.status;
             view->characterized = true;
             view->captive_portal = false;
+            snprintf( view->credential_id,
+                      sizeof( view->credential_id ),
+                      "%s",
+                      historical.credential_id );
         }
     }
 
@@ -568,19 +597,62 @@ static characterization_entry_t *find_next_queued_entry( void )
     return selected;
 }
 
-static esp_err_t start_request( characterization_entry_t *a_entry, bool a_manual )
+static esp_err_t start_request( characterization_entry_t *a_entry,
+                                bool a_manual,
+                                const char *a_credential_id,
+                                bool a_try_ssid_password )
 {
-    if( NULL == a_entry || !a_entry->present || !a_entry->view.eligible )
+    if( NULL == a_entry || !a_entry->present )
+        return ESP_ERR_INVALID_STATE;
+    if( !a_try_ssid_password && !a_entry->view.eligible )
         return ESP_ERR_INVALID_STATE;
     if( !a_manual && !automatic_attempt_eligible( a_entry ) )
         return ESP_ERR_INVALID_STATE;
     if( active_request || connectivity_probe_active() )
         return ESP_ERR_INVALID_STATE;
 
-    const esp_err_t result = connectivity_service_request_target(
-        CONNECTIVITY_CLIENT_CHARACTERIZATION, a_entry->view.bssid );
+    const hotspotter_network_credential_t *credential = NULL;
+    const hotspotter_network_profile_t *profile = NULL;
+    const char *password = "";
+
+    if( a_try_ssid_password )
+    {
+        if( !characterization_service_ssid_password_supported( &a_entry->view ) )
+            return ESP_ERR_INVALID_STATE;
+        password = a_entry->view.ssid;
+    }
+    else if( !is_open( a_entry->view.auth_mode ) )
+    {
+        profile = profile_service_get( a_entry->view.profile_id );
+        if( NULL == profile )
+            return ESP_ERR_NOT_FOUND;
+
+        if( NULL != a_credential_id && '\0' != a_credential_id[ 0 ] )
+            credential = profile_service_credential_find( profile, a_credential_id );
+        if( NULL == credential && '\0' != a_entry->view.credential_id[ 0 ] )
+            credential = profile_service_credential_find( profile, a_entry->view.credential_id );
+        if( NULL == credential )
+            credential = profile_service_credential_at( profile, 0U );
+        if( NULL == credential )
+            return ESP_ERR_NOT_FOUND;
+        password = credential->password;
+    }
+
+    const esp_err_t result = connectivity_service_request_target_password(
+        CONNECTIVITY_CLIENT_CHARACTERIZATION, a_entry->view.bssid, password );
     if( ESP_OK != result )
         return result;
+
+    memset( active_credential_id, 0, sizeof( active_credential_id ) );
+    memset( active_transient_password, 0, sizeof( active_transient_password ) );
+    active_try_ssid_password = a_try_ssid_password;
+    if( NULL != credential )
+        snprintf( active_credential_id, sizeof( active_credential_id ), "%s", credential->id );
+    if( a_try_ssid_password )
+        snprintf( active_transient_password,
+                  sizeof( active_transient_password ),
+                  "%s",
+                  a_entry->view.ssid );
 
     active_request = true;
     active_request_manual = a_manual;
@@ -617,6 +689,7 @@ static esp_err_t write_history_snapshot( const pending_history_write_t *a_write 
                                             a_write->status,
                                             a_write->rssi_dbm,
                                             &a_write->network,
+                                            a_write->credential_id,
                                             a_write->validated_at,
                                             a_write->location_valid,
                                             a_write->latitude_deg,
@@ -662,6 +735,7 @@ static void persist_characterization( const characterization_ap_view_t *a_view,
     write.status = (uint8_t)a_view->status;
     write.rssi_dbm = a_view->rssi_dbm;
     write.network = *a_network;
+    snprintf( write.credential_id, sizeof( write.credential_id ), "%s", a_view->credential_id );
 
     time_t epoch = 0;
     write.validated_at = time_service_get( &epoch ) ? (int64_t)epoch : 0LL;
@@ -726,6 +800,9 @@ static void finish_active_request( characterization_ap_view_t *a_view )
     probe_started = false;
     probe_invalidated = false;
     memset( active_bssid, 0, sizeof( active_bssid ) );
+    memset( active_credential_id, 0, sizeof( active_credential_id ) );
+    memset( active_transient_password, 0, sizeof( active_transient_password ) );
+    active_try_ssid_password = false;
     rebuild_order();
     ++model_generation;
 }
@@ -840,6 +917,30 @@ static void poll_active_request( void )
 
     if( CONNECTIVITY_CONNECTED != connectivity.state )
         return;
+
+    if( active_try_ssid_password )
+    {
+        const hotspotter_network_profile_t *profile = NULL;
+        const hotspotter_network_credential_t *credential = NULL;
+        const esp_err_t save_result = profile_service_save_credential(
+            view->ssid, view->auth_mode, active_transient_password, &profile, &credential );
+        if( ESP_OK != save_result || NULL == profile || NULL == credential )
+        {
+            ESP_LOGE( TAG,
+                      "failed to persist authenticated transient credential: %s",
+                      esp_err_to_name( save_result ) );
+            finish_active_request( view );
+            return;
+        }
+
+        characterization_service_profiles_changed();
+        snprintf( active_credential_id, sizeof( active_credential_id ), "%s", credential->id );
+        snprintf( view->credential_id, sizeof( view->credential_id ), "%s", credential->id );
+        memset( active_transient_password, 0, sizeof( active_transient_password ) );
+        active_try_ssid_password = false;
+    }
+    else if( '\0' != active_credential_id[ 0 ] )
+        snprintf( view->credential_id, sizeof( view->credential_id ), "%s", active_credential_id );
 
     if( !probe_started )
     {
@@ -989,6 +1090,11 @@ esp_err_t characterization_service_init( void )
     memset( active_bssid, 0, sizeof( active_bssid ) );
     manual_request_pending = false;
     memset( manual_bssid, 0, sizeof( manual_bssid ) );
+    memset( manual_credential_id, 0, sizeof( manual_credential_id ) );
+    manual_try_ssid_password = false;
+    memset( active_credential_id, 0, sizeof( active_credential_id ) );
+    active_try_ssid_password = false;
+    memset( active_transient_password, 0, sizeof( active_transient_password ) );
     (void)characterization_history_init();
     initialized = true;
 
@@ -1020,17 +1126,23 @@ void characterization_service_poll( void )
         manual_request_pending )
     {
         characterization_entry_t *entry = find_entry( manual_bssid );
-        if( NULL == entry || !entry->present || !entry->view.eligible )
+        if( NULL == entry || !entry->present ||
+            ( !manual_try_ssid_password && !entry->view.eligible ) )
         {
             if( NULL != entry )
                 entry->view.characterization_queued = automatic_attempt_eligible( entry );
             manual_request_pending = false;
             memset( manual_bssid, 0, sizeof( manual_bssid ) );
+            memset( manual_credential_id, 0, sizeof( manual_credential_id ) );
+            manual_try_ssid_password = false;
         }
-        else if( ESP_OK == start_request( entry, true ) )
+        else if( ESP_OK ==
+                 start_request( entry, true, manual_credential_id, manual_try_ssid_password ) )
         {
             manual_request_pending = false;
             memset( manual_bssid, 0, sizeof( manual_bssid ) );
+            memset( manual_credential_id, 0, sizeof( manual_credential_id ) );
+            manual_try_ssid_password = false;
             refresh_activity_state();
             return;
         }
@@ -1042,7 +1154,7 @@ void characterization_service_poll( void )
         characterization_entry_t *next = find_next_queued_entry();
         if( NULL != next )
         {
-            (void)start_request( next, false );
+            (void)start_request( next, false, NULL, false );
             refresh_activity_state();
             return;
         }
@@ -1114,7 +1226,8 @@ void characterization_service_profiles_changed( void )
     ++model_generation;
 }
 
-esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
+static esp_err_t
+request_manual( const uint8_t a_bssid[ 6 ], const char *a_credential_id, bool a_try_ssid_password )
 {
     if( !initialized || NULL == a_bssid )
         return ESP_ERR_INVALID_ARG;
@@ -1122,12 +1235,20 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
     characterization_entry_t *entry = find_entry( a_bssid );
     if( NULL == entry || !entry->present )
         return ESP_ERR_NOT_FOUND;
-    if( !entry->view.eligible )
+    if( a_try_ssid_password )
+    {
+        if( !characterization_service_ssid_password_supported( &entry->view ) )
+            return ESP_ERR_INVALID_STATE;
+    }
+    else if( !entry->view.eligible )
         return ESP_ERR_INVALID_STATE;
 
     if( active_request || connectivity_probe_active() )
     {
-        if( 0 == memcmp( active_bssid, a_bssid, sizeof( active_bssid ) ) )
+        const bool same_active_bssid = 0 == memcmp( active_bssid, a_bssid, sizeof( active_bssid ) );
+        const bool credential_specific =
+            a_try_ssid_password || ( NULL != a_credential_id && '\0' != a_credential_id[ 0 ] );
+        if( same_active_bssid && !credential_specific )
             return ESP_OK;
 
         if( manual_request_pending && 0 != memcmp( manual_bssid, a_bssid, sizeof( manual_bssid ) ) )
@@ -1139,11 +1260,34 @@ esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
 
         manual_request_pending = true;
         memcpy( manual_bssid, a_bssid, sizeof( manual_bssid ) );
+        snprintf( manual_credential_id,
+                  sizeof( manual_credential_id ),
+                  "%s",
+                  NULL != a_credential_id ? a_credential_id : "" );
+        manual_try_ssid_password = a_try_ssid_password;
         entry->view.characterization_queued = true;
         return ESP_OK;
     }
 
-    return start_request( entry, true );
+    return start_request( entry, true, a_credential_id, a_try_ssid_password );
+}
+
+esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )
+{
+    return request_manual( a_bssid, NULL, false );
+}
+
+esp_err_t characterization_service_request_credential( const uint8_t a_bssid[ 6 ],
+                                                       const char *a_credential_id )
+{
+    if( NULL == a_credential_id || '\0' == a_credential_id[ 0 ] )
+        return ESP_ERR_INVALID_ARG;
+    return request_manual( a_bssid, a_credential_id, false );
+}
+
+esp_err_t characterization_service_request_ssid_password( const uint8_t a_bssid[ 6 ] )
+{
+    return request_manual( a_bssid, NULL, true );
 }
 
 bool characterization_service_busy( void )

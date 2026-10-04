@@ -21,6 +21,10 @@ static bool characterization_visible;
 static bool characterization_target_valid;
 static uint8_t characterization_bssid[ 6 ];
 static bool association_started;
+static bool characterization_password_valid;
+static bool characterization_password_requires_association;
+static bool characterization_reassociation_disconnect_pending;
+static char characterization_password[ HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH + 1U ];
 
 static int client_priority( connectivity_client_t a_client )
 {
@@ -111,13 +115,20 @@ static void select_status_target( const characterization_ap_view_t *a_target )
         reset_association_attempt();
 }
 
-static esp_err_t resolve_password( const characterization_ap_view_t *a_target,
+static esp_err_t resolve_password( connectivity_client_t a_client,
+                                   const characterization_ap_view_t *a_target,
                                    const char **a_password )
 {
     if( NULL == a_target || NULL == a_password )
         return ESP_ERR_INVALID_ARG;
 
     *a_password = "";
+    if( CONNECTIVITY_CLIENT_CHARACTERIZATION == a_client && characterization_password_valid )
+    {
+        *a_password = characterization_password;
+        return ESP_OK;
+    }
+
     if( '\0' == a_target->profile_id[ 0 ] )
         return ESP_OK;
 
@@ -125,7 +136,15 @@ static esp_err_t resolve_password( const characterization_ap_view_t *a_target,
     if( NULL == profile )
         return ESP_ERR_NOT_FOUND;
 
-    *a_password = profile->password;
+    const hotspotter_network_credential_t *credential = NULL;
+    if( '\0' != a_target->credential_id[ 0 ] )
+        credential = profile_service_credential_find( profile, a_target->credential_id );
+    if( NULL == credential )
+        credential = profile_service_credential_at( profile, 0U );
+    if( NULL == credential )
+        return ESP_ERR_NOT_FOUND;
+
+    *a_password = credential->password;
     return ESP_OK;
 }
 
@@ -140,6 +159,20 @@ static void drive_target_connection( connectivity_client_t a_client,
         0 == memcmp( a_wifi->bssid, a_target->bssid, sizeof( a_wifi->bssid ) ) &&
         0 == strncmp( a_wifi->ssid, a_target->ssid, sizeof( a_wifi->ssid ) ) )
     {
+        if( CONNECTIVITY_CLIENT_CHARACTERIZATION == a_client &&
+            characterization_password_requires_association )
+        {
+            status.state = CONNECTIVITY_CONNECTING;
+            status.error = ESP_OK;
+            if( !characterization_reassociation_disconnect_pending )
+            {
+                reset_association_attempt();
+                status.error = wifi_service_disconnect();
+                characterization_reassociation_disconnect_pending = ESP_OK == status.error;
+            }
+            return;
+        }
+
         status.state = CONNECTIVITY_CONNECTED;
         status.error = ESP_OK;
         return;
@@ -168,7 +201,7 @@ static void drive_target_connection( connectivity_client_t a_client,
     }
 
     const char *password = "";
-    const esp_err_t profile_result = resolve_password( a_target, &password );
+    const esp_err_t profile_result = resolve_password( a_client, a_target, &password );
     if( ESP_OK != profile_result )
     {
         status.state = CONNECTIVITY_FAILED;
@@ -177,6 +210,11 @@ static void drive_target_connection( connectivity_client_t a_client,
     }
 
     association_started = true;
+    if( CONNECTIVITY_CLIENT_CHARACTERIZATION == a_client && characterization_password_valid )
+    {
+        characterization_password_requires_association = false;
+        characterization_reassociation_disconnect_pending = false;
+    }
     status.state = CONNECTIVITY_CONNECTING;
     status.error =
         wifi_service_connect( a_target->ssid, a_target->bssid, password, a_target->auth_mode );
@@ -188,6 +226,10 @@ esp_err_t connectivity_service_init( void )
 {
     memset( &status, 0, sizeof( status ) );
     memset( characterization_bssid, 0, sizeof( characterization_bssid ) );
+    memset( characterization_password, 0, sizeof( characterization_password ) );
+    characterization_password_valid = false;
+    characterization_password_requires_association = false;
+    characterization_reassociation_disconnect_pending = false;
     status.state = CONNECTIVITY_IDLE;
     reset_association_attempt();
     return ESP_OK;
@@ -261,6 +303,24 @@ esp_err_t connectivity_service_request_target( connectivity_client_t a_client,
     return ESP_OK;
 }
 
+esp_err_t connectivity_service_request_target_password( connectivity_client_t a_client,
+                                                        const uint8_t a_bssid[ 6 ],
+                                                        const char *a_password )
+{
+    if( CONNECTIVITY_CLIENT_CHARACTERIZATION != a_client || NULL == a_bssid || NULL == a_password )
+        return ESP_ERR_INVALID_ARG;
+
+    const size_t length = strnlen( a_password, HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH + 1U );
+    if( length > HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH )
+        return ESP_ERR_INVALID_SIZE;
+
+    snprintf( characterization_password, sizeof( characterization_password ), "%s", a_password );
+    characterization_password_valid = true;
+    characterization_password_requires_association = true;
+    characterization_reassociation_disconnect_pending = false;
+    return connectivity_service_request_target( a_client, a_bssid );
+}
+
 void connectivity_service_set_visible( connectivity_client_t a_client, bool a_visible )
 {
     if( CONNECTIVITY_CLIENT_UPDATE == a_client )
@@ -280,6 +340,10 @@ void connectivity_service_release( connectivity_client_t a_client )
         characterization_requested = false;
         characterization_target_valid = false;
         memset( characterization_bssid, 0, sizeof( characterization_bssid ) );
+        memset( characterization_password, 0, sizeof( characterization_password ) );
+        characterization_password_valid = false;
+        characterization_password_requires_association = false;
+        characterization_reassociation_disconnect_pending = false;
     }
 
     reset_association_attempt();

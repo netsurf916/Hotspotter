@@ -47,9 +47,15 @@ Grouping remains presentation-only: the characterization service continues to ow
 
 ## Credentials
 
-A secured observed network without a matching profile can open the credential editor. Password entry uses the T-Deck keyboard. Profiles are stored in internal LittleFS through `profile_service` and currently contain a stable ID, SSID, security mode, password, and user-added flag.
+A secured observed network without a matching profile can open the credential editor. Password entry uses the T-Deck keyboard. Profiles are stored in internal LittleFS through `profile_service` and contain a stable profile ID, SSID, security mode, user-added flag, and up to four credentials with stable credential IDs.
 
-The current profile service is bounded to 32 profiles. Profile passwords are serialized as plaintext JSON inside the internal LittleFS record (flash encryption is not enabled by this project baseline), and the credential-view screen displays the stored password on the device. Credentials are not written into the SD characterization journal or normal logs.
+Adding a credential deduplicates an identical saved password and otherwise appends it without replacing earlier credentials. After saving, Hotspotter explicitly tests that exact credential against the selected BSSID. The credential view lists the saved credentials for the logical SSID/security profile; tapping one explicitly tests that credential. A `*` marks the credential currently known to have worked for the representative BSSID.
+
+Successful BSSID characterization retains only the stable credential ID as evidence in SD history. The password remains profile-owned secret material in internal LittleFS. Automatic characterization prefers the BSSID's known-good credential when one is available and otherwise uses the first saved credential; it does not cycle automatically through every saved credential.
+
+For supported personal WPA-family networks, **TRY SSID** is an explicit user action that treats the currently observed SSID as a transient passphrase candidate. It is offered only when the SSID length is valid for a WPA passphrase. The candidate is not stored before testing; once association/DHCP succeeds it is deduplicated/appended to the profile and becomes the BSSID's known-good credential. A failed attempt leaves persistent profile state unchanged.
+
+The current profile service is bounded to 32 profiles and four credentials per profile. Profile passwords are serialized as plaintext JSON inside the internal LittleFS record (flash encryption is not enabled by this project baseline), and the credential-view screen displays stored passwords on the device. Credentials themselves are not written into the SD characterization journal or normal logs.
 
 ## Current limitations
 

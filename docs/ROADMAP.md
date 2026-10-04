@@ -63,6 +63,8 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - [x] Credential storage in internal LittleFS.
 - [ ] Add stable profile references to SD-side network/history schema if the product needs that relationship.
 - [x] Credential entry UI for actively observed secured APs.
+- [x] Support bounded multi-credential-per-SSID profiles, BSSID known-good credential evidence, and explicit TRY SSID experiments for travel environments where unrelated networks reuse the same SSID/security; see [Multi-credential network profiles](MULTI_CREDENTIAL_PROFILES.md).
+- [ ] Re-evaluate credential-count limits and automatic-versus-explicit fallback policy after real-world travel use.
 - [ ] Known/trusted/profile badges.
 - [ ] TLS expectation model, preferably SPKI/public-key identity where appropriate.
 - [x] GPS UTC bootstrap/reference through the shared time service.
@@ -124,7 +126,7 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - LAN host discovery.
 - Port scanning.
 - Subnet enumeration.
-- Automated probing of secured networks without user-supplied credentials.
+- Automated credential guessing against secured networks without explicit user authorization.
 - Continuous periodic recharacterization of stable green/yellow APs.
 - Treating SSID as a secure identity.
 - Treating historical green/yellow as proof of current availability without freshness context.

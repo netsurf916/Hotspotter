@@ -16,12 +16,14 @@
 
 #define CHARACTERIZATION_PUBLIC_IP_MAX_LENGTH 45U
 #define CHARACTERIZATION_CLOUDFLARE_COLO_MAX_LENGTH 15U
+#define CHARACTERIZATION_CREDENTIAL_ID_MAX_LENGTH 31U
 
 typedef struct
 {
     bool found;
     uint8_t status;
     int64_t validated_at;
+    char credential_id[ CHARACTERIZATION_CREDENTIAL_ID_MAX_LENGTH + 1U ];
 } characterization_history_snapshot_t;
 
 typedef struct
@@ -34,6 +36,7 @@ typedef struct
     int64_t last_seen;
     uint32_t success_count;
     int8_t rssi_last;
+    char credential_id[ CHARACTERIZATION_CREDENTIAL_ID_MAX_LENGTH + 1U ];
     char public_ip[ CHARACTERIZATION_PUBLIC_IP_MAX_LENGTH + 1U ];
     char cloudflare_colo[ CHARACTERIZATION_CLOUDFLARE_COLO_MAX_LENGTH + 1U ];
     bool location_valid;
@@ -84,6 +87,7 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
                                            uint8_t a_status,
                                            int8_t a_rssi_dbm,
                                            const characterization_network_config_t *a_network,
+                                           const char *a_credential_id,
                                            int64_t a_validated_at,
                                            bool a_location_valid,
                                            double a_latitude_deg,

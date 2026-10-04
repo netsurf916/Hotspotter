@@ -112,6 +112,7 @@ static void apply_record( const uint8_t a_bssid[ 6 ],
                           uint8_t a_status,
                           int8_t a_rssi_dbm,
                           const characterization_network_config_t *a_network,
+                          const char *a_credential_id,
                           int64_t a_validated_at,
                           bool a_location_valid,
                           double a_latitude_deg,
@@ -133,6 +134,7 @@ static void apply_record( const uint8_t a_bssid[ 6 ],
         row->entry.validated_at = 0LL;
         row->entry.success_count = 0U;
         row->entry.rssi_last = 0;
+        memset( row->entry.credential_id, 0, sizeof( row->entry.credential_id ) );
         row->latitude_sum = 0.0;
         row->longitude_sum = 0.0;
         row->geo_count = 0U;
@@ -150,6 +152,10 @@ static void apply_record( const uint8_t a_bssid[ 6 ],
     row->entry.last_seen = a_validated_at;
     ++row->entry.success_count;
     row->entry.rssi_last = a_rssi_dbm;
+    snprintf( row->entry.credential_id,
+              sizeof( row->entry.credential_id ),
+              "%s",
+              NULL != a_credential_id ? a_credential_id : "" );
     snprintf( row->entry.public_ip, sizeof( row->entry.public_ip ), "%s", a_network->public_ip );
     snprintf( row->entry.cloudflare_colo,
               sizeof( row->entry.cloudflare_colo ),
@@ -319,12 +325,19 @@ static bool replay_line( const char *a_line )
             json_number( location, "longitude_deg", &longitude ) )
             location_valid = true;
 
+        const cJSON *credential_id = cJSON_GetObjectItemCaseSensitive( root, "credential_id" );
+        const char *credential_id_text =
+            cJSON_IsString( credential_id ) && NULL != credential_id->valuestring
+                ? credential_id->valuestring
+                : "";
+
         apply_record( bssid,
                       ssid_item->valuestring,
                       (wifi_auth_mode_t)(int)auth_mode,
                       (uint8_t)status,
                       (int8_t)rssi_dbm,
                       &config,
+                      credential_id_text,
                       (int64_t)validated_at,
                       location_valid,
                       latitude,
@@ -460,6 +473,7 @@ static esp_err_t append_record_locked( const uint8_t a_bssid[ 6 ],
                                        uint8_t a_status,
                                        int8_t a_rssi_dbm,
                                        const characterization_network_config_t *a_network,
+                                       const char *a_credential_id,
                                        int64_t a_validated_at,
                                        bool a_location_valid,
                                        double a_latitude_deg,
@@ -493,6 +507,8 @@ static esp_err_t append_record_locked( const uint8_t a_bssid[ 6 ],
     cJSON_AddNumberToObject( root, "status", a_status );
     cJSON_AddNumberToObject( root, "rssi_dbm", a_rssi_dbm );
     cJSON_AddNumberToObject( root, "validated_at", (double)a_validated_at );
+    if( NULL != a_credential_id && '\0' != a_credential_id[ 0 ] )
+        cJSON_AddStringToObject( root, "credential_id", a_credential_id );
 
     cJSON_AddNumberToObject( network, "client_ip", a_network->client_ip );
     cJSON_AddNumberToObject( network, "netmask", a_network->netmask );
@@ -603,6 +619,10 @@ esp_err_t characterization_history_load( const uint8_t a_bssid[ 6 ],
     a_snapshot->found = true;
     a_snapshot->status = row->entry.status;
     a_snapshot->validated_at = row->entry.validated_at;
+    snprintf( a_snapshot->credential_id,
+              sizeof( a_snapshot->credential_id ),
+              "%s",
+              row->entry.credential_id );
     return ESP_OK;
 }
 
@@ -612,6 +632,7 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
                                            uint8_t a_status,
                                            int8_t a_rssi_dbm,
                                            const characterization_network_config_t *a_network,
+                                           const char *a_credential_id,
                                            int64_t a_validated_at,
                                            bool a_location_valid,
                                            double a_latitude_deg,
@@ -634,6 +655,7 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
                                    a_status,
                                    a_rssi_dbm,
                                    a_network,
+                                   a_credential_id,
                                    a_validated_at,
                                    a_location_valid,
                                    a_latitude_deg,
@@ -648,6 +670,7 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
                   a_status,
                   a_rssi_dbm,
                   a_network,
+                  a_credential_id,
                   a_validated_at,
                   a_location_valid,
                   a_latitude_deg,

@@ -9,7 +9,7 @@ An AP can be actively characterized only when:
 1. its SSID is known; and
 2. it is open, or Hotspotter has a matching user-supplied profile/credential for the SSID and security mode.
 
-A secured network without credentials is passively observed only. An unresolved hidden SSID is not eligible.
+A secured network without saved credentials is passively observed only for automatic characterization. An unresolved hidden SSID is not eligible. A user may explicitly invoke **TRY SSID** for a currently observed supported personal WPA-family network; that narrow request may attempt the SSID itself as a transient passphrase even though the AP is not otherwise credential-backed.
 
 ## Observation sessions
 
@@ -45,6 +45,8 @@ Among queued automatic candidates, stronger currently observed RSSI is the prima
 
 A new observation session clears failed-attempt RSSI gating and permits the first >= -80 dBm automatic attempt again.
 
+When a secured BSSID has multiple credentials available through its SSID/security profile, automatic characterization does **not** cycle through them. It prefers the credential ID previously known to work for that BSSID when available; otherwise it uses the profile's first credential. Alternate saved credentials are tested only through explicit user actions.
+
 ## Scan / characterization scheduling
 
 Hotspotter alternates passive observation and active characterization in bounded phases rather than allowing either activity to starve the other.
@@ -55,28 +57,21 @@ After each completed passive scan, Hotspotter refreshes observations/RSSI and en
 
 - the nominal characterization budget is **2.8 seconds**;
 - automatic candidates are selected from the freshly observed eligible queue;
-- the budget limits only when new automatic attempts may **start**; it never interrupts an attempt already in progress;
+- each individual automatic characterization attempt has a **2.8-second absolute maximum** for association, DHCP, and HTTPS viability;
 - if an attempt finishes before the nominal characterization budget expires, the next eligible candidate may begin immediately;
 - once the nominal characterization budget has expired, no additional automatic attempt is started;
-- an attempt already in progress when that budget expires is allowed to finish or reach its own workflow timeouts (see [Characterization sequence](#characterization-sequence)); and
+- an attempt already in progress when that budget expires is allowed to finish or reach its own 2.8-second timeout; and
 - after that attempt completes, Hotspotter immediately returns to a full passive scan.
 
-The characterization phase can therefore overrun its nominal 2.8-second budget by at most one attempt. This keeps the scan/characterization split roughly balanced and avoids mid-association or mid-probe preemption, while the per-attempt workflow timeouts bound how long passive scanning can be deferred.
+The characterization phase can therefore overrun its nominal 2.8-second budget by less than one attempt. This deliberately avoids mid-association preemption while bounding how long passive scanning can be deferred.
 
 ## Characterization sequence
 
 Each characterization attempt performs:
 
-1. authenticate/associate through the shared Wi-Fi/connectivity services, pinned to the target BSSID and refusing any security mode weaker than the one observed for it (WPA/WPA2 and WPA2/WPA3 transition networks accept WPA2);
+1. authenticate/associate through the shared Wi-Fi/connectivity services;
 2. complete DHCP/network configuration; and
 3. perform one certificate-validated HTTPS request to Cloudflare's `/cdn-cgi/trace` endpoint.
-
-Each attempt, automatic or manual, is bounded by workflow timeouts rather than by the scheduling budget:
-
-- **15 seconds** for association plus DHCP, measured from the start of the attempt (time spent while another connectivity client such as Updates holds the radio is not counted); reaching it ends the attempt as an association failure; and
-- **10 seconds** for the HTTPS viability request once DHCP has completed.
-
-Each finished attempt writes one diagnostic log line with the BSSID and its outcome (green, yellow with the HTTPS error/status, or the failure reason); SSIDs, credentials, and addresses are not logged.
 
 The sequence is intentionally bounded. Hotspotter does not enumerate LAN hosts, scan subnets, probe arbitrary local devices, or walk unrelated services.
 
@@ -85,7 +80,7 @@ The sequence is intentionally bounded. Hotspotter does not enumerate LAN hosts, 
 Green/yellow/red is domain state, not UI state.
 
 - **Green** — association/DHCP succeeded and the verified Cloudflare HTTPS request returned HTTP 200.
-- **Yellow** — association/DHCP succeeded but the verified HTTPS viability request did not pass, including the request failing to complete within its 10-second timeout.
+- **Yellow** — association/DHCP succeeded but the verified HTTPS viability request did not pass.
 - **Red / uncharacterized** — no usable successful characterization has been established for the AP.
 
 Yellow records a meaningful intermediate connectivity result, but the current baseline does not classify the specific cause as captive portal, DNS restriction, TLS mismatch, or another restriction.
@@ -119,9 +114,12 @@ A manual request:
 - bypasses the automatic -80 dBm floor and +4 dB retry gate;
 - does not bypass network eligibility;
 - does not preempt an already active characterization;
-- is bounded by the same association/DHCP and HTTPS workflow timeouts as automatic attempts;
 - is retained as the next manual request when another characterization is active; and
 - runs before the next automatic background attempt.
+
+The credential UI can also submit an explicit request with one exact saved credential. A successful association records that credential ID as the BSSID's known-good credential without changing the profile's other saved credentials.
+
+**TRY SSID** is a separate explicit request for supported personal WPA-family modes. The SSID is held only as a transient candidate until association/DHCP succeeds. At that point the candidate is deduplicated/appended to the profile and its stable credential ID becomes the BSSID's known-good credential before normal HTTPS characterization continues. If association fails, persistent profile state is unchanged.
 
 ## Failed recharacterization
 
@@ -145,7 +143,8 @@ The current journal preserves:
 - latest successful RSSI;
 - network-configuration epoch data (netmask, gateway, and DNS material, with client-IP churn excluded from material-change decisions);
 - the latest public egress IP reported by Cloudflare and Cloudflare serving-colo code when available; and
-- aggregate location samples captured when a successful characterization completes, plus at most one backfilled sample for a durable BSSID that has no location yet (for example, one characterized before GPS had a fix), taken from the first later observation of that BSSID with a valid GPS fix.
+- aggregate location samples captured when a successful characterization completes, plus at most one backfilled sample for a durable BSSID that has no location yet (for example, one characterized before GPS had a fix), taken from the first later observation of that BSSID with a valid GPS fix; and
+- the stable credential ID that authenticated successfully for the BSSID when applicable (never the password itself).
 
 A material SSID/security/network-configuration change resets validated status, validation time, success count, latest successful RSSI, and accumulated geographic state so stale usability or location evidence is not applied to materially changed network state. Public egress IP and Cloudflare colo are enrichment only: changes to either do **not** start a new network epoch.
 

@@ -57,6 +57,16 @@ esp_err_t connectivity_service_request( connectivity_client_t a_client );
 esp_err_t connectivity_service_request_target( connectivity_client_t a_client,
                                                const uint8_t a_bssid[ 6 ] );
 
+/**
+ * Request connectivity to one BSSID with an explicit transient password.
+ *
+ * Only the characterization client may use this path. The password is retained
+ * only until that client's request is released.
+ */
+esp_err_t connectivity_service_request_target_password( connectivity_client_t a_client,
+                                                        const uint8_t a_bssid[ 6 ],
+                                                        const char *a_password );
+
 /** Mark whether a consumer is currently visible/foreground. */
 void connectivity_service_set_visible( connectivity_client_t a_client, bool a_visible );
 

@@ -61,9 +61,9 @@ SSID/security grouping is a presentation projection only. The characterization s
 
 ### Network profile
 
-A **profile** represents configured/user-supplied knowledge, not observed evidence. The current profile record contains a stable ID, SSID, security mode, password, and whether the network was explicitly added by the user.
+A **profile** represents configured/user-supplied knowledge, not observed evidence. The current profile record contains a stable ID, SSID, security mode, whether the network was explicitly added by the user, and a bounded set of credentials. Each credential has its own stable ID and password.
 
-Credentials stay behind a credential/profile service. Characterization references profiles rather than owning secrets.
+Credentials stay behind the credential/profile service. Characterization references profiles and credential IDs rather than owning secrets. BSSID-specific characterization/history may retain the stable credential ID that most recently authenticated successfully; this is evidence used to prefer a credential for that radio, not part of BSSID identity.
 
 ## Characterization state versus attempts
 
@@ -76,9 +76,7 @@ An AP is eligible for active characterization when:
 - the network is open; or
 - an applicable profile supplies credentials.
 
-Unknown secured networks are observed passively but are not actively joined.
-
-Credential entry creates/updates a profile and can immediately make an observed AP eligible.
+Unknown secured networks are observed passively and are not automatically joined. Credential entry creates/updates a profile and can immediately make an observed AP eligible. The explicit **TRY SSID** action is a narrow user-authorized exception: for supported personal WPA-family modes, characterization may transiently try the SSID itself as the passphrase without first creating a profile. The candidate is persisted only after association/DHCP succeeds.
 
 ## Observation-session model
 
@@ -132,7 +130,7 @@ The journal is not a passive RF archive. A BSSID becomes durable after a meaning
 
 ### Geographic aggregation
 
-The current durable geographic aggregate is updated from valid GPS samples attached to successful green/yellow characterizations. When a durable BSSID has no location sample (for example, it was characterized before GPS had a fix), the characterization service backfills exactly one sample from the first later observation of that BSSID with a valid fix; the history adapter records it as a distinct `location` journal record and replays it into the same aggregate. Backfill writes are deferred from the observation path and rate-limited. The aggregate exposes a centroid for history presentation without storing every raw point.
+The current durable geographic aggregate is updated from valid GPS samples attached to successful green/yellow characterizations. It maintains accumulated location samples and exposes a centroid for history presentation without storing every raw point.
 
 ### Write behavior
 
@@ -174,8 +172,6 @@ Hotspotter targets one board profile: **LILYGO T-Deck Plus / ESP32-S3**.
 
 RFScout-style runtime board fingerprinting is not implemented or required for the single supported board. Fixed physical facts remain isolated behind the BSP.
 
-The display and SD card share one SPI host. The BSP owns a recursive whole-operation bus lock for that shared resource: the display service holds it for a complete frame update until its DMA completes, and the storage service holds it (through its storage I/O arbitration) for every SD filesystem/raw operation. This prevents an SD command from starting while display DMA still owns the bus. A display update that cannot obtain the bus within 250 ms skips that frame.
-
 Implemented reusable capabilities include the 320x240 display, GT911 touch with runtime recalibration, keyboard, trackball up/down navigation with center-hold global input lock, GPS/NMEA with GPS-fed UTC, Wi-Fi scanning/station association, SD storage, internal configuration storage, battery telemetry, and external PSRAM.
 
 ## Memory policy
@@ -184,7 +180,7 @@ The characterization working set, history runtime index, UI history/group arrays
 
 Internal RAM remains preferred for task stacks, driver/RTOS state, latency-sensitive state, DMA/peripheral-constrained buffers, and genuinely small fixed metadata. The current update service still retains a fixed 32 KiB catalog working copy plus its materialized build table as static service state, and cJSON uses its configured/default allocator rather than the owner-managed memory service; this is documented as a current limitation in [Updates](apps/UPDATES.md) and tracked for cleanup in [Roadmap](ROADMAP.md).
 
-Avoid large automatic stack objects. The main task, which runs UI rendering, characterization orchestration, and OTA catalog parsing, is configured with an 8 KiB stack. Public APIs make ownership/lifetime explicit.
+Avoid large automatic stack objects. Public APIs make ownership/lifetime explicit.
 
 ## UI boundary
 
@@ -287,7 +283,9 @@ LittleFS
      -> profile_service    owns profile schema and JSON serialization
 ```
 
-Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service`. Profiles are optional user data: an unreadable or incompatible profile record does not stop boot. `profile_service` preserves the raw record under a separate quarantine key, logs the failure without logging its contents, and starts with no profiles. Each profile has a stable profile ID, SSID, security mode, password, and user-added flag. Matching is currently performed against observed SSID/security; the SD characterization journal does not store a profile reference. Passwords/PSKs do not belong in the SD characterization history.
+Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service`. Profiles are optional user data: an unreadable or incompatible profile record does not stop boot; the raw record is preserved under a quarantine key and Hotspotter starts with no profiles. Profile schema version 2 stores a stable profile ID, SSID, security mode, user-added flag, and up to four stable-ID credential records. Schema version 1 profiles are migrated on load by converting the prior single password into the first credential. Matching is performed against observed SSID/security.
+
+Passwords/PSKs do not belong in the SD characterization history. Successful BSSID history may store only the stable credential ID that worked, allowing later characterization and connectivity consumers to prefer that credential without copying the secret onto removable media.
 
 ### SD card
 

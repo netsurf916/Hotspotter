@@ -55,21 +55,28 @@ After each completed passive scan, Hotspotter refreshes observations/RSSI and en
 
 - the nominal characterization budget is **2.8 seconds**;
 - automatic candidates are selected from the freshly observed eligible queue;
-- each individual automatic characterization attempt has a **2.8-second absolute maximum** for association, DHCP, and HTTPS viability;
+- the budget limits only when new automatic attempts may **start**; it never interrupts an attempt already in progress;
 - if an attempt finishes before the nominal characterization budget expires, the next eligible candidate may begin immediately;
 - once the nominal characterization budget has expired, no additional automatic attempt is started;
-- an attempt already in progress when that budget expires is allowed to finish or reach its own 2.8-second timeout; and
+- an attempt already in progress when that budget expires is allowed to finish or reach its own workflow timeouts (see [Characterization sequence](#characterization-sequence)); and
 - after that attempt completes, Hotspotter immediately returns to a full passive scan.
 
-The characterization phase can therefore overrun its nominal 2.8-second budget by less than one attempt. This deliberately avoids mid-association preemption while bounding how long passive scanning can be deferred.
+The characterization phase can therefore overrun its nominal 2.8-second budget by at most one attempt. This keeps the scan/characterization split roughly balanced and avoids mid-association or mid-probe preemption, while the per-attempt workflow timeouts bound how long passive scanning can be deferred.
 
 ## Characterization sequence
 
 Each characterization attempt performs:
 
-1. authenticate/associate through the shared Wi-Fi/connectivity services;
+1. authenticate/associate through the shared Wi-Fi/connectivity services, pinned to the target BSSID and refusing any security mode weaker than the one observed for it (WPA/WPA2 and WPA2/WPA3 transition networks accept WPA2);
 2. complete DHCP/network configuration; and
 3. perform one certificate-validated HTTPS request to Cloudflare's `/cdn-cgi/trace` endpoint.
+
+Each attempt, automatic or manual, is bounded by workflow timeouts rather than by the scheduling budget:
+
+- **15 seconds** for association plus DHCP, measured from the start of the attempt (time spent while another connectivity client such as Updates holds the radio is not counted); reaching it ends the attempt as an association failure; and
+- **10 seconds** for the HTTPS viability request once DHCP has completed.
+
+Each finished attempt writes one diagnostic log line with the BSSID and its outcome (green, yellow with the HTTPS error/status, or the failure reason); SSIDs, credentials, and addresses are not logged.
 
 The sequence is intentionally bounded. Hotspotter does not enumerate LAN hosts, scan subnets, probe arbitrary local devices, or walk unrelated services.
 
@@ -78,7 +85,7 @@ The sequence is intentionally bounded. Hotspotter does not enumerate LAN hosts, 
 Green/yellow/red is domain state, not UI state.
 
 - **Green** — association/DHCP succeeded and the verified Cloudflare HTTPS request returned HTTP 200.
-- **Yellow** — association/DHCP succeeded but the verified HTTPS viability request did not pass.
+- **Yellow** — association/DHCP succeeded but the verified HTTPS viability request did not pass, including the request failing to complete within its 10-second timeout.
 - **Red / uncharacterized** — no usable successful characterization has been established for the AP.
 
 Yellow records a meaningful intermediate connectivity result, but the current baseline does not classify the specific cause as captive portal, DNS restriction, TLS mismatch, or another restriction.
@@ -112,6 +119,7 @@ A manual request:
 - bypasses the automatic -80 dBm floor and +4 dB retry gate;
 - does not bypass network eligibility;
 - does not preempt an already active characterization;
+- is bounded by the same association/DHCP and HTTPS workflow timeouts as automatic attempts;
 - is retained as the next manual request when another characterization is active; and
 - runs before the next automatic background attempt.
 
@@ -137,7 +145,7 @@ The current journal preserves:
 - latest successful RSSI;
 - network-configuration epoch data (netmask, gateway, and DNS material, with client-IP churn excluded from material-change decisions);
 - the latest public egress IP reported by Cloudflare and Cloudflare serving-colo code when available; and
-- aggregate location samples captured when a successful characterization completes.
+- aggregate location samples captured when a successful characterization completes, plus at most one backfilled sample for a durable BSSID that has no location yet (for example, one characterized before GPS had a fix), taken from the first later observation of that BSSID with a valid GPS fix.
 
 A material SSID/security/network-configuration change resets validated status, validation time, success count, latest successful RSSI, and accumulated geographic state so stale usability or location evidence is not applied to materially changed network state. Public egress IP and Cloudflare colo are enrichment only: changes to either do **not** start a new network epoch.
 

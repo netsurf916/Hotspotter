@@ -167,6 +167,26 @@ static void apply_record( const uint8_t a_bssid[ 6 ],
     }
 }
 
+static history_row_t *
+find_matching_row( const uint8_t a_bssid[ 6 ], const char *a_ssid, wifi_auth_mode_t a_auth_mode )
+{
+    history_row_t *row = find_row( a_bssid );
+    if( NULL == row || 0 != strcmp( row->entry.ssid, a_ssid ) ||
+        row->entry.auth_mode != a_auth_mode )
+        return NULL;
+    return row;
+}
+
+static void apply_location( history_row_t *a_row, double a_latitude_deg, double a_longitude_deg )
+{
+    a_row->latitude_sum += a_latitude_deg;
+    a_row->longitude_sum += a_longitude_deg;
+    ++a_row->geo_count;
+    a_row->entry.location_valid = true;
+    a_row->entry.centroid_latitude_deg = a_row->latitude_sum / a_row->geo_count;
+    a_row->entry.centroid_longitude_deg = a_row->longitude_sum / a_row->geo_count;
+}
+
 static bool parse_bssid( const char *a_text, uint8_t a_bssid[ 6 ] )
 {
     if( NULL == a_text || NULL == a_bssid )
@@ -207,6 +227,38 @@ static bool replay_line( const char *a_line )
     const cJSON *bssid_item = cJSON_GetObjectItemCaseSensitive( root, "bssid" );
     const cJSON *ssid_item = cJSON_GetObjectItemCaseSensitive( root, "ssid" );
     const cJSON *network = cJSON_GetObjectItemCaseSensitive( root, "network" );
+
+    if( cJSON_IsString( type ) && 0 == strcmp( type->valuestring, "location" ) )
+    {
+        /* Location backfill for an earlier characterization captured without a GPS fix. */
+        double location_format = 0.0;
+        double location_auth_mode = 0.0;
+        double latitude = 0.0;
+        double longitude = 0.0;
+        uint8_t location_bssid[ 6 ] = { 0 };
+        const cJSON *location = cJSON_GetObjectItemCaseSensitive( root, "location" );
+        const bool location_valid =
+            json_number( root, "format", &location_format ) &&
+            (int)location_format == HISTORY_FORMAT_VERSION && cJSON_IsString( bssid_item ) &&
+            cJSON_IsString( ssid_item ) && json_number( root, "auth_mode", &location_auth_mode ) &&
+            cJSON_IsObject( location ) && json_number( location, "latitude_deg", &latitude ) &&
+            json_number( location, "longitude_deg", &longitude ) &&
+            parse_bssid( bssid_item->valuestring, location_bssid );
+        if( location_valid )
+        {
+            /*
+             * Only applies to the configuration epoch it was recorded against; a row whose
+             * identity changed since then has already reset its location state.
+             */
+            history_row_t *row = find_matching_row(
+                location_bssid, ssid_item->valuestring, (wifi_auth_mode_t)(int)location_auth_mode );
+            if( NULL != row )
+                apply_location( row, latitude, longitude );
+        }
+        cJSON_Delete( root );
+        return location_valid;
+    }
+
     double format = 0.0;
     double auth_mode = 0.0;
     double status = 0.0;
@@ -600,6 +652,82 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
                   a_location_valid,
                   a_latitude_deg,
                   a_longitude_deg );
+    return ESP_OK;
+}
+
+esp_err_t characterization_history_backfill_location( const uint8_t a_bssid[ 6 ],
+                                                      const char *a_ssid,
+                                                      wifi_auth_mode_t a_auth_mode,
+                                                      double a_latitude_deg,
+                                                      double a_longitude_deg )
+{
+    if( NULL == a_bssid || NULL == a_ssid || '\0' == a_ssid[ 0 ] )
+        return ESP_ERR_INVALID_ARG;
+
+    esp_err_t result = ensure_history_loaded();
+    if( ESP_OK != result )
+        return result;
+
+    history_row_t *row = find_matching_row( a_bssid, a_ssid, a_auth_mode );
+    if( NULL == row || ( 1U != row->entry.status && 2U != row->entry.status ) )
+        return ESP_ERR_NOT_FOUND;
+    if( row->entry.location_valid )
+        return ESP_OK;
+
+    char bssid[ 18 ];
+    snprintf( bssid,
+              sizeof( bssid ),
+              "%02X:%02X:%02X:%02X:%02X:%02X",
+              a_bssid[ 0 ],
+              a_bssid[ 1 ],
+              a_bssid[ 2 ],
+              a_bssid[ 3 ],
+              a_bssid[ 4 ],
+              a_bssid[ 5 ] );
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON *location = cJSON_CreateObject();
+    if( NULL == root || NULL == location )
+    {
+        cJSON_Delete( location );
+        cJSON_Delete( root );
+        return ESP_ERR_NO_MEM;
+    }
+    cJSON_AddNumberToObject( root, "format", HISTORY_FORMAT_VERSION );
+    cJSON_AddStringToObject( root, "type", "location" );
+    cJSON_AddStringToObject( root, "bssid", bssid );
+    cJSON_AddStringToObject( root, "ssid", a_ssid );
+    cJSON_AddNumberToObject( root, "auth_mode", (int)a_auth_mode );
+    cJSON_AddNumberToObject( location, "latitude_deg", a_latitude_deg );
+    cJSON_AddNumberToObject( location, "longitude_deg", a_longitude_deg );
+    cJSON_AddItemToObject( root, "location", location );
+
+    char *serialized = cJSON_PrintUnformatted( root );
+    cJSON_Delete( root );
+    if( NULL == serialized )
+        return ESP_ERR_NO_MEM;
+
+    if( !storage_io_acquire( STORAGE_WAIT_FOREVER ) )
+    {
+        cJSON_free( serialized );
+        return ESP_ERR_NO_MEM;
+    }
+    FILE *file = fopen( HISTORY_JOURNAL_PATH, "a" );
+    bool written = false;
+    if( NULL != file )
+    {
+        written = 0 <= fprintf( file, "%s\n", serialized ) && 0 == fflush( file ) &&
+                  0 == fsync( fileno( file ) );
+        fclose( file );
+    }
+    else
+        ESP_LOGE( TAG, "failed to append %s: errno=%d", HISTORY_JOURNAL_PATH, errno );
+    storage_io_release();
+    cJSON_free( serialized );
+    if( !written )
+        return ESP_FAIL;
+
+    apply_location( row, a_latitude_deg, a_longitude_deg );
     return ESP_OK;
 }
 

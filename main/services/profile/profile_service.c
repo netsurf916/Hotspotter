@@ -10,6 +10,7 @@
 #include "services/storage/persistent_store.h"
 
 #include "cJSON.h"
+#include "esp_log.h"
 #include "esp_random.h"
 
 #include <stdio.h>
@@ -17,11 +18,13 @@
 #include <string.h>
 
 #define PROFILE_STORE_KEY "profiles/networks"
+#define PROFILE_QUARANTINE_KEY "profiles/networks.corrupt"
 #define PROFILE_SCHEMA_VERSION 1
 #define PROFILE_MAX_COUNT 32U
 
 static hotspotter_network_profile_t profiles[ PROFILE_MAX_COUNT ];
 static size_t profile_count;
+static const char *TAG = "profile_service";
 
 static bool profile_matches( const hotspotter_network_profile_t *a_profile,
                              const char *a_ssid,
@@ -96,18 +99,26 @@ static esp_err_t load_profiles( void )
 
     serialized[ length ] = '\0';
     cJSON *root = cJSON_ParseWithLength( serialized, length );
-    free( serialized );
-    if( NULL == root )
-        return ESP_ERR_INVALID_RESPONSE;
-
     const cJSON *version = cJSON_GetObjectItemCaseSensitive( root, "version" );
     const cJSON *array = cJSON_GetObjectItemCaseSensitive( root, "profiles" );
-    if( !cJSON_IsNumber( version ) || PROFILE_SCHEMA_VERSION != version->valueint ||
+    if( NULL == root || !cJSON_IsNumber( version ) || PROFILE_SCHEMA_VERSION != version->valueint ||
         !cJSON_IsArray( array ) )
     {
+        /*
+         * Preserve the unreadable record for later inspection or recovery before the
+         * next save overwrites it, then continue with no profiles instead of failing boot.
+         */
+        const esp_err_t quarantine =
+            system_store_write( PROFILE_QUARANTINE_KEY, serialized, length );
+        ESP_LOGE( TAG,
+                  "stored network profiles unreadable; starting empty (copy %s: %s)",
+                  ESP_OK == quarantine ? "preserved" : "not preserved",
+                  esp_err_to_name( quarantine ) );
         cJSON_Delete( root );
+        free( serialized );
         return ESP_ERR_INVALID_RESPONSE;
     }
+    free( serialized );
 
     profile_count = 0U;
     const cJSON *item = NULL;
@@ -154,7 +165,20 @@ esp_err_t profile_service_init( void )
 {
     memset( profiles, 0, sizeof( profiles ) );
     profile_count = 0U;
-    return load_profiles();
+
+    /*
+     * Profiles are optional user data. A missing, unreadable, or incompatible record must
+     * never stop boot (platform_init treats a failure here as fatal), so degrade to an
+     * empty profile set and report the problem.
+     */
+    const esp_err_t result = load_profiles();
+    if( ESP_OK != result )
+    {
+        ESP_LOGE( TAG, "network profiles unavailable: %s", esp_err_to_name( result ) );
+        memset( profiles, 0, sizeof( profiles ) );
+        profile_count = 0U;
+    }
+    return ESP_OK;
 }
 
 esp_err_t profile_service_save( const char *a_ssid,
@@ -171,6 +195,10 @@ esp_err_t profile_service_save( const char *a_ssid,
     if( ssid_length > HOTSPOTTER_PROFILE_SSID_MAX_LENGTH ||
         password_length > HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH )
         return ESP_ERR_INVALID_SIZE;
+
+    const size_t previous_count = profile_count;
+    hotspotter_network_profile_t previous_profile;
+    memset( &previous_profile, 0, sizeof( previous_profile ) );
 
     hotspotter_network_profile_t *target = NULL;
     for( size_t index = 0U; index < profile_count; ++index )
@@ -190,6 +218,8 @@ esp_err_t profile_service_save( const char *a_ssid,
         memset( target, 0, sizeof( *target ) );
         generate_profile_id( target->id );
     }
+    else
+        previous_profile = *target;
 
     snprintf( target->ssid, sizeof( target->ssid ), "%s", a_ssid );
     target->auth_mode = a_auth_mode;
@@ -197,7 +227,21 @@ esp_err_t profile_service_save( const char *a_ssid,
     target->user_added = true;
 
     const esp_err_t result = persist_profiles();
-    if( ESP_OK == result && NULL != a_profile )
+    if( ESP_OK != result )
+    {
+        /* Keep memory consistent with what is actually stored. */
+        if( profile_count > previous_count )
+        {
+            memset( target, 0, sizeof( *target ) );
+            profile_count = previous_count;
+        }
+        else
+            *target = previous_profile;
+        memset( &previous_profile, 0, sizeof( previous_profile ) );
+        return result;
+    }
+    memset( &previous_profile, 0, sizeof( previous_profile ) );
+    if( NULL != a_profile )
         *a_profile = target;
     return result;
 }

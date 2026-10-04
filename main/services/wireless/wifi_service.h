@@ -62,8 +62,21 @@ size_t wifi_service_scan_count( void );
  * completed scan or service reinitialization.
  */
 const hotspotter_wifi_ap_t *wifi_service_scan_at( size_t a_index );
-esp_err_t
-wifi_service_connect( const char *a_ssid, const uint8_t a_bssid[ 6 ], const char *a_password );
+/**
+ * Join one network as a station.
+ *
+ * @param a_ssid      Network name (1..32 bytes).
+ * @param a_bssid     Optional BSSID to pin the association to one radio, or NULL.
+ * @param a_password  Passphrase, or NULL/"" for open networks.
+ * @param a_auth_mode Security mode the caller expects (as observed/configured). The station
+ *                    refuses to associate with anything weaker, so a pinned BSSID cannot be
+ *                    downgraded; transition modes accept their weaker member (e.g. WPA2/WPA3
+ *                    accepts WPA2).
+ */
+esp_err_t wifi_service_connect( const char *a_ssid,
+                                const uint8_t a_bssid[ 6 ],
+                                const char *a_password,
+                                wifi_auth_mode_t a_auth_mode );
 esp_err_t wifi_service_disconnect( void );
 void wifi_service_status( hotspotter_wifi_status_t *a_status );
 bool wifi_service_scan_active( void );

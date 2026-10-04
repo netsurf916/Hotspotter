@@ -37,7 +37,38 @@ static size_t scan_result_count;
 static hotspotter_wifi_status_t status;
 static bool initialized;
 static bool disconnect_requested;
+static bool sniffer_enabled;
 static esp_netif_t *station_netif;
+
+/*
+ * Hidden-SSID identity capture uses promiscuous management-frame reception during passive
+ * scans. Scans run back to back, so the sniffer stays enabled between them and is turned
+ * off only before station association; toggling it per scan only produced driver log noise.
+ * Called from the service's API task only (never from the Wi-Fi event task).
+ */
+static esp_err_t set_sniffer( bool a_enabled )
+{
+    if( sniffer_enabled == a_enabled )
+        return ESP_OK;
+
+    const esp_err_t result = esp_wifi_set_promiscuous( a_enabled );
+    if( ESP_OK == result )
+        sniffer_enabled = a_enabled;
+    return result;
+}
+
+static wifi_auth_mode_t minimum_auth_mode( wifi_auth_mode_t a_expected )
+{
+    switch( a_expected )
+    {
+        case WIFI_AUTH_WPA_WPA2_PSK:
+        case WIFI_AUTH_WPA2_WPA3_PSK:
+            /* Transition modes: accept the weaker member the AP also advertises. */
+            return WIFI_AUTH_WPA2_PSK;
+        default:
+            return a_expected;
+    }
+}
 
 static bool parse_probe_response_identity( const uint8_t *a_frame,
                                            size_t a_length,
@@ -206,7 +237,6 @@ static void wifi_event( void *a_arg, esp_event_base_t a_base, int32_t a_id, void
     {
         if( WIFI_EVENT_SCAN_DONE == a_id )
         {
-            (void)esp_wifi_set_promiscuous( false );
             capture_scan_results();
         }
         else if( WIFI_EVENT_STA_CONNECTED == a_id )
@@ -345,6 +375,7 @@ esp_err_t wifi_service_init( void )
         return result;
 
     hidden_identity_count = 0U;
+    sniffer_enabled = false;
     memset( &status, 0, sizeof( status ) );
     status.state = HOTSPOTTER_WIFI_IDLE;
     initialized = true;
@@ -377,7 +408,7 @@ esp_err_t wifi_service_passive_scan_start( void )
     };
 
     reset_hidden_identities();
-    esp_err_t result = esp_wifi_set_promiscuous( true );
+    esp_err_t result = set_sniffer( true );
     if( ESP_OK != result )
         return result;
 
@@ -385,7 +416,7 @@ esp_err_t wifi_service_passive_scan_start( void )
     result = esp_wifi_scan_start( &scan, false );
     if( ESP_OK != result )
     {
-        (void)esp_wifi_set_promiscuous( false );
+        (void)set_sniffer( false );
         set_state( HOTSPOTTER_WIFI_FAILED, result );
     }
     return result;
@@ -408,8 +439,10 @@ const hotspotter_wifi_ap_t *wifi_service_scan_at( size_t a_index )
     return result;
 }
 
-esp_err_t
-wifi_service_connect( const char *a_ssid, const uint8_t a_bssid[ 6 ], const char *a_password )
+esp_err_t wifi_service_connect( const char *a_ssid,
+                                const uint8_t a_bssid[ 6 ],
+                                const char *a_password,
+                                wifi_auth_mode_t a_auth_mode )
 {
     if( !initialized || NULL == a_ssid || '\0' == a_ssid[ 0 ] )
     {
@@ -427,7 +460,7 @@ wifi_service_connect( const char *a_ssid, const uint8_t a_bssid[ 6 ], const char
 
     memcpy( config.sta.ssid, a_ssid, ssid_length );
     memcpy( config.sta.password, password, password_length );
-    config.sta.threshold.authmode = WIFI_AUTH_OPEN;
+    config.sta.threshold.authmode = minimum_auth_mode( a_auth_mode );
     config.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
     if( NULL != a_bssid )
     {
@@ -435,7 +468,13 @@ wifi_service_connect( const char *a_ssid, const uint8_t a_bssid[ 6 ], const char
         memcpy( config.sta.bssid, a_bssid, sizeof( config.sta.bssid ) );
     }
 
-    esp_err_t result = esp_wifi_set_config( WIFI_IF_STA, &config );
+    esp_err_t result = set_sniffer( false );
+    if( ESP_OK != result )
+    {
+        return result;
+    }
+
+    result = esp_wifi_set_config( WIFI_IF_STA, &config );
     if( ESP_OK != result )
     {
         return result;

@@ -99,6 +99,13 @@ const characterization_ap_view_t *characterization_service_known_access_point_at
 const characterization_ap_view_t *
 characterization_service_known_access_point_find( const uint8_t a_bssid[ 6 ] );
 
+/**
+ * @brief Counter that changes whenever the retained AP set, ordering, or characterization
+ *        results change (new scan processed, request finished, profiles changed).
+ * @details Presentation code can rebuild derived lists only when this value changes.
+ */
+uint32_t characterization_service_generation( void );
+
 /** @brief Re-resolve profile/credential metadata after profile storage changes. */
 void characterization_service_profiles_changed( void );
 

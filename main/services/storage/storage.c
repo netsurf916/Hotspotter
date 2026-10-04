@@ -23,41 +23,31 @@ static bool mounted;
 static bool media_lost;
 static bool mount_failure_logged;
 static int64_t last_media_check_us;
-static StaticSemaphore_t io_mutex_buffer;
-static SemaphoreHandle_t io_mutex;
 
-static void ensure_io_mutex( void )
-{
-    if( NULL == io_mutex )
-        io_mutex = xSemaphoreCreateRecursiveMutexStatic( &io_mutex_buffer );
-}
+/*
+ * SD I/O arbitration is the shared SPI bus lock: the SD card sits on the same SPI host as
+ * the display, so filesystem operations must also exclude in-flight display DMA.
+ */
+_Static_assert( STORAGE_WAIT_FOREVER == BSP_SPI_WAIT_FOREVER,
+                "storage and SPI bus wait sentinels must match" );
 
 bool storage_io_acquire( uint32_t a_timeout_ms )
 {
-    ensure_io_mutex();
-    if( NULL == io_mutex )
-        return false;
-
-    TickType_t timeout = portMAX_DELAY;
-    if( STORAGE_WAIT_FOREVER != a_timeout_ms )
-    {
-        timeout = pdMS_TO_TICKS( a_timeout_ms );
-        if( a_timeout_ms > 0U && 0U == timeout )
-            timeout = 1U;
-    }
-    return pdTRUE == xSemaphoreTakeRecursive( io_mutex, timeout );
+    return bsp_spi_bus_lock( a_timeout_ms );
 }
 
 void storage_io_release( void )
 {
-    if( NULL != io_mutex )
-        (void)xSemaphoreGiveRecursive( io_mutex );
+    bsp_spi_bus_unlock();
 }
 
 static void storage_unmount( void )
 {
-    if( mounted && card )
+    if( mounted && card && storage_io_acquire( STORAGE_WAIT_FOREVER ) )
+    {
         esp_vfs_fat_sdcard_unmount( STORAGE_MOUNT_POINT, card );
+        storage_io_release();
+    }
     card = NULL;
     mounted = false;
 }
@@ -71,7 +61,10 @@ static esp_err_t storage_mount( bool log_failure )
     slot.gpio_cs = TDECK_SD_CS_PIN;
     esp_vfs_fat_sdmmc_mount_config_t cfg = {
         .format_if_mount_failed = false, .max_files = 8, .allocation_unit_size = 16U * 1024U };
+    if( !storage_io_acquire( STORAGE_WAIT_FOREVER ) )
+        return ESP_ERR_NO_MEM;
     esp_err_t err = esp_vfs_fat_sdspi_mount( STORAGE_MOUNT_POINT, &host, &slot, &cfg, &card );
+    storage_io_release();
     if( err != ESP_OK )
     {
         card = NULL;
@@ -92,9 +85,6 @@ static esp_err_t storage_mount( bool log_failure )
 
 esp_err_t storage_init( void )
 {
-    ensure_io_mutex();
-    if( NULL == io_mutex )
-        return ESP_ERR_NO_MEM;
     if( initialized )
         return ESP_OK;
     esp_err_t err = bsp_spi_init();

@@ -19,7 +19,16 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # Mozilla-derived root certificate bundle. Hostname verification remains enabled.
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_MBEDTLS_DEFAULT_CERTIFICATE_BUNDLE=y
+# The bundle trusts a chain only by the issuer of the top certificate the server sends.
+# Many CDNs (including the Cloudflare characterization endpoint) send a root that is
+# cross-signed by an older CA no longer in Mozilla's store; this lets verification fall
+# back to the bundled modern root. Costs ~1 KB of extra heap during the TLS handshake.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY=y
 
 # Remove local paths and build timestamps so release images can be reproduced
 # from the same source and ESP-IDF/toolchain inputs.
 CONFIG_APP_REPRODUCIBLE_BUILD=y
+
+# The main task runs the UI, characterization orchestration, OTA catalog parsing,
+# and cJSON/float formatting. The ESP-IDF default (3584) leaves too little headroom.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

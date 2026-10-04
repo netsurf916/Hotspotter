@@ -25,8 +25,17 @@
 #define OBSERVATION_MISS_GRACE_SCANS 2U
 #define AUTOMATIC_MIN_RSSI_DBM -80
 #define AUTOMATIC_RETRY_IMPROVEMENT_DB 4
+/*
+ * Scheduling window: after each completed passive scan, new automatic attempts may start only
+ * within this budget (one nominal 14-channel x 200 ms sweep), keeping scan/characterization
+ * time roughly balanced. It never interrupts an attempt that has already started.
+ */
 #define CHARACTERIZATION_WINDOW_US 2800000LL
-#define CHARACTERIZATION_ATTEMPT_TIMEOUT_US 2800000LL
+/* Per-attempt workflow bounds: association + DHCP, then one HTTPS viability probe. */
+#define CHARACTERIZATION_ASSOCIATION_TIMEOUT_US 15000000LL
+#define CHARACTERIZATION_PROBE_TIMEOUT_MS 10000U
+/* Minimum spacing between durable location backfill appends so a first GPS fix never bursts. */
+#define LOCATION_BACKFILL_INTERVAL_US 250000LL
 #define CHARACTERIZATION_INITIAL_CAPACITY 32U
 #define HISTORY_PENDING_INITIAL_CAPACITY 8U
 
@@ -41,6 +50,10 @@ typedef struct
     bool failed_auto_rssi_valid;
     int8_t failed_auto_rssi_dbm;
     bool history_checked;
+    bool history_location_done;
+    bool location_backfill_pending;
+    double location_backfill_latitude_deg;
+    double location_backfill_longitude_deg;
 } characterization_entry_t;
 
 typedef struct
@@ -67,6 +80,9 @@ static pending_history_write_t *pending_history_writes;
 static size_t pending_history_count;
 static size_t pending_history_capacity;
 static uint32_t scan_generation;
+static uint32_t model_generation;
+static size_t location_backfill_pending_count;
+static int64_t location_backfill_last_us;
 static int64_t characterization_window_deadline_us;
 static bool initialized;
 
@@ -188,6 +204,16 @@ static characterization_entry_t *find_entry( const uint8_t a_bssid[ 6 ] )
     return NULL;
 }
 
+static void cancel_location_backfill( characterization_entry_t *a_entry )
+{
+    if( NULL == a_entry || !a_entry->location_backfill_pending )
+        return;
+
+    a_entry->location_backfill_pending = false;
+    if( 0U < location_backfill_pending_count )
+        --location_backfill_pending_count;
+}
+
 static characterization_entry_t *allocate_entry( void )
 {
     if( ensure_entry_capacity( entry_count + 1U ) )
@@ -210,6 +236,7 @@ static characterization_entry_t *allocate_entry( void )
     if( NULL != oldest )
     {
         ESP_LOGW( TAG, "PSRAM growth failed; recycling oldest inactive characterization entry" );
+        cancel_location_backfill( oldest );
         memset( oldest, 0, sizeof( *oldest ) );
     }
     return oldest;
@@ -307,6 +334,7 @@ static void update_observation( characterization_entry_t *a_entry,
         a_entry->missed_scans = 0U;
         reset_session_attempt_state( a_entry );
         a_entry->history_checked = false;
+        a_entry->history_location_done = false;
     }
     else if( identity_changed )
     {
@@ -317,6 +345,8 @@ static void update_observation( characterization_entry_t *a_entry,
         view->characterization_pending = false;
         reset_session_attempt_state( a_entry );
         a_entry->history_checked = false;
+        a_entry->history_location_done = false;
+        cancel_location_backfill( a_entry );
     }
 
     memset( view->ssid, 0, sizeof( view->ssid ) );
@@ -352,6 +382,21 @@ static void update_observation( characterization_entry_t *a_entry,
         view->last_observed_location_valid = true;
         view->last_observed_latitude_deg = gps.latitude_deg;
         view->last_observed_longitude_deg = gps.longitude_deg;
+
+        /*
+         * Durable history captures GPS only at characterization time. If the AP was
+         * characterized before a fix existed (or history was replayed without one),
+         * remember this observed fix; process_location_backfill() writes it later at a
+         * bounded rate rather than appending to SD from the observation path.
+         */
+        if( view->characterized && !a_entry->history_location_done &&
+            !a_entry->location_backfill_pending )
+        {
+            a_entry->location_backfill_pending = true;
+            a_entry->location_backfill_latitude_deg = gps.latitude_deg;
+            a_entry->location_backfill_longitude_deg = gps.longitude_deg;
+            ++location_backfill_pending_count;
+        }
     }
     view->last_observed_us = esp_timer_get_time();
     view->currently_observed = true;
@@ -439,6 +484,7 @@ static void refresh_observations( void )
     }
 
     rebuild_order();
+    ++model_generation;
     characterization_window_deadline_us = esp_timer_get_time() + CHARACTERIZATION_WINDOW_US;
 }
 
@@ -681,6 +727,27 @@ static void finish_active_request( characterization_ap_view_t *a_view )
     probe_invalidated = false;
     memset( active_bssid, 0, sizeof( active_bssid ) );
     rebuild_order();
+    ++model_generation;
+}
+
+/**
+ * One diagnostic line per finished attempt so outcomes are visible on the serial console.
+ * Logs BSSID and outcome only; SSIDs, credentials and network addresses are not logged.
+ */
+static void log_attempt_outcome( const char *a_outcome, const char *a_detail )
+{
+    ESP_LOGI( TAG,
+              "%s attempt %02X:%02X:%02X:%02X:%02X:%02X: %s%s%s",
+              active_request_manual ? "manual" : "automatic",
+              active_bssid[ 0 ],
+              active_bssid[ 1 ],
+              active_bssid[ 2 ],
+              active_bssid[ 3 ],
+              active_bssid[ 4 ],
+              active_bssid[ 5 ],
+              a_outcome,
+              NULL != a_detail ? " - " : "",
+              NULL != a_detail ? a_detail : "" );
 }
 
 static void poll_active_request( void )
@@ -692,6 +759,7 @@ static void poll_active_request( void )
     characterization_ap_view_t *view = NULL != entry && entry->present ? &entry->view : NULL;
     if( NULL == view )
     {
+        log_attempt_outcome( "ended", "AP no longer observed" );
         finish_active_request( NULL != entry ? &entry->view : NULL );
         return;
     }
@@ -702,7 +770,8 @@ static void poll_active_request( void )
 
     if( CONNECTIVITY_CLIENT_CHARACTERIZATION != connectivity.client )
     {
-        if( !active_request_manual && 0LL < active_request_last_poll_us )
+        /* Time spent preempted by another client does not count against the association bound. */
+        if( 0LL < active_request_last_poll_us )
             active_request_started_us += now - active_request_last_poll_us;
         active_request_last_poll_us = now;
         if( probe_started )
@@ -730,23 +799,16 @@ static void poll_active_request( void )
             CONNECTIVITY_PROBE_SUCCEEDED == probe.state || CONNECTIVITY_PROBE_FAILED == probe.state;
     }
 
-    if( !probe_terminal && !active_request_manual &&
-        now - active_request_started_us >= CHARACTERIZATION_ATTEMPT_TIMEOUT_US )
+    if( !probe_started &&
+        now - active_request_started_us >= CHARACTERIZATION_ASSOCIATION_TIMEOUT_US )
     {
-        if( probe_started && CONNECTIVITY_CONNECTED == connectivity.state )
-        {
-            /*
-             * Association and DHCP have already succeeded, so stop HTTPS at
-             * the absolute automatic-attempt boundary. The probe worker owns
-             * cleanup and will publish a terminal failure after cancellation;
-             * that result is then classified as restricted connectivity
-             * rather than an association-style automatic failure.
-             */
-            if( connectivity_probe_active() )
-                (void)connectivity_probe_cancel();
-            return;
-        }
-
+        /*
+         * Association/DHCP did not complete within the workflow bound (for example a
+         * network that associates but never answers DHCP). Without this the request would
+         * hold the radio indefinitely and stop all passive scanning. This is attempt
+         * evidence only, like any other association failure.
+         */
+        log_attempt_outcome( "failed", "association/DHCP timed out" );
         record_active_auto_failure( entry );
         finish_active_request( view );
         return;
@@ -759,6 +821,18 @@ static void poll_active_request( void )
          * Association failure is attempt evidence only. Preserve any prior
          * validated green/yellow state and simply end this attempt.
          */
+        hotspotter_wifi_status_t failed_wifi;
+        wifi_service_status( &failed_wifi );
+        char detail[ 80 ];
+        if( CONNECTIVITY_UNAVAILABLE == connectivity.state )
+            snprintf( detail, sizeof( detail ), "target unavailable" );
+        else
+            snprintf( detail,
+                      sizeof( detail ),
+                      "association failed (%s, Wi-Fi reason %ld)",
+                      esp_err_to_name( connectivity.error ),
+                      (long)failed_wifi.disconnect_reason );
+        log_attempt_outcome( "failed", detail );
         record_active_auto_failure( entry );
         finish_active_request( view );
         return;
@@ -771,22 +845,11 @@ static void poll_active_request( void )
     {
         (void)connectivity_probe_reset();
 
-        uint32_t probe_timeout_ms = 10000U;
-        if( !active_request_manual )
+        const esp_err_t probe_result =
+            connectivity_probe_start( CHARACTERIZATION_PROBE_TIMEOUT_MS );
+        if( ESP_OK != probe_result )
         {
-            const int64_t elapsed_us = esp_timer_get_time() - active_request_started_us;
-            const int64_t remaining_us = CHARACTERIZATION_ATTEMPT_TIMEOUT_US - elapsed_us;
-            if( remaining_us <= 0LL )
-            {
-                record_active_auto_failure( entry );
-                finish_active_request( view );
-                return;
-            }
-            probe_timeout_ms = (uint32_t)( ( remaining_us + 999LL ) / 1000LL );
-        }
-
-        if( ESP_OK != connectivity_probe_start( probe_timeout_ms ) )
-        {
+            log_attempt_outcome( "failed", esp_err_to_name( probe_result ) );
             record_active_auto_failure( entry );
             finish_active_request( view );
             return;
@@ -807,6 +870,7 @@ static void poll_active_request( void )
         view->status = CHARACTERIZATION_STATUS_GREEN;
         view->characterized = true;
         view->captive_portal = false;
+        log_attempt_outcome( "GREEN", NULL );
     }
     else if( CONNECTIVITY_PROBE_FAILED == probe.state )
     {
@@ -817,6 +881,13 @@ static void poll_active_request( void )
         view->status = CHARACTERIZATION_STATUS_YELLOW;
         view->characterized = true;
         view->captive_portal = false;
+        char detail[ 80 ];
+        snprintf( detail,
+                  sizeof( detail ),
+                  "HTTPS %s, HTTP %d",
+                  esp_err_to_name( probe.error ),
+                  probe.http_status );
+        log_attempt_outcome( "YELLOW", detail );
     }
 
     if( view->characterized )
@@ -844,6 +915,49 @@ static void poll_active_request( void )
     finish_active_request( view );
 }
 
+static void process_location_backfill( void )
+{
+    if( 0U == location_backfill_pending_count || NULL == entries ||
+        !characterization_history_is_available() )
+        return;
+
+    const int64_t now = esp_timer_get_time();
+    if( now - location_backfill_last_us < LOCATION_BACKFILL_INTERVAL_US )
+        return;
+
+    for( size_t index = 0U; index < entry_count; ++index )
+    {
+        characterization_entry_t *entry = &entries[ index ];
+        if( !entry->occupied || !entry->location_backfill_pending )
+            continue;
+
+        location_backfill_last_us = now;
+        cancel_location_backfill( entry );
+        if( !entry->view.characterized || entry->history_location_done )
+            return;
+
+        const esp_err_t result =
+            characterization_history_backfill_location( entry->view.bssid,
+                                                        entry->view.ssid,
+                                                        entry->view.auth_mode,
+                                                        entry->location_backfill_latitude_deg,
+                                                        entry->location_backfill_longitude_deg );
+        /*
+         * ESP_ERR_NOT_FOUND leaves the entry eligible for a later observation because a
+         * deferred characterization write may still be queued; any other outcome ends
+         * backfill for this entry so a failing journal is not retried every scan.
+         */
+        if( ESP_ERR_NOT_FOUND != result )
+            entry->history_location_done = true;
+        if( ESP_OK != result && ESP_ERR_NOT_FOUND != result )
+            ESP_LOGW( TAG, "history location backfill failed: %s", esp_err_to_name( result ) );
+        return;
+    }
+
+    /* Counter drifted from the per-entry flags; resynchronize. */
+    location_backfill_pending_count = 0U;
+}
+
 esp_err_t characterization_service_init( void )
 {
     entries = NULL;
@@ -863,6 +977,8 @@ esp_err_t characterization_service_init( void )
     }
     scan_generation = UINT32_MAX;
     characterization_window_deadline_us = 0LL;
+    location_backfill_pending_count = 0U;
+    location_backfill_last_us = 0LL;
     active_request = false;
     active_request_manual = false;
     active_request_started_us = 0LL;
@@ -887,6 +1003,7 @@ void characterization_service_poll( void )
 
     characterization_history_poll();
     flush_pending_history();
+    process_location_backfill();
     refresh_observations();
     poll_active_request();
 
@@ -957,31 +1074,25 @@ characterization_service_access_point_find( const uint8_t a_bssid[ 6 ] )
 
 size_t characterization_service_known_access_point_count( void )
 {
-    size_t count = 0U;
-    if( NULL == entries )
-        return count;
-
-    for( size_t index = 0U; index < entry_count; ++index )
-        if( entries[ index ].occupied )
-            ++count;
-    return count;
+    /*
+     * Every slot below entry_count is occupied: allocate_entry() hands out (or
+     * recycles) a slot and refresh_observations() populates it immediately.
+     * Indexing is therefore direct, which keeps per-frame UI iteration O(n)
+     * instead of O(n^2) as the retained set grows.
+     */
+    return NULL != entries ? entry_count : 0U;
 }
 
 const characterization_ap_view_t *characterization_service_known_access_point_at( size_t a_index )
 {
-    if( NULL == entries )
+    if( NULL == entries || a_index >= entry_count || !entries[ a_index ].occupied )
         return NULL;
+    return &entries[ a_index ].view;
+}
 
-    size_t found = 0U;
-    for( size_t index = 0U; index < entry_count; ++index )
-    {
-        if( !entries[ index ].occupied )
-            continue;
-        if( found == a_index )
-            return &entries[ index ].view;
-        ++found;
-    }
-    return NULL;
+uint32_t characterization_service_generation( void )
+{
+    return model_generation;
 }
 
 const characterization_ap_view_t *
@@ -1000,6 +1111,7 @@ void characterization_service_profiles_changed( void )
         if( entries[ index ].occupied )
             apply_profile_metadata( &entries[ index ].view );
     rebuild_order();
+    ++model_generation;
 }
 
 esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] )

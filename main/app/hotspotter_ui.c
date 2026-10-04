@@ -61,6 +61,7 @@
 #define HOTSPOT_DETAIL_LIST_TOP 84
 #define HOTSPOT_DETAIL_LIST_BOTTOM 192
 #define HOTSPOT_REFRESH_INTERVAL_US 5000000LL
+#define WIFI_LIST_REFRESH_INTERVAL_US 1000000LL
 #define UI_WIFI_SETTINGS_STORE_KEY "ui/wifi"
 #define UI_WIFI_SETTINGS_VERSION 1U
 #define UI_WIFI_DEFAULT_RETENTION_SECONDS 90U
@@ -1236,7 +1237,8 @@ static void draw_bssid_detail( void )
         return;
     }
 
-    char lines[ 18 ][ 64 ];
+    /* Static: 1.1 KB is too large for the main-task stack alongside float formatting. */
+    static char lines[ 18 ][ 64 ];
     size_t count = 0U;
     snprintf( lines[ count++ ],
               sizeof( lines[ 0 ] ),
@@ -2800,8 +2802,25 @@ esp_err_t hotspotter_ui_init( void )
 
 void hotspotter_ui_poll( void )
 {
-    refresh_wifi_count();
-    close_stale_wifi_views();
+    /*
+     * Rebuilding the grouped LIVE list walks every retained AP, so only do it when the
+     * characterization model changed (new scan, finished request, profile change) or
+     * once per interval so time/distance-based retention still ages entries out.
+     */
+    static bool wifi_list_built;
+    static uint32_t wifi_list_generation;
+    static int64_t wifi_list_refreshed_us;
+    const uint32_t model_generation = characterization_service_generation();
+    const int64_t poll_us = esp_timer_get_time();
+    if( !wifi_list_built || model_generation != wifi_list_generation ||
+        poll_us - wifi_list_refreshed_us >= WIFI_LIST_REFRESH_INTERVAL_US )
+    {
+        wifi_list_built = true;
+        wifi_list_generation = model_generation;
+        wifi_list_refreshed_us = poll_us;
+        refresh_wifi_count();
+        close_stale_wifi_views();
+    }
     if( UI_TAB_HOTSPOTS == active_tab )
         refresh_hotspots( false );
 

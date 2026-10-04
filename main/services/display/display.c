@@ -21,6 +21,8 @@
 #define TDECK_ST7789_SLEEP_OUT_SETTLE_MS 120U
 #define TDECK_ST7789_DISPLAY_ON_SETTLE_MS 120U
 #define BURN_IN_SHIFT_INTERVAL_US 30000000LL
+#define DISPLAY_BUS_LOCK_TIMEOUT_MS 250U
+#define DISPLAY_TRANSFER_TIMEOUT_US 200000LL
 
 typedef struct
 {
@@ -78,11 +80,16 @@ static bool transfer_complete( esp_lcd_panel_io_handle_t io,
     return false;
 }
 
-static void wait_transfer( void )
+static esp_err_t wait_transfer( void )
 {
+    /* One 10-row chunk takes ~2.5 ms at 20 MHz; never spin forever on a lost completion. */
+    const int64_t deadline_us = esp_timer_get_time() + DISPLAY_TRANSFER_TIMEOUT_US;
     while( !transfer_done )
     {
+        if( esp_timer_get_time() >= deadline_us )
+            return ESP_ERR_TIMEOUT;
     }
+    return ESP_OK;
 }
 
 static esp_err_t apply_tdeck_st7789_init( esp_lcd_panel_io_handle_t io )
@@ -263,7 +270,10 @@ esp_err_t display_set_output_enabled( bool enabled )
 {
     if( !panel )
         return ESP_ERR_INVALID_STATE;
+    if( !bsp_spi_bus_lock( BSP_SPI_WAIT_FOREVER ) )
+        return ESP_ERR_INVALID_STATE;
     esp_err_t err = esp_lcd_panel_disp_on_off( panel, enabled );
+    bsp_spi_bus_unlock();
     if( err == ESP_OK )
         output_enabled = enabled;
     return err;
@@ -282,7 +292,10 @@ esp_err_t display_enter_low_power( void )
     esp_err_t err = display_set_output_enabled( false );
     if( err == ESP_OK )
     {
+        if( !bsp_spi_bus_lock( BSP_SPI_WAIT_FOREVER ) )
+            return ESP_ERR_INVALID_STATE;
         err = esp_lcd_panel_disp_sleep( panel, true );
+        bsp_spi_bus_unlock();
         if( err == ESP_OK )
             vTaskDelay( pdMS_TO_TICKS( 20U ) );
     }
@@ -293,7 +306,10 @@ esp_err_t display_exit_low_power( void )
 {
     if( !panel )
         return ESP_ERR_INVALID_STATE;
+    if( !bsp_spi_bus_lock( BSP_SPI_WAIT_FOREVER ) )
+        return ESP_ERR_INVALID_STATE;
     esp_err_t err = esp_lcd_panel_disp_sleep( panel, false );
+    bsp_spi_bus_unlock();
     if( err == ESP_OK )
     {
         vTaskDelay( pdMS_TO_TICKS( 20U ) );
@@ -383,10 +399,19 @@ esp_err_t display_present( void )
     if( !panel || !framebuffer || !dma_buffer || !output_enabled )
         return ESP_ERR_INVALID_STATE;
 
+    /*
+     * The SD card shares this SPI host. Hold the bus lock for the whole frame, including
+     * waiting for each chunk's DMA to finish, so an SD command from another task cannot
+     * start while display data is still on the wire. If storage holds the bus for longer
+     * than the timeout, skip this frame; the UI re-renders on its next cycle.
+     */
+    if( !bsp_spi_bus_lock( DISPLAY_BUS_LOCK_TIMEOUT_MS ) )
+        return ESP_ERR_TIMEOUT;
+
     int x_offset;
     int y_offset;
     presentation_offset( &x_offset, &y_offset );
-    last_presentation_index = presentation_index();
+    const size_t index = presentation_index();
 
     for( unsigned y = 0; y < DISPLAY_HEIGHT; y += DMA_ROWS )
     {
@@ -413,10 +438,16 @@ esp_err_t display_present( void )
         transfer_done = false;
         esp_err_t err = esp_lcd_panel_draw_bitmap(
             panel, 0, (int)y, DISPLAY_WIDTH, (int)( y + rows ), dma_buffer );
+        if( ESP_OK == err )
+            err = wait_transfer();
         if( ESP_OK != err )
+        {
+            bsp_spi_bus_unlock();
             return err;
-        wait_transfer();
+        }
     }
+    bsp_spi_bus_unlock();
+    last_presentation_index = index;
     return ESP_OK;
 }
 

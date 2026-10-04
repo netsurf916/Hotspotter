@@ -43,7 +43,7 @@ README, Architecture, Characterization, and `docs/apps/` describe the implemente
 - [x] Baseline green/yellow/red derivation.
 - [ ] Captive portal/restriction characterization.
 - [x] Implement aggressive signal-driven same-session retries: first automatic attempt at >= -80 dBm, then retry only after >= +4 dB RSSI improvement from the most recent failed automatic attempt.
-- [x] Replace the fixed 5-second scan cadence with 200 ms/channel passive sweeps followed by a 2.8-second nominal characterization phase; cap each automatic association/DHCP/HTTPS attempt at 2.8 seconds, allow the in-flight attempt to finish after budget expiry, then return immediately to scanning.
+- [x] Replace the fixed 5-second scan cadence with 200 ms/channel passive sweeps followed by a 2.8-second nominal characterization phase that limits only when new automatic attempts may start; bound each attempt by workflow timeouts (15 seconds for association/DHCP, 10 seconds for HTTPS), allow the in-flight attempt to finish after budget expiry, then return immediately to scanning.
 - [x] Route detail-view recharacterization requests through the characterization service API.
 - [x] Preserve prior in-memory green/yellow after transient recharacterization failure.
 

@@ -90,6 +90,20 @@ esp_err_t characterization_history_record( const uint8_t a_bssid[ 6 ],
                                            double a_longitude_deg );
 
 /**
+ * Backfill one GPS location sample for an already characterized BSSID that has no location yet.
+ *
+ * Characterization captures GPS only at validation time. When no fix existed then, a later
+ * observation with a valid fix supplies the location so distance/centroid data is not lost.
+ * Returns ESP_OK when a sample was appended or the row already has a location, and
+ * ESP_ERR_NOT_FOUND when no matching characterized row exists (yet).
+ */
+esp_err_t characterization_history_backfill_location( const uint8_t a_bssid[ 6 ],
+                                                      const char *a_ssid,
+                                                      wifi_auth_mode_t a_auth_mode,
+                                                      double a_latitude_deg,
+                                                      double a_longitude_deg );
+
+/**
  * List durable yellow/green BSSID history, ordered green-first then newest validation.
  *
  * The caller owns the destination array. This is a read-only semantic history query;

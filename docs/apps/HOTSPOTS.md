@@ -30,7 +30,7 @@ Selecting a grouped row opens a scrollable BSSID list rather than synthesizing o
 
 Selecting a BSSID opens the same full BSSID-detail presentation used by the Live surface, populated from durable history. Historical detail includes the stored network configuration, public IP, Cloudflare colo, validation time, success count, last successful RSSI, and successful-characterization location centroid. The historical path is read-only and therefore does not expose **RECHECK**.
 
-Durable location data currently comes from successful green/yellow characterization samples. The journal does not retain every passive GPS observation.
+Durable location data comes from successful green/yellow characterization samples. A BSSID characterized without a GPS fix receives one backfilled sample from its first later observation with a valid fix, so it can still show distance and a location centroid. The journal does not retain every passive GPS observation.
 
 ## Current limitations
 

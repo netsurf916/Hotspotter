@@ -132,7 +132,7 @@ The journal is not a passive RF archive. A BSSID becomes durable after a meaning
 
 ### Geographic aggregation
 
-The current durable geographic aggregate is updated from valid GPS samples attached to successful green/yellow characterizations. It maintains accumulated location samples and exposes a centroid for history presentation without storing every raw point.
+The current durable geographic aggregate is updated from valid GPS samples attached to successful green/yellow characterizations. When a durable BSSID has no location sample (for example, it was characterized before GPS had a fix), the characterization service backfills exactly one sample from the first later observation of that BSSID with a valid fix; the history adapter records it as a distinct `location` journal record and replays it into the same aggregate. Backfill writes are deferred from the observation path and rate-limited. The aggregate exposes a centroid for history presentation without storing every raw point.
 
 ### Write behavior
 
@@ -174,6 +174,8 @@ Hotspotter targets one board profile: **LILYGO T-Deck Plus / ESP32-S3**.
 
 RFScout-style runtime board fingerprinting is not implemented or required for the single supported board. Fixed physical facts remain isolated behind the BSP.
 
+The display and SD card share one SPI host. The BSP owns a recursive whole-operation bus lock for that shared resource: the display service holds it for a complete frame update until its DMA completes, and the storage service holds it (through its storage I/O arbitration) for every SD filesystem/raw operation. This prevents an SD command from starting while display DMA still owns the bus. A display update that cannot obtain the bus within 250 ms skips that frame.
+
 Implemented reusable capabilities include the 320x240 display, GT911 touch with runtime recalibration, keyboard, trackball up/down navigation with center-hold global input lock, GPS/NMEA with GPS-fed UTC, Wi-Fi scanning/station association, SD storage, internal configuration storage, battery telemetry, and external PSRAM.
 
 ## Memory policy
@@ -182,7 +184,7 @@ The characterization working set, history runtime index, UI history/group arrays
 
 Internal RAM remains preferred for task stacks, driver/RTOS state, latency-sensitive state, DMA/peripheral-constrained buffers, and genuinely small fixed metadata. The current update service still retains a fixed 32 KiB catalog working copy plus its materialized build table as static service state, and cJSON uses its configured/default allocator rather than the owner-managed memory service; this is documented as a current limitation in [Updates](apps/UPDATES.md) and tracked for cleanup in [Roadmap](ROADMAP.md).
 
-Avoid large automatic stack objects. Public APIs make ownership/lifetime explicit.
+Avoid large automatic stack objects. The main task, which runs UI rendering, characterization orchestration, and OTA catalog parsing, is configured with an 8 KiB stack. Public APIs make ownership/lifetime explicit.
 
 ## UI boundary
 
@@ -285,7 +287,7 @@ LittleFS
      -> profile_service    owns profile schema and JSON serialization
 ```
 
-Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service`. Each profile has a stable profile ID, SSID, security mode, password, and user-added flag. Matching is currently performed against observed SSID/security; the SD characterization journal does not store a profile reference. Passwords/PSKs do not belong in the SD characterization history.
+Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service`. Profiles are optional user data: an unreadable or incompatible profile record does not stop boot. `profile_service` preserves the raw record under a separate quarantine key, logs the failure without logging its contents, and starts with no profiles. Each profile has a stable profile ID, SSID, security mode, password, and user-added flag. Matching is currently performed against observed SSID/security; the SD characterization journal does not store a profile reference. Passwords/PSKs do not belong in the SD characterization history.
 
 ### SD card
 

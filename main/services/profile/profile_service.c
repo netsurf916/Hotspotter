@@ -281,11 +281,23 @@ esp_err_t profile_service_remove( const char *a_profile_id )
         if( 0 != strcmp( profiles[ index ].id, a_profile_id ) )
             continue;
 
+        hotspotter_network_profile_t removed_profile = profiles[ index ];
         for( size_t move = index + 1U; move < profile_count; ++move )
             profiles[ move - 1U ] = profiles[ move ];
         --profile_count;
         memset( &profiles[ profile_count ], 0, sizeof( profiles[ profile_count ] ) );
-        return persist_profiles();
+
+        const esp_err_t result = persist_profiles();
+        if( ESP_OK != result )
+        {
+            /* Keep memory consistent with what is actually stored. */
+            for( size_t move = profile_count; move > index; --move )
+                profiles[ move ] = profiles[ move - 1U ];
+            profiles[ index ] = removed_profile;
+            ++profile_count;
+        }
+        memset( &removed_profile, 0, sizeof( removed_profile ) );
+        return result;
     }
 
     return ESP_ERR_NOT_FOUND;

@@ -110,7 +110,13 @@ characterization_service_known_access_point_find( const uint8_t a_bssid[ 6 ] );
  */
 uint32_t characterization_service_generation( void );
 
-/** @brief Re-resolve profile/credential metadata after profile storage changes. */
+/**
+ * @brief Re-resolve profile/credential metadata after profile storage changes.
+ *
+ * APs that are no longer eligible (for example, a secured AP whose profile was removed)
+ * leave the queue and lose any pending manual request; an attempt already in flight for
+ * such an AP ends without a result on the next service poll.
+ */
 void characterization_service_profiles_changed( void );
 
 /**

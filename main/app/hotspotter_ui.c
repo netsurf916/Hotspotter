@@ -1371,8 +1371,45 @@ static void credential_backspace( void )
     credential_password[ credential_password_length ] = '\0';
 }
 
+/* An empty password on an existing profile is a request to forget that profile. */
+static bool credential_remove_requested( void )
+{
+    return credential_edit_existing && 0U == credential_password_length;
+}
+
+static bool credential_save_enabled( void )
+{
+    return 0U < credential_password_length || credential_edit_existing;
+}
+
+static void remove_credentials( void )
+{
+    const hotspotter_network_profile_t *profile =
+        profile_service_find( credential_ssid, credential_auth_mode );
+    if( NULL != profile )
+    {
+        credential_result = profile_service_remove( profile->id );
+        if( ESP_OK != credential_result )
+            return;
+    }
+
+    /* No recheck: without credentials a secured AP is no longer eligible. */
+    characterization_service_profiles_changed();
+    refresh_wifi_count();
+    close_credential_editor();
+}
+
 static void save_credentials( void )
 {
+    if( !credential_save_enabled() )
+        return;
+
+    if( 0U == credential_password_length )
+    {
+        remove_credentials();
+        return;
+    }
+
     credential_result =
         profile_service_save( credential_ssid, credential_auth_mode, credential_password, NULL );
     if( ESP_OK != credential_result )
@@ -1414,17 +1451,27 @@ static void draw_credential_editor( void )
         visible_password += credential_password_length - PASSWORD_VISIBLE_MAX;
     ui_draw_text( 20, 133, visible_password, HOTSPOTTER_COLOR_TEXT, 1U );
 
+    const bool removing = credential_remove_requested();
     if( ESP_OK != credential_result )
     {
-        snprintf( line, sizeof( line ), "SAVE FAILED: %s", esp_err_to_name( credential_result ) );
+        snprintf( line,
+                  sizeof( line ),
+                  "%s FAILED: %s",
+                  removing ? "REMOVE" : "SAVE",
+                  esp_err_to_name( credential_result ) );
         ui_draw_text( 12, 164, line, HOTSPOTTER_COLOR_STATUS_RED, 1U );
     }
+    else if( removing )
+        ui_draw_text( 12, 164, "Empty password removes credentials", HOTSPOTTER_COLOR_MUTED, 1U );
+    else if( credential_edit_existing )
+        ui_draw_text( 12, 164, "Clear password to remove credentials", HOTSPOTTER_COLOR_MUTED, 1U );
     else
         ui_draw_text( 12, 164, "Type on the T-Deck keyboard", HOTSPOTTER_COLOR_MUTED, 1U );
 
     const ui_button_t cancel = { 10, 190, 86, 36, "CANCEL", true };
     const ui_button_t erase = { 105, 190, 100, 36, "BACKSPACE", 0U < credential_password_length };
-    const ui_button_t save = { 214, 190, 96, 36, "SAVE", true };
+    const ui_button_t save = {
+        214, 190, 96, 36, removing ? "REMOVE" : "SAVE", credential_save_enabled() };
     ui_button_draw( &cancel );
     ui_button_draw( &erase );
     ui_button_draw( &save );
@@ -2624,7 +2671,7 @@ static void handle_credential_tap( uint16_t a_x, uint16_t a_y )
 {
     const ui_button_t cancel = { 10, 190, 86, 36, "CANCEL", true };
     const ui_button_t erase = { 105, 190, 100, 36, "BACKSPACE", 0U < credential_password_length };
-    const ui_button_t save = { 214, 190, 96, 36, "SAVE", true };
+    const ui_button_t save = { 214, 190, 96, 36, "SAVE", credential_save_enabled() };
 
     if( ui_button_hit( &cancel, a_x, a_y ) )
         close_credential_editor();

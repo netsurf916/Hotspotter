@@ -49,9 +49,11 @@ Grouping remains presentation-only: the characterization service continues to ow
 
 A secured observed network without a matching profile can open the credential editor. Password entry uses the T-Deck keyboard and is shown as entered rather than masked because stored credentials are already viewable on the device. When a matching profile already exists, the credential view provides an **EDIT** action that opens the editor pre-populated with the stored password so it can be corrected or replaced without first removing the profile. Saving updates the existing SSID/security profile and requests characterization again for the selected AP. If that BSSID is already being checked, the corrected credential is retained for one manual rerun after the in-flight attempt finishes.
 
+Clearing the password while editing turns **SAVE** into **REMOVE**; saving an empty password deletes the SSID/security profile instead of storing a blank credential. The network detail then offers **ADD CREDS** again. Without a profile, secured APs in that group are no longer eligible: any queued or pending manual recheck is dropped, an attempt already in flight ends without recording a result, and no recheck is requested. Previously validated green/yellow results and SD history are kept. When adding credentials for a network that has no profile, **SAVE** stays disabled until a password is entered, so an empty profile is never created.
+
 Profiles are stored in internal LittleFS through `profile_service` and currently contain a stable ID, SSID, security mode, password, and user-added flag. The current profile service is bounded to 32 profiles. Profile passwords are serialized as plaintext JSON inside the internal LittleFS record (flash encryption is not enabled by this project baseline), and the credential-view screen displays the stored password on the device. Credentials are not written into the SD characterization journal or normal logs.
 
 ## Current limitations
 
 - Dedicated captive-portal classification and richer probe evidence are not implemented.
-- Profile management/forget UI is not implemented.
+- There is no profile management list; a profile can be forgotten only from its network's credential editor while that network is retained in Live.

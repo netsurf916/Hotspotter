@@ -47,6 +47,13 @@ const hotspotter_network_profile_t *profile_service_find( const char *a_ssid,
 /** Borrow a service-owned profile by stable ID, or NULL when none exists. */
 const hotspotter_network_profile_t *profile_service_get( const char *a_profile_id );
 
+/**
+ * Remove one network profile, including its stored credential, by stable ID.
+ *
+ * Invalidates borrowed profile pointers. Returns ESP_ERR_NOT_FOUND when no profile
+ * has that ID. If persisting the removal fails, the profile is retained in memory
+ * so the service stays consistent with storage, and the persistence error is returned.
+ */
 esp_err_t profile_service_remove( const char *a_profile_id );
 
 size_t profile_service_count( void );

@@ -780,6 +780,14 @@ static void poll_active_request( void )
         return;
     }
 
+    if( !view->eligible )
+    {
+        /* Credentials were removed mid-attempt; do not join or record without them. */
+        log_attempt_outcome( "ended", "AP no longer eligible" );
+        finish_active_request( view );
+        return;
+    }
+
     const int64_t now = esp_timer_get_time();
     connectivity_status_t connectivity;
     connectivity_service_status( &connectivity );
@@ -1127,8 +1135,27 @@ void characterization_service_profiles_changed( void )
         return;
 
     for( size_t index = 0U; index < entry_count; ++index )
-        if( entries[ index ].occupied )
-            apply_profile_metadata( &entries[ index ].view );
+    {
+        characterization_entry_t *entry = &entries[ index ];
+        if( !entry->occupied )
+            continue;
+
+        apply_profile_metadata( &entry->view );
+        /* Removed credentials withdraw queued work; an active attempt ends on its next poll. */
+        if( !entry->view.eligible )
+            entry->view.characterization_queued = false;
+    }
+
+    if( manual_request_pending )
+    {
+        const characterization_entry_t *manual = find_entry( manual_bssid );
+        if( NULL == manual || !manual->view.eligible )
+        {
+            manual_request_pending = false;
+            memset( manual_bssid, 0, sizeof( manual_bssid ) );
+        }
+    }
+
     rebuild_order();
     ++model_generation;
 }

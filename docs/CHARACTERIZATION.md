@@ -11,6 +11,8 @@ An AP can be actively characterized only when:
 
 A secured network without credentials is passively observed only. An unresolved hidden SSID is not eligible.
 
+Eligibility is re-evaluated whenever profiles change. When a profile is removed, matching secured APs leave the automatic queue, a pending manual request for one of them is discarded, and an attempt already in flight for one of them ends at its next poll without recording a result. Validated green/yellow state and SD history are not erased by profile removal.
+
 ## Observation sessions
 
 Each BSSID is independently tracked as currently observed, temporarily missed inside the grace window, or departed/prior session ended.

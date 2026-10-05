@@ -78,7 +78,7 @@ An AP is eligible for active characterization when:
 
 Unknown secured networks are observed passively but are not actively joined.
 
-Credential entry creates/updates a profile and can immediately make an observed AP eligible.
+Credential entry creates/updates a profile and can immediately make an observed AP eligible. Saving an empty password for an existing profile removes that profile; matching secured APs become ineligible, their queued or pending manual work is withdrawn, and an attempt already in flight ends without a result.
 
 ## Observation-session model
 
@@ -202,7 +202,7 @@ Exact user-facing behavior belongs in [Live](apps/WIFI.md), [Hotspots](apps/HOTS
 
 It must not independently decide status colors, characterize networks, or manipulate credentials or journal storage directly.
 
-Touch is primary. Keyboard support is used by the credential editor; trackball up/down scrolling and the center-hold lock gesture are available through normalized input. The input service owns a session-only global input lock toggled by a two-second trackball-center hold. While locked, keyboard and trackball actions are suppressed before reaching application code; the gesture service likewise suppresses completed touch gestures while raw physical activity remains visible to display-idle so any input can still wake the display. A wake press is consumed before normal interaction, and the lock/unlock hold itself does not leak through as a second action. The credential editor persists profiles through `profile_service` onto the LittleFS-backed persistent store and immediately hands the AP back to the characterization service. Normalized keyboard/trackball input and completed gestures are also published on the common event bus.
+Touch is primary. Keyboard support is used by the credential editor; trackball up/down scrolling and the center-hold lock gesture are available through normalized input. The input service owns a session-only global input lock toggled by a two-second trackball-center hold. While locked, keyboard and trackball actions are suppressed before reaching application code; the gesture service likewise suppresses completed touch gestures while raw physical activity remains visible to display-idle so any input can still wake the display. A wake press is consumed before normal interaction, and the lock/unlock hold itself does not leak through as a second action. The credential editor persists profiles through `profile_service` onto the LittleFS-backed persistent store and immediately hands the AP back to the characterization service; an empty password removes the profile instead and only notifies the characterization service of the profile change. Normalized keyboard/trackball input and completed gestures are also published on the common event bus.
 
 ### Visual identity
 

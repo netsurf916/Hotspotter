@@ -21,7 +21,7 @@ The list is a presentation projection over retained BSSID-specific characterizat
 
 - Named APs with the same SSID and advertised security mode are grouped into one row.
 - The group representative prefers a currently observed BSSID, then stronger characterization status, then stronger RSSI.
-- Hidden SSIDs remain internal and are omitted from the actionable list unless an authoritative AP-originated probe response exposes the SSID for the matching BSSID.
+- Hidden SSIDs remain internal and are omitted from the actionable list unless an authoritative AP-originated probe response exposes the SSID for the matching BSSID. Once exposed, that SSID is retained for the BSSID across later scans that report only the hidden beacon, until a different SSID or security mode is observed for it.
 - Client probe requests are not treated as authoritative AP identity evidence.
 - Recently absent groups may remain visible according to the persisted **LIST AGE** and **LIST DIST** presentation-retention settings. A BSSID is considered currently observed only when it appeared in the latest completed scan; retained-but-absent rows display **RECENT** instead of presenting stale RSSI as current.
 - The scrollbar remains visible for layout consistency and becomes inert when the list fits on one page.

@@ -322,8 +322,19 @@ static void update_observation( characterization_entry_t *a_entry,
         return;
 
     characterization_ap_view_t *view = &a_entry->view;
+
+    /*
+     * A hidden SSID is only known on scans where an authoritative AP-originated probe
+     * response for this BSSID was overheard; other scans report the beacon's empty SSID.
+     * An empty SSID is absence of evidence, not a new identity, so retain the name already
+     * established for this BSSID while its security mode is unchanged. A different
+     * non-empty SSID (or a security change) is still treated as an identity change.
+     */
+    const bool ssid_withheld = !a_new_entry && '\0' == a_observation->ssid[ 0 ] &&
+                               '\0' != view->ssid[ 0 ] &&
+                               a_observation->auth_mode == view->auth_mode;
     const bool identity_changed =
-        !a_new_entry &&
+        !a_new_entry && !ssid_withheld &&
         ( a_observation->auth_mode != view->auth_mode ||
           0 != strncmp(
                    view->ssid, a_observation->ssid, HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH ) );
@@ -349,8 +360,11 @@ static void update_observation( characterization_entry_t *a_entry,
         cancel_location_backfill( a_entry );
     }
 
-    memset( view->ssid, 0, sizeof( view->ssid ) );
-    memcpy( view->ssid, a_observation->ssid, HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH );
+    if( !ssid_withheld )
+    {
+        memset( view->ssid, 0, sizeof( view->ssid ) );
+        memcpy( view->ssid, a_observation->ssid, HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH );
+    }
     memcpy( view->bssid, a_observation->bssid, sizeof( view->bssid ) );
     view->rssi_dbm = a_observation->rssi_dbm;
     view->channel = a_observation->channel;

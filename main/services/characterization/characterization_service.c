@@ -354,6 +354,7 @@ static void update_observation( characterization_entry_t *a_entry,
         view->captive_portal = false;
         view->characterization_queued = false;
         view->characterization_pending = false;
+        memset( &view->network_evidence, 0, sizeof( view->network_evidence ) );
         reset_session_attempt_state( a_entry );
         a_entry->history_checked = false;
         a_entry->history_location_done = false;
@@ -387,6 +388,7 @@ static void update_observation( characterization_entry_t *a_entry,
             view->status = (characterization_status_t)historical.status;
             view->characterized = true;
             view->captive_portal = false;
+            view->network_evidence = historical.evidence;
         }
     }
 
@@ -923,6 +925,9 @@ static void poll_active_request( void )
                   sizeof( network.cloudflare_colo ),
                   "%s",
                   probe.cloudflare_colo );
+        /* Still associated here; the gateway was resolved by the probe's own traffic. */
+        network.gateway_mac_valid = ESP_OK == wifi_service_get_gateway_mac( network.gateway_mac );
+        characterization_history_network_evidence( &network, &view->network_evidence );
         persist_characterization( view, &network );
     }
 

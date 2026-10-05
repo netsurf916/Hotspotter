@@ -78,5 +78,17 @@ esp_err_t wifi_service_connect( const char *a_ssid,
                                 const char *a_password,
                                 wifi_auth_mode_t a_auth_mode );
 esp_err_t wifi_service_disconnect( void );
+
+/**
+ * Read the connected network's IPv4 gateway hardware address from the station's ARP cache.
+ *
+ * Passive: only reports an entry the stack already resolved while exchanging traffic; no
+ * ARP request or other LAN traffic is generated.
+ *
+ * @param a_mac Receives the 6-byte gateway MAC address.
+ * @return ESP_OK on success; ESP_ERR_INVALID_STATE when not connected with a gateway;
+ *         ESP_ERR_NOT_FOUND when the gateway is not in the ARP cache.
+ */
+esp_err_t wifi_service_get_gateway_mac( uint8_t a_mac[ 6 ] );
 void wifi_service_status( hotspotter_wifi_status_t *a_status );
 bool wifi_service_scan_active( void );

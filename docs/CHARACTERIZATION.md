@@ -144,10 +144,13 @@ The current journal preserves:
 - successful-characterization count;
 - latest successful RSSI;
 - network-configuration epoch data (netmask, gateway, and DNS material, with client-IP churn excluded from material-change decisions);
+- the gateway MAC address read from the station's ARP cache after a successful check, when present (optional `gateway_mac` in the journal's network object; kept across later records that lack it for the same gateway);
 - the latest public egress IP reported by Cloudflare and Cloudflare serving-colo code when available; and
 - aggregate location samples captured when a successful characterization completes, plus at most one backfilled sample for a durable BSSID that has no location yet (for example, one characterized before GPS had a fix), taken from the first later observation of that BSSID with a valid GPS fix.
 
-A material SSID/security/network-configuration change resets validated status, validation time, success count, latest successful RSSI, and accumulated geographic state so stale usability or location evidence is not applied to materially changed network state. Public egress IP and Cloudflare colo are enrichment only: changes to either do **not** start a new network epoch.
+A material SSID/security/network-configuration change resets validated status, validation time, success count, latest successful RSSI, and accumulated geographic state so stale usability or location evidence is not applied to materially changed network state. Public egress IP, Cloudflare colo, and gateway MAC are enrichment only: changes to any of them do **not** start a new network epoch.
+
+Gateway/netmask and gateway MAC also serve as network-identity evidence. The `characterization_grouping` helper splits one SSID/security group into separate networks only when BSSIDs that both have a piece of evidence disagree on it; absent evidence never splits a group. See [Architecture](ARCHITECTURE.md#logical-network) for placement of BSSIDs without evidence.
 
 Failed-attempt summaries, broad passive first/last-seen statistics, and observation-session diagnostics are not currently persisted.
 

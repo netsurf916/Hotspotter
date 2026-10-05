@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "characterization_grouping.h"
+
 #include "esp_err.h"
 #include "esp_wifi_types_generic.h"
 
@@ -57,6 +59,8 @@ typedef struct
     bool last_observed_location_valid;
     double last_observed_latitude_deg;
     double last_observed_longitude_deg;
+    /** Network-identity evidence from this BSSID's latest successful characterization. */
+    characterization_network_evidence_t network_evidence;
 } characterization_ap_view_t;
 
 /** @brief Initialize the characterization service and its observation state. */

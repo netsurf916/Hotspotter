@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "characterization_grouping.h"
+
 #include "esp_err.h"
 #include "esp_wifi_types_generic.h"
 
@@ -22,6 +24,7 @@ typedef struct
     bool found;
     uint8_t status;
     int64_t validated_at;
+    characterization_network_evidence_t evidence; /**< network-identity evidence, if any */
 } characterization_history_snapshot_t;
 
 typedef struct
@@ -39,6 +42,7 @@ typedef struct
     bool location_valid;
     double centroid_latitude_deg;
     double centroid_longitude_deg;
+    characterization_network_evidence_t evidence; /**< network-identity evidence, if any */
 } characterization_history_entry_t;
 
 typedef struct
@@ -51,7 +55,13 @@ typedef struct
     uint32_t dns_fallback;
     char public_ip[ CHARACTERIZATION_PUBLIC_IP_MAX_LENGTH + 1U ];
     char cloudflare_colo[ CHARACTERIZATION_CLOUDFLARE_COLO_MAX_LENGTH + 1U ];
+    bool gateway_mac_valid;   /**< gateway MAC read from the ARP cache during the check */
+    uint8_t gateway_mac[ 6 ]; /**< grouping evidence only; not a network-epoch input */
 } characterization_network_config_t;
+
+/** Derive grouping evidence from a recorded network configuration. */
+void characterization_history_network_evidence( const characterization_network_config_t *a_network,
+                                                characterization_network_evidence_t *a_evidence );
 
 /** Initialize the SD-backed JSONL history journal; absence of media is non-fatal. */
 esp_err_t characterization_history_init( void );

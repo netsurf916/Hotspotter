@@ -9,7 +9,9 @@
 #include "services/memory/memory.h"
 #include "esp_event.h"
 #include "esp_netif.h"
+#include "esp_netif_net_stack.h"
 #include "esp_wifi.h"
+#include "lwip/etharp.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/portmacro.h"
 
@@ -511,6 +513,49 @@ esp_err_t wifi_service_disconnect( void )
     {
         disconnect_requested = false;
     }
+    return result;
+}
+
+typedef struct
+{
+    struct netif *netif;
+    ip4_addr_t gateway;
+    uint8_t mac[ 6 ];
+} gateway_mac_lookup_t;
+
+/* Runs in the TCP/IP task, where the lwIP ARP table may be read safely. */
+static esp_err_t lookup_gateway_mac( void *a_context )
+{
+    gateway_mac_lookup_t *lookup = a_context;
+    struct eth_addr *hardware = NULL;
+    const ip4_addr_t *address = NULL;
+    if( NULL == lookup || NULL == lookup->netif ||
+        etharp_find_addr( lookup->netif, &lookup->gateway, &hardware, &address ) < 0 ||
+        NULL == hardware )
+        return ESP_ERR_NOT_FOUND;
+
+    memcpy( lookup->mac, hardware->addr, sizeof( lookup->mac ) );
+    return ESP_OK;
+}
+
+esp_err_t wifi_service_get_gateway_mac( uint8_t a_mac[ 6 ] )
+{
+    if( NULL == a_mac )
+        return ESP_ERR_INVALID_ARG;
+
+    hotspotter_wifi_status_t snapshot;
+    wifi_service_status( &snapshot );
+    if( !initialized || NULL == station_netif || HOTSPOTTER_WIFI_CONNECTED != snapshot.state ||
+        0U == snapshot.ipv4_gateway )
+        return ESP_ERR_INVALID_STATE;
+
+    gateway_mac_lookup_t lookup;
+    memset( &lookup, 0, sizeof( lookup ) );
+    lookup.netif = esp_netif_get_netif_impl( station_netif );
+    lookup.gateway.addr = snapshot.ipv4_gateway;
+    const esp_err_t result = esp_netif_tcpip_exec( lookup_gateway_mac, &lookup );
+    if( ESP_OK == result )
+        memcpy( a_mac, lookup.mac, sizeof( lookup.mac ) );
     return result;
 }
 

@@ -7,6 +7,7 @@
 
 #include "hotspotter_ui.h"
 
+#include "services/characterization/characterization_grouping.h"
 #include "services/characterization/characterization_service.h"
 #include "services/characterization/characterization_history.h"
 #include "services/connectivity/connectivity_service.h"
@@ -76,6 +77,7 @@
 #define SCROLLBAR_TRACK_WIDTH 5
 #define SCROLLBAR_TRACK_X_OFFSET 7
 #define SCROLLBAR_MIN_THUMB_HEIGHT 12
+#define NETWORK_CLUSTER_NONE UINT16_MAX
 
 typedef enum
 {
@@ -90,7 +92,17 @@ typedef struct
 {
     uint8_t representative_bssid[ 6 ];
     size_t visible_bssid_count;
+    uint16_t cluster;       /**< network within the SSID/security group, 0 is the largest */
+    uint16_t cluster_count; /**< networks sharing this SSID/security; >1 shows " #N" */
 } wifi_list_row_t;
+
+/** BSSID-keyed network assignment from the last LIVE rebuild, sorted by BSSID. */
+typedef struct
+{
+    uint8_t bssid[ 6 ];
+    uint16_t cluster;
+    uint16_t cluster_count;
+} wifi_network_assignment_t;
 
 typedef struct
 {
@@ -99,6 +111,10 @@ typedef struct
     size_t representative_index;
     size_t bssid_count;
     uint32_t success_count;
+    uint16_t cluster;
+    uint16_t cluster_count;
+    bool distance_valid; /**< cached nearest-member distance used for ordering */
+    double distance_m;
 } hotspot_group_t;
 
 typedef struct
@@ -120,9 +136,18 @@ static uint8_t selected_bssid[ 6 ];
 static bool selected_bssid_valid;
 static char selected_ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
 static wifi_auth_mode_t selected_auth_mode;
+static uint16_t selected_cluster;
+static uint16_t selected_cluster_count;
 static wifi_list_row_t *wifi_rows;
 static size_t wifi_row_capacity;
 static size_t wifi_count;
+static const characterization_ap_view_t **wifi_group_aps;
+static wifi_network_assignment_t *wifi_assignments;
+static size_t wifi_assignment_capacity;
+static size_t wifi_assignment_count;
+static characterization_group_member_t *grouping_members;
+static characterization_group_cluster_t *grouping_clusters;
+static size_t grouping_capacity;
 static size_t wifi_scroll_offset;
 static size_t wifi_detail_scroll_offset;
 static bool bssid_detail_open;
@@ -134,6 +159,10 @@ static size_t bssid_detail_scroll_offset;
 static characterization_history_entry_t *hotspot_rows;
 static size_t hotspot_row_capacity;
 static size_t hotspot_count;
+static uint16_t *hotspot_row_cluster;
+static size_t *hotspot_row_group;
+static size_t *hotspot_order;
+static size_t hotspot_index_capacity;
 static hotspot_group_t *hotspot_groups;
 static size_t hotspot_group_capacity;
 static size_t hotspot_group_count;
@@ -143,6 +172,7 @@ static size_t hotspot_detail_scroll_offset;
 static size_t hotspot_selected_index;
 static char hotspot_selected_ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
 static wifi_auth_mode_t hotspot_selected_auth_mode;
+static uint8_t hotspot_selected_bssid[ 6 ];
 static bool hotspot_selection_valid;
 static int64_t hotspot_last_refresh_us;
 static bool settings_open;
@@ -239,6 +269,92 @@ step_setting( uint16_t a_value, const uint16_t *a_options, size_t a_count, int a
     return closest + 1U >= a_count ? a_options[ a_count - 1U ] : a_options[ closest + 1U ];
 }
 
+static bool
+grown_capacity( size_t a_current, size_t a_required, size_t a_minimum, size_t *a_capacity )
+{
+    size_t capacity = 0U < a_current ? a_current : a_minimum;
+    while( capacity < a_required )
+    {
+        if( capacity > SIZE_MAX / 2U )
+            return false;
+        capacity *= 2U;
+    }
+    *a_capacity = capacity;
+    return true;
+}
+
+/* Grouping scratch is shared by the LIVE and HOTSPOTS rebuilds (UI task only). */
+static bool ensure_grouping_capacity( size_t a_required )
+{
+    size_t capacity = 0U;
+    if( a_required <= grouping_capacity )
+        return true;
+    if( !grown_capacity( grouping_capacity, a_required, 16U, &capacity ) )
+        return false;
+
+    characterization_group_member_t *members =
+        memory_resize( MEMORY_OWNER_UI, grouping_members, capacity, sizeof( *grouping_members ) );
+    if( NULL == members )
+        return false;
+    grouping_members = members;
+
+    characterization_group_cluster_t *clusters =
+        memory_resize( MEMORY_OWNER_UI, grouping_clusters, capacity, sizeof( *grouping_clusters ) );
+    if( NULL == clusters )
+        return false;
+    grouping_clusters = clusters;
+
+    grouping_capacity = capacity;
+    return true;
+}
+
+/*
+ * Partition one SSID/security run into evidence-based networks. Falls back to a single
+ * network if the helper rejects the input, so a group is never dropped.
+ */
+static size_t partition_group_run( size_t a_count )
+{
+    size_t clusters =
+        characterization_grouping_partition( grouping_members, a_count, grouping_clusters );
+    if( 0U == clusters )
+    {
+        clusters = 1U;
+        for( size_t member = 0U; member < a_count; ++member )
+            grouping_members[ member ].cluster = 0U;
+    }
+    return clusters;
+}
+
+static bool ensure_hotspot_index_capacity( size_t a_required )
+{
+    size_t capacity = 0U;
+    if( a_required <= hotspot_index_capacity )
+        return true;
+    if( !grown_capacity( hotspot_index_capacity, a_required, 32U, &capacity ) )
+        return false;
+
+    uint16_t *clusters = memory_resize(
+        MEMORY_OWNER_UI, hotspot_row_cluster, capacity, sizeof( *hotspot_row_cluster ) );
+    if( NULL == clusters )
+        return false;
+    hotspot_row_cluster = clusters;
+
+    size_t *groups =
+        memory_resize( MEMORY_OWNER_UI, hotspot_row_group, capacity, sizeof( *hotspot_row_group ) );
+    if( NULL == groups )
+        return false;
+    hotspot_row_group = groups;
+
+    size_t *order =
+        memory_resize( MEMORY_OWNER_UI, hotspot_order, capacity, sizeof( *hotspot_order ) );
+    if( NULL == order )
+        return false;
+    hotspot_order = order;
+
+    hotspot_index_capacity = capacity;
+    return true;
+}
+
 static bool ensure_hotspot_row_capacity( size_t a_required )
 {
     if( a_required <= hotspot_row_capacity )
@@ -297,37 +413,99 @@ hotspot_group_nearest_entry( const hotspot_group_t *a_group,
 
 static void sort_hotspot_groups_by_distance( void );
 
+static bool hotspot_row_in_group( size_t a_row, const hotspot_group_t *a_group )
+{
+    const characterization_history_entry_t *entry = &hotspot_rows[ a_row ];
+    return entry->auth_mode == a_group->auth_mode &&
+           hotspot_row_cluster[ a_row ] == a_group->cluster &&
+           0 == strcmp( entry->ssid, a_group->ssid );
+}
+
+static int compare_hotspot_order( const void *a_left, const void *a_right )
+{
+    const size_t left = *(const size_t *)a_left;
+    const size_t right = *(const size_t *)a_right;
+    const characterization_history_entry_t *left_entry = &hotspot_rows[ left ];
+    const characterization_history_entry_t *right_entry = &hotspot_rows[ right ];
+
+    const int ssid_order = strcmp( left_entry->ssid, right_entry->ssid );
+    if( 0 != ssid_order )
+        return ssid_order;
+    if( left_entry->auth_mode != right_entry->auth_mode )
+        return left_entry->auth_mode < right_entry->auth_mode ? -1 : 1;
+    return left < right ? -1 : ( left > right ? 1 : 0 );
+}
+
+/*
+ * Group durable history by SSID/security, then split each group into networks only where
+ * recorded evidence conflicts (characterization_grouping). Cost is O(n log n + n * k).
+ * hotspot_row_group is valid until the groups are sorted.
+ */
 static void rebuild_hotspot_groups( void )
 {
     hotspot_group_count = 0U;
-    if( 0U == hotspot_count || !ensure_hotspot_group_capacity( hotspot_count ) )
+    if( 0U == hotspot_count || !ensure_hotspot_group_capacity( hotspot_count ) ||
+        !ensure_hotspot_index_capacity( hotspot_count ) ||
+        !ensure_grouping_capacity( hotspot_count ) )
         return;
 
     for( size_t index = 0U; index < hotspot_count; ++index )
+        hotspot_order[ index ] = index;
+    qsort( hotspot_order, hotspot_count, sizeof( *hotspot_order ), compare_hotspot_order );
+
+    size_t run_start = 0U;
+    while( run_start < hotspot_count )
     {
-        const characterization_history_entry_t *entry = &hotspot_rows[ index ];
-        size_t group = hotspot_group_count;
-        for( size_t candidate = 0U; candidate < hotspot_group_count; ++candidate )
+        const characterization_history_entry_t *first = &hotspot_rows[ hotspot_order[ run_start ] ];
+        size_t run_end = run_start + 1U;
+        while( run_end < hotspot_count &&
+               hotspot_rows[ hotspot_order[ run_end ] ].auth_mode == first->auth_mode &&
+               0 == strcmp( hotspot_rows[ hotspot_order[ run_end ] ].ssid, first->ssid ) )
+            ++run_end;
+
+        const size_t run_length = run_end - run_start;
+        for( size_t member = 0U; member < run_length; ++member )
         {
-            if( hotspot_groups[ candidate ].auth_mode == entry->auth_mode &&
-                0 == strcmp( hotspot_groups[ candidate ].ssid, entry->ssid ) )
-            {
-                group = candidate;
-                break;
-            }
+            const characterization_history_entry_t *entry =
+                &hotspot_rows[ hotspot_order[ run_start + member ] ];
+            grouping_members[ member ] = ( characterization_group_member_t ){
+                .evidence = entry->evidence,
+                .location_valid = entry->location_valid,
+                .latitude_deg = entry->centroid_latitude_deg,
+                .longitude_deg = entry->centroid_longitude_deg,
+            };
         }
 
-        if( group == hotspot_group_count )
+        const size_t clusters = partition_group_run( run_length );
+        const size_t first_group = hotspot_group_count;
+        for( size_t cluster = 0U; cluster < clusters; ++cluster )
         {
-            hotspot_group_t *created = &hotspot_groups[ hotspot_group_count++ ];
+            hotspot_group_t *created = &hotspot_groups[ first_group + cluster ];
             memset( created, 0, sizeof( *created ) );
-            snprintf( created->ssid, sizeof( created->ssid ), "%s", entry->ssid );
-            created->auth_mode = entry->auth_mode;
-            created->representative_index = index;
+            snprintf( created->ssid, sizeof( created->ssid ), "%s", first->ssid );
+            created->auth_mode = first->auth_mode;
+            created->representative_index = SIZE_MAX;
+            created->cluster = (uint16_t)cluster;
+            created->cluster_count = (uint16_t)clusters;
+        }
+        hotspot_group_count += clusters;
+
+        for( size_t member = 0U; member < run_length; ++member )
+        {
+            const size_t row = hotspot_order[ run_start + member ];
+            const uint16_t cluster = grouping_members[ member ].cluster;
+            hotspot_group_t *group = &hotspot_groups[ first_group + cluster ];
+
+            hotspot_row_cluster[ row ] = cluster;
+            hotspot_row_group[ row ] = first_group + cluster;
+            /* History is listed best-first, so the lowest row index represents the network. */
+            if( row < group->representative_index )
+                group->representative_index = row;
+            ++group->bssid_count;
+            group->success_count += hotspot_rows[ row ].success_count;
         }
 
-        ++hotspot_groups[ group ].bssid_count;
-        hotspot_groups[ group ].success_count += entry->success_count;
+        run_start = run_end;
     }
 }
 
@@ -365,11 +543,27 @@ static void refresh_hotspots( bool a_force )
 
     if( hotspot_detail_open && hotspot_selection_valid )
     {
+        /* Follow the selected network through regrouping by its representative BSSID. */
+        size_t selected_row = SIZE_MAX;
+        for( size_t row = 0U; row < hotspot_count; ++row )
+        {
+            const characterization_history_entry_t *entry = &hotspot_rows[ row ];
+            if( entry->auth_mode == hotspot_selected_auth_mode &&
+                0 == memcmp( entry->bssid, hotspot_selected_bssid, sizeof( entry->bssid ) ) &&
+                0 == strcmp( entry->ssid, hotspot_selected_ssid ) )
+            {
+                selected_row = row;
+                break;
+            }
+        }
+
         bool found = false;
         for( size_t index = 0U; index < hotspot_group_count; ++index )
         {
             if( hotspot_groups[ index ].auth_mode == hotspot_selected_auth_mode &&
-                0 == strcmp( hotspot_groups[ index ].ssid, hotspot_selected_ssid ) )
+                0 == strcmp( hotspot_groups[ index ].ssid, hotspot_selected_ssid ) &&
+                ( SIZE_MAX == selected_row ||
+                  hotspot_row_in_group( selected_row, &hotspot_groups[ index ] ) ) )
             {
                 hotspot_selected_index = index;
                 found = true;
@@ -580,62 +774,183 @@ static bool ensure_wifi_row_capacity( size_t a_required )
     return true;
 }
 
+static bool ensure_wifi_assignment_capacity( size_t a_required )
+{
+    size_t capacity = 0U;
+    if( a_required <= wifi_assignment_capacity )
+        return true;
+    if( !grown_capacity( wifi_assignment_capacity, a_required, 16U, &capacity ) )
+        return false;
+
+    const characterization_ap_view_t **aps =
+        memory_resize( MEMORY_OWNER_UI, wifi_group_aps, capacity, sizeof( *wifi_group_aps ) );
+    if( NULL == aps )
+        return false;
+    wifi_group_aps = aps;
+
+    wifi_network_assignment_t *assignments =
+        memory_resize( MEMORY_OWNER_UI, wifi_assignments, capacity, sizeof( *wifi_assignments ) );
+    if( NULL == assignments )
+        return false;
+    wifi_assignments = assignments;
+
+    wifi_assignment_capacity = capacity;
+    return true;
+}
+
+static int compare_wifi_group_aps( const void *a_left, const void *a_right )
+{
+    const characterization_ap_view_t *left = *(const characterization_ap_view_t *const *)a_left;
+    const characterization_ap_view_t *right = *(const characterization_ap_view_t *const *)a_right;
+
+    const int ssid_order = strcmp( left->ssid, right->ssid );
+    if( 0 != ssid_order )
+        return ssid_order;
+    if( left->auth_mode != right->auth_mode )
+        return left->auth_mode < right->auth_mode ? -1 : 1;
+    return memcmp( left->bssid, right->bssid, sizeof( left->bssid ) );
+}
+
+static int compare_wifi_assignments( const void *a_left, const void *a_right )
+{
+    const wifi_network_assignment_t *left = a_left;
+    const wifi_network_assignment_t *right = a_right;
+    return memcmp( left->bssid, right->bssid, sizeof( left->bssid ) );
+}
+
+static const wifi_network_assignment_t *wifi_network_assignment( const uint8_t a_bssid[ 6 ] )
+{
+    if( NULL == a_bssid || 0U == wifi_assignment_count )
+        return NULL;
+
+    wifi_network_assignment_t key;
+    memcpy( key.bssid, a_bssid, sizeof( key.bssid ) );
+    return bsearch( &key,
+                    wifi_assignments,
+                    wifi_assignment_count,
+                    sizeof( *wifi_assignments ),
+                    compare_wifi_assignments );
+}
+
+static uint16_t wifi_network_cluster( const characterization_ap_view_t *a_ap )
+{
+    const wifi_network_assignment_t *assignment =
+        NULL != a_ap ? wifi_network_assignment( a_ap->bssid ) : NULL;
+    return NULL != assignment ? assignment->cluster : NETWORK_CLUSTER_NONE;
+}
+
+/** True when a candidate is listed in the same evidence-based network as a reference AP. */
+static bool wifi_same_network( const characterization_ap_view_t *a_candidate,
+                               const characterization_ap_view_t *a_reference,
+                               uint16_t a_cluster )
+{
+    return NULL != a_candidate && NULL != a_reference && wifi_view_retained( a_candidate ) &&
+           a_candidate->auth_mode == a_reference->auth_mode &&
+           0 == strcmp( a_candidate->ssid, a_reference->ssid ) &&
+           wifi_network_cluster( a_candidate ) == a_cluster;
+}
+
+/*
+ * Group retained named APs by SSID/security, then split each group into networks only
+ * where characterization evidence conflicts (characterization_grouping).
+ * Cost is O(n log n + n * k) for n retained APs and k networks per SSID/security.
+ */
 static void refresh_wifi_count( void )
 {
     wifi_count = 0U;
+    wifi_assignment_count = 0U;
 
     const size_t ap_count = characterization_service_known_access_point_count();
-    if( !ensure_wifi_row_capacity( 0U < ap_count ? ap_count : 1U ) )
+    const size_t required = 0U < ap_count ? ap_count : 1U;
+    if( !ensure_wifi_row_capacity( required ) || !ensure_wifi_assignment_capacity( required ) ||
+        !ensure_grouping_capacity( required ) )
         return;
-    memset( wifi_rows, 0, wifi_row_capacity * sizeof( *wifi_rows ) );
+
+    size_t listed = 0U;
     for( size_t index = 0U; index < ap_count; ++index )
     {
         const characterization_ap_view_t *ap =
             characterization_service_known_access_point_at( index );
-        if( NULL == ap || !wifi_view_retained( ap ) )
+        if( NULL == ap || !wifi_view_retained( ap ) || '\0' == ap->ssid[ 0 ] )
             continue;
+        wifi_group_aps[ listed++ ] = ap;
+    }
+    if( listed > 1U )
+        qsort( wifi_group_aps, listed, sizeof( *wifi_group_aps ), compare_wifi_group_aps );
 
-        if( '\0' == ap->ssid[ 0 ] )
-            continue;
+    size_t run_start = 0U;
+    while( run_start < listed )
+    {
+        const characterization_ap_view_t *first = wifi_group_aps[ run_start ];
+        size_t run_end = run_start + 1U;
+        while( run_end < listed && wifi_group_aps[ run_end ]->auth_mode == first->auth_mode &&
+               0 == strcmp( wifi_group_aps[ run_end ]->ssid, first->ssid ) )
+            ++run_end;
 
-        size_t group = wifi_count;
-        for( size_t row = 0U; row < wifi_count; ++row )
+        const size_t run_length = run_end - run_start;
+        for( size_t member = 0U; member < run_length; ++member )
         {
-            const characterization_ap_view_t *representative =
-                characterization_service_known_access_point_find(
-                    wifi_rows[ row ].representative_bssid );
-            if( NULL != representative && representative->auth_mode == ap->auth_mode &&
-                0 == strcmp( representative->ssid, ap->ssid ) )
+            const characterization_ap_view_t *ap = wifi_group_aps[ run_start + member ];
+            grouping_members[ member ] = ( characterization_group_member_t ){
+                .evidence = ap->network_evidence,
+                .location_valid = ap->last_observed_location_valid,
+                .latitude_deg = ap->last_observed_latitude_deg,
+                .longitude_deg = ap->last_observed_longitude_deg,
+            };
+        }
+
+        const size_t clusters = partition_group_run( run_length );
+        for( size_t cluster = 0U; cluster < clusters; ++cluster )
+        {
+            wifi_list_row_t *row = &wifi_rows[ wifi_count++ ];
+            const characterization_ap_view_t *representative = NULL;
+            memset( row, 0, sizeof( *row ) );
+            row->cluster = (uint16_t)cluster;
+            row->cluster_count = (uint16_t)clusters;
+
+            for( size_t member = 0U; member < run_length; ++member )
             {
-                group = row;
-                break;
+                if( cluster != grouping_members[ member ].cluster )
+                    continue;
+
+                const characterization_ap_view_t *ap = wifi_group_aps[ run_start + member ];
+                ++row->visible_bssid_count;
+                if( better_wifi_representative( ap, representative ) )
+                    representative = ap;
+
+                wifi_network_assignment_t *assignment =
+                    &wifi_assignments[ wifi_assignment_count++ ];
+                memcpy( assignment->bssid, ap->bssid, sizeof( assignment->bssid ) );
+                assignment->cluster = (uint16_t)cluster;
+                assignment->cluster_count = (uint16_t)clusters;
             }
+
+            if( NULL != representative )
+                memcpy( row->representative_bssid,
+                        representative->bssid,
+                        sizeof( row->representative_bssid ) );
         }
 
-        if( group == wifi_count )
-        {
-
-            memcpy( wifi_rows[ wifi_count ].representative_bssid,
-                    ap->bssid,
-                    sizeof( wifi_rows[ wifi_count ].representative_bssid ) );
-            wifi_rows[ wifi_count ].visible_bssid_count = 1U;
-            ++wifi_count;
-            continue;
-        }
-
-        ++wifi_rows[ group ].visible_bssid_count;
-
-        const characterization_ap_view_t *representative =
-            characterization_service_known_access_point_find(
-                wifi_rows[ group ].representative_bssid );
-        if( better_wifi_representative( ap, representative ) )
-            memcpy( wifi_rows[ group ].representative_bssid,
-                    ap->bssid,
-                    sizeof( wifi_rows[ group ].representative_bssid ) );
+        run_start = run_end;
     }
 
+    if( wifi_assignment_count > 1U )
+        qsort( wifi_assignments,
+               wifi_assignment_count,
+               sizeof( *wifi_assignments ),
+               compare_wifi_assignments );
     if( wifi_count > 1U )
         qsort( wifi_rows, wifi_count, sizeof( *wifi_rows ), compare_wifi_rows );
+
+    if( selected_bssid_valid )
+    {
+        const wifi_network_assignment_t *selected = wifi_network_assignment( selected_bssid );
+        if( NULL != selected )
+        {
+            selected_cluster = selected->cluster;
+            selected_cluster_count = selected->cluster_count;
+        }
+    }
 
     const size_t max_offset = wifi_count > VISIBLE_ROWS ? wifi_count - VISIBLE_ROWS : 0U;
     if( wifi_scroll_offset > max_offset )
@@ -659,6 +974,10 @@ static void select_network( const characterization_ap_view_t *a_ap )
     select_bssid( a_ap->bssid );
     snprintf( selected_ssid, sizeof( selected_ssid ), "%s", a_ap->ssid );
     selected_auth_mode = a_ap->auth_mode;
+
+    const wifi_network_assignment_t *assignment = wifi_network_assignment( a_ap->bssid );
+    selected_cluster = NULL != assignment ? assignment->cluster : 0U;
+    selected_cluster_count = NULL != assignment ? assignment->cluster_count : 1U;
 }
 
 static const characterization_ap_view_t *selected_access_point( void )
@@ -666,7 +985,12 @@ static const characterization_ap_view_t *selected_access_point( void )
     if( !selected_bssid_valid || '\0' == selected_ssid[ 0 ] )
         return NULL;
 
+    /*
+     * Prefer the selected network; if regrouping left it empty, fall back to the best AP
+     * with the same SSID/security rather than closing the view.
+     */
     const characterization_ap_view_t *selected = NULL;
+    const characterization_ap_view_t *fallback = NULL;
     for( size_t index = 0U; index < characterization_service_known_access_point_count(); ++index )
     {
         const characterization_ap_view_t *ap =
@@ -675,8 +999,21 @@ static const characterization_ap_view_t *selected_access_point( void )
             0 != strcmp( ap->ssid, selected_ssid ) )
             continue;
 
-        if( better_wifi_representative( ap, selected ) )
-            selected = ap;
+        if( wifi_network_cluster( ap ) == selected_cluster )
+        {
+            if( better_wifi_representative( ap, selected ) )
+                selected = ap;
+        }
+        else if( better_wifi_representative( ap, fallback ) )
+            fallback = ap;
+    }
+
+    if( NULL == selected && NULL != fallback )
+    {
+        const wifi_network_assignment_t *assignment = wifi_network_assignment( fallback->bssid );
+        selected = fallback;
+        selected_cluster = NULL != assignment ? assignment->cluster : NETWORK_CLUSTER_NONE;
+        selected_cluster_count = NULL != assignment ? assignment->cluster_count : 1U;
     }
 
     if( NULL != selected )
@@ -786,14 +1123,13 @@ wifi_group_characterization_view( const characterization_ap_view_t *a_representa
     const characterization_ap_view_t *selected = a_representative;
     unsigned selected_priority =
         characterization_activity_priority( selected->characterization_activity );
+    const uint16_t cluster = wifi_network_cluster( a_representative );
 
     for( size_t index = 0U; index < characterization_service_known_access_point_count(); ++index )
     {
         const characterization_ap_view_t *candidate =
             characterization_service_known_access_point_at( index );
-        if( NULL == candidate || !wifi_view_retained( candidate ) ||
-            candidate->auth_mode != a_representative->auth_mode ||
-            0 != strcmp( candidate->ssid, a_representative->ssid ) )
+        if( !wifi_same_network( candidate, a_representative, cluster ) )
             continue;
 
         const unsigned priority =
@@ -947,7 +1283,17 @@ static void draw_wifi_list( void )
         draw_status_indicator( 8, y + 9, ap->status );
 
         char name[ 32 ];
-        if( list_row->visible_bssid_count > 1U )
+        const unsigned network = (unsigned)list_row->cluster + 1U;
+        if( list_row->cluster_count > 1U && list_row->visible_bssid_count > 1U )
+            snprintf( name,
+                      sizeof( name ),
+                      "%.12s #%u x%u",
+                      ap->ssid,
+                      network,
+                      (unsigned)list_row->visible_bssid_count );
+        else if( list_row->cluster_count > 1U )
+            snprintf( name, sizeof( name ), "%.16s #%u", ap->ssid, network );
+        else if( list_row->visible_bssid_count > 1U )
             snprintf( name,
                       sizeof( name ),
                       "%.17s x%u",
@@ -1126,12 +1472,11 @@ static size_t wifi_detail_bssid_count( const characterization_ap_view_t *a_ap )
         return 0U;
 
     size_t count = 0U;
+    const uint16_t cluster = wifi_network_cluster( a_ap );
     for( size_t index = 0U; index < characterization_service_known_access_point_count(); ++index )
     {
-        const characterization_ap_view_t *candidate =
-            characterization_service_known_access_point_at( index );
-        if( NULL != candidate && wifi_view_retained( candidate ) &&
-            candidate->auth_mode == a_ap->auth_mode && 0 == strcmp( candidate->ssid, a_ap->ssid ) )
+        if( wifi_same_network(
+                characterization_service_known_access_point_at( index ), a_ap, cluster ) )
             ++count;
     }
     return count;
@@ -1144,12 +1489,12 @@ wifi_detail_bssid_at( const characterization_ap_view_t *a_ap, size_t a_group_ind
         return NULL;
 
     size_t group_index = 0U;
+    const uint16_t cluster = wifi_network_cluster( a_ap );
     for( size_t index = 0U; index < characterization_service_known_access_point_count(); ++index )
     {
         const characterization_ap_view_t *candidate =
             characterization_service_known_access_point_at( index );
-        if( NULL == candidate || !wifi_view_retained( candidate ) ||
-            candidate->auth_mode != a_ap->auth_mode || 0 != strcmp( candidate->ssid, a_ap->ssid ) )
+        if( !wifi_same_network( candidate, a_ap, cluster ) )
             continue;
         if( group_index++ == a_group_index )
             return candidate;
@@ -1196,6 +1541,8 @@ static size_t bssid_detail_line_count( const characterization_ap_view_t *a_ap )
     {
         count += 10U;
         if( history.location_valid )
+            ++count;
+        if( network.gateway_mac_valid )
             ++count;
     }
     else
@@ -1294,6 +1641,16 @@ static void draw_bssid_detail( void )
         snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "NETMASK: %s", ip );
         format_ipv4( network.gateway, ip );
         snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "GATEWAY: %s", ip );
+        if( network.gateway_mac_valid )
+            snprintf( lines[ count++ ],
+                      sizeof( lines[ 0 ] ),
+                      "GATEWAY MAC: %02X:%02X:%02X:%02X:%02X:%02X",
+                      network.gateway_mac[ 0 ],
+                      network.gateway_mac[ 1 ],
+                      network.gateway_mac[ 2 ],
+                      network.gateway_mac[ 3 ],
+                      network.gateway_mac[ 4 ],
+                      network.gateway_mac[ 5 ] );
         format_ipv4( network.dns_main, ip );
         snprintf( lines[ count++ ], sizeof( lines[ 0 ] ), "DNS 1: %s", ip );
         format_ipv4( network.dns_backup, ip );
@@ -1385,7 +1742,15 @@ static void draw_wifi_detail( void )
     draw_status_indicator( 10, 43, ap->status );
     ui_draw_text( 26, 42, status_text( ap ), status_color( ap->status ), 1U );
 
-    snprintf( line, sizeof( line ), "SSID: %.44s", '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
+    if( selected_cluster_count > 1U && NETWORK_CLUSTER_NONE != selected_cluster )
+        snprintf( line,
+                  sizeof( line ),
+                  "SSID: %.38s #%u",
+                  '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>",
+                  (unsigned)selected_cluster + 1U );
+    else
+        snprintf(
+            line, sizeof( line ), "SSID: %.44s", '\0' != ap->ssid[ 0 ] ? ap->ssid : "<hidden>" );
     ui_draw_text( 10, 60, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     const size_t bssid_count = wifi_detail_bssid_count( ap );
@@ -1523,11 +1888,10 @@ hotspot_group_entry_at( const hotspot_group_t *a_group, size_t a_group_index )
     size_t group_index = 0U;
     for( size_t index = 0U; index < hotspot_count; ++index )
     {
-        const characterization_history_entry_t *entry = &hotspot_rows[ index ];
-        if( entry->auth_mode != a_group->auth_mode || 0 != strcmp( entry->ssid, a_group->ssid ) )
+        if( !hotspot_row_in_group( index, a_group ) )
             continue;
         if( group_index++ == a_group_index )
-            return entry;
+            return &hotspot_rows[ index ];
     }
     return NULL;
 }
@@ -1567,10 +1931,10 @@ hotspot_group_nearest_entry( const hotspot_group_t *a_group,
     bool have_distance = false;
     for( size_t index = 0U; index < hotspot_count; ++index )
     {
-        const characterization_history_entry_t *entry = &hotspot_rows[ index ];
-        if( entry->auth_mode != a_group->auth_mode || 0 != strcmp( entry->ssid, a_group->ssid ) )
+        if( !hotspot_row_in_group( index, a_group ) )
             continue;
 
+        const characterization_history_entry_t *entry = &hotspot_rows[ index ];
         double distance = 0.0;
         const char *direction = NULL;
         if( !hotspot_distance_and_direction( a_gps, entry, &distance, &direction ) )
@@ -1594,56 +1958,54 @@ hotspot_group_nearest_entry( const hotspot_group_t *a_group,
     return nearest;
 }
 
+static int compare_hotspot_groups( const void *a_left, const void *a_right )
+{
+    const hotspot_group_t *left = a_left;
+    const hotspot_group_t *right = a_right;
+
+    if( left->distance_valid != right->distance_valid )
+        return left->distance_valid ? -1 : 1;
+    if( left->distance_valid && left->distance_m != right->distance_m )
+        return left->distance_m < right->distance_m ? -1 : 1;
+
+    const int ssid_order = strcmp( left->ssid, right->ssid );
+    if( 0 != ssid_order )
+        return ssid_order;
+    if( left->auth_mode != right->auth_mode )
+        return left->auth_mode < right->auth_mode ? -1 : 1;
+    return (int)left->cluster - (int)right->cluster;
+}
+
+/* Nearest-member distance is computed once per row (O(n)), then groups are sorted. */
 static void sort_hotspot_groups_by_distance( void )
 {
     if( hotspot_group_count < 2U )
         return;
 
+    for( size_t index = 0U; index < hotspot_group_count; ++index )
+        hotspot_groups[ index ].distance_valid = false;
+
     gps_snapshot_t gps = { 0 };
-    const bool have_gps = gps_snapshot_get( &gps ) && gps.location_valid;
-
-    for( size_t index = 1U; index < hotspot_group_count; ++index )
+    if( gps_snapshot_get( &gps ) && gps.location_valid )
     {
-        hotspot_group_t value = hotspot_groups[ index ];
-        size_t position = index;
-
-        while( position > 0U )
+        for( size_t row = 0U; row < hotspot_count; ++row )
         {
-            const hotspot_group_t *left = &hotspot_groups[ position - 1U ];
-            bool move = false;
+            double distance = 0.0;
+            const char *direction = NULL;
+            if( !hotspot_distance_and_direction(
+                    &gps, &hotspot_rows[ row ], &distance, &direction ) )
+                continue;
 
-            if( have_gps )
+            hotspot_group_t *group = &hotspot_groups[ hotspot_row_group[ row ] ];
+            if( !group->distance_valid || distance < group->distance_m )
             {
-                double left_distance = 0.0;
-                double value_distance = 0.0;
-                const char *direction = NULL;
-                const bool left_has_distance =
-                    NULL != hotspot_group_nearest_entry( left, &gps, &left_distance, &direction ) &&
-                    NULL != direction;
-                direction = NULL;
-                const bool value_has_distance =
-                    NULL !=
-                        hotspot_group_nearest_entry( &value, &gps, &value_distance, &direction ) &&
-                    NULL != direction;
-
-                if( left_has_distance != value_has_distance )
-                    move = value_has_distance;
-                else if( left_has_distance && value_has_distance )
-                    move = value_distance < left_distance;
-                else
-                    move = strcmp( value.ssid, left->ssid ) < 0;
+                group->distance_valid = true;
+                group->distance_m = distance;
             }
-            else
-                move = strcmp( value.ssid, left->ssid ) < 0;
-
-            if( !move )
-                break;
-
-            hotspot_groups[ position ] = hotspot_groups[ position - 1U ];
-            --position;
         }
-        hotspot_groups[ position ] = value;
     }
+
+    qsort( hotspot_groups, hotspot_group_count, sizeof( *hotspot_groups ), compare_hotspot_groups );
 }
 
 static void draw_hotspots( void )
@@ -1682,7 +2044,11 @@ static void draw_hotspots( void )
         const int y = LIST_TOP + (int)( row * HOTSPOT_ROW_HEIGHT );
 
         char line[ 34 ];
-        snprintf( line, sizeof( line ), "%.21s", entry->ssid );
+        if( group->cluster_count > 1U )
+            snprintf(
+                line, sizeof( line ), "%.17s #%u", entry->ssid, (unsigned)group->cluster + 1U );
+        else
+            snprintf( line, sizeof( line ), "%.21s", entry->ssid );
         ui_draw_text( 12, y + 8, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
         ui_draw_text( 158, y + 8, auth_mode_label( group->auth_mode ), HOTSPOTTER_COLOR_MUTED, 1U );
@@ -1718,7 +2084,11 @@ static void draw_hotspot_detail( void )
     const hotspot_group_t *group = &hotspot_groups[ hotspot_selected_index ];
     char line[ 80 ];
 
-    snprintf( line, sizeof( line ), "SSID: %.32s", group->ssid );
+    if( group->cluster_count > 1U )
+        snprintf(
+            line, sizeof( line ), "SSID: %.32s #%u", group->ssid, (unsigned)group->cluster + 1U );
+    else
+        snprintf( line, sizeof( line ), "SSID: %.32s", group->ssid );
     ui_draw_text( 12, 38, line, HOTSPOTTER_COLOR_TEXT, 1U );
 
     const characterization_history_entry_t *representative =
@@ -2555,6 +2925,9 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
             hotspot_selected_index = index;
             snprintf( hotspot_selected_ssid, sizeof( hotspot_selected_ssid ), "%s", group->ssid );
             hotspot_selected_auth_mode = group->auth_mode;
+            memcpy( hotspot_selected_bssid,
+                    hotspot_rows[ group->representative_index ].bssid,
+                    sizeof( hotspot_selected_bssid ) );
             hotspot_selection_valid = true;
             hotspot_detail_scroll_offset = 0U;
             hotspot_detail_open = true;
@@ -2765,9 +3138,17 @@ esp_err_t hotspotter_ui_init( void )
     hotspot_row_capacity = 0U;
     hotspot_groups = NULL;
     hotspot_group_capacity = 0U;
+    hotspot_row_cluster = NULL;
+    hotspot_row_group = NULL;
+    hotspot_order = NULL;
+    hotspot_index_capacity = 0U;
+    grouping_members = NULL;
+    grouping_clusters = NULL;
+    grouping_capacity = 0U;
     hotspot_group_count = 0U;
     hotspot_selected_index = 0U;
     memset( hotspot_selected_ssid, 0, sizeof( hotspot_selected_ssid ) );
+    memset( hotspot_selected_bssid, 0, sizeof( hotspot_selected_bssid ) );
     hotspot_selected_auth_mode = WIFI_AUTH_OPEN;
     hotspot_selection_valid = false;
     hotspot_scroll_offset = 0U;
@@ -2785,8 +3166,15 @@ esp_err_t hotspotter_ui_init( void )
     selected_bssid_valid = false;
     memset( selected_ssid, 0, sizeof( selected_ssid ) );
     selected_auth_mode = WIFI_AUTH_OPEN;
+    selected_cluster = 0U;
+    selected_cluster_count = 0U;
     wifi_rows = NULL;
     wifi_row_capacity = 0U;
+    wifi_count = 0U;
+    wifi_group_aps = NULL;
+    wifi_assignments = NULL;
+    wifi_assignment_capacity = 0U;
+    wifi_assignment_count = 0U;
     wifi_scroll_offset = 0U;
     wifi_detail_scroll_offset = 0U;
     bssid_detail_open = false;

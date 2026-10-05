@@ -19,7 +19,7 @@ The column intentionally does not expose a separate TLS state because TLS is cur
 
 The list is a presentation projection over retained BSSID-specific characterization state.
 
-- Named APs with the same SSID and advertised security mode are grouped into one row.
+- Named APs with the same SSID and advertised security mode are grouped into one row, unless characterization evidence shows they are different networks: BSSIDs that both have gateway/netmask or gateway MAC evidence and disagree are split into separate rows labelled `SSID #1`, `SSID #2`, … (numbered by size). Missing evidence never splits a row; an unevidenced BSSID joins the network whose evidence-bearing members it was last observed nearest to, or the largest network when no location is available. See [Architecture](../ARCHITECTURE.md#logical-network).
 - The group representative prefers a currently observed BSSID, then stronger characterization status, then stronger RSSI.
 - Hidden SSIDs remain internal and are omitted from the actionable list unless an authoritative AP-originated probe response exposes the SSID for the matching BSSID. Once exposed, that SSID is retained for the BSSID across later scans that report only the hidden beacon, until a different SSID or security mode is observed for it.
 - Client probe requests are not treated as authoritative AP identity evidence.
@@ -39,9 +39,9 @@ Selecting a grouped SSID/security row opens a network detail view. The top of th
 - IEEE manufacturer (including local/randomized and unknown fallbacks); and
 - characterization activity such as `JOIN`, `HTTPS`, `Q`, a signal gate such as `< -80`, or `DONE` when that BSSID already has a successful green/yellow result and no work is pending.
 
-The per-BSSID list is scrollable when more than three radios are retained. Tapping a BSSID opens a second, scrollable detail view for that radio. The BSSID detail exposes the retained characterization evidence, including client IP, netmask, gateway, DNS servers, public IP, Cloudflare colo, and the retained successful-characterization location centroid when available. Touch swipes and trackball up/down both provide vertical scrolling on Live lists/detail views.
+The per-BSSID list is scrollable when more than three radios are retained. Tapping a BSSID opens a second, scrollable detail view for that radio. The BSSID detail exposes the retained characterization evidence, including client IP, netmask, gateway, gateway MAC (when recorded), DNS servers, public IP, Cloudflare colo, and the retained successful-characterization location centroid when available. Touch swipes and trackball up/down both provide vertical scrolling on Live lists/detail views.
 
-**RECHECK** lives on the BSSID detail screen and explicitly targets that BSSID. It is available only while that radio is currently observed and eligible. Credential actions remain on the grouped network detail because credentials belong to the SSID/security profile shared by the group.
+**RECHECK** lives on the BSSID detail screen and explicitly targets that BSSID. It is available only while that radio is currently observed and eligible. Credential actions remain on the grouped network detail because credentials belong to the SSID/security profile shared by the group; split `#N` networks with the same SSID/security share one profile.
 
 Grouping remains presentation-only: the characterization service continues to own independent BSSID-specific observation sessions, status, retries, and evidence.
 

@@ -141,10 +141,26 @@ static void apply_record( const uint8_t a_bssid[ 6 ],
         row->entry.centroid_longitude_deg = 0.0;
     }
 
+    /*
+     * A check that could not read the gateway MAC keeps the previously recorded MAC for the
+     * same gateway; the MAC is grouping evidence only and never starts a new epoch.
+     */
+    const bool keep_gateway_mac = !identity_changed && !network_changed && row->network_valid &&
+                                  !a_network->gateway_mac_valid && row->network.gateway_mac_valid &&
+                                  row->network.gateway == a_network->gateway;
+    uint8_t kept_gateway_mac[ 6 ];
+    memcpy( kept_gateway_mac, row->network.gateway_mac, sizeof( kept_gateway_mac ) );
+
     snprintf( row->entry.ssid, sizeof( row->entry.ssid ), "%s", a_ssid );
     row->entry.auth_mode = a_auth_mode;
     row->network = *a_network;
+    if( keep_gateway_mac )
+    {
+        row->network.gateway_mac_valid = true;
+        memcpy( row->network.gateway_mac, kept_gateway_mac, sizeof( kept_gateway_mac ) );
+    }
     row->network_valid = true;
+    characterization_history_network_evidence( &row->network, &row->entry.evidence );
     row->entry.status = a_status;
     row->entry.validated_at = a_validated_at;
     row->entry.last_seen = a_validated_at;
@@ -165,6 +181,23 @@ static void apply_record( const uint8_t a_bssid[ 6 ],
         row->entry.centroid_latitude_deg = row->latitude_sum / row->geo_count;
         row->entry.centroid_longitude_deg = row->longitude_sum / row->geo_count;
     }
+}
+
+void characterization_history_network_evidence( const characterization_network_config_t *a_network,
+                                                characterization_network_evidence_t *a_evidence )
+{
+    if( NULL == a_evidence )
+        return;
+
+    memset( a_evidence, 0, sizeof( *a_evidence ) );
+    if( NULL == a_network )
+        return;
+
+    a_evidence->subnet_valid = 0U != a_network->gateway && 0U != a_network->netmask;
+    a_evidence->gateway = a_network->gateway;
+    a_evidence->netmask = a_network->netmask;
+    a_evidence->gateway_mac_valid = a_network->gateway_mac_valid;
+    memcpy( a_evidence->gateway_mac, a_network->gateway_mac, sizeof( a_evidence->gateway_mac ) );
 }
 
 static history_row_t *
@@ -310,6 +343,12 @@ static bool replay_line( const char *a_line )
                       sizeof( config.cloudflare_colo ),
                       "%s",
                       cloudflare_colo->valuestring );
+
+        /* Optional; absent in records written before gateway MAC capture. */
+        const cJSON *gateway_mac = cJSON_GetObjectItemCaseSensitive( network, "gateway_mac" );
+        if( cJSON_IsString( gateway_mac ) &&
+            parse_bssid( gateway_mac->valuestring, config.gateway_mac ) )
+            config.gateway_mac_valid = true;
 
         bool location_valid = false;
         double latitude = 0.0;
@@ -504,6 +543,20 @@ static esp_err_t append_record_locked( const uint8_t a_bssid[ 6 ],
         cJSON_AddStringToObject( network, "public_ip", a_network->public_ip );
     if( '\0' != a_network->cloudflare_colo[ 0 ] )
         cJSON_AddStringToObject( network, "cloudflare_colo", a_network->cloudflare_colo );
+    if( a_network->gateway_mac_valid )
+    {
+        char gateway_mac[ 18 ];
+        snprintf( gateway_mac,
+                  sizeof( gateway_mac ),
+                  "%02X:%02X:%02X:%02X:%02X:%02X",
+                  a_network->gateway_mac[ 0 ],
+                  a_network->gateway_mac[ 1 ],
+                  a_network->gateway_mac[ 2 ],
+                  a_network->gateway_mac[ 3 ],
+                  a_network->gateway_mac[ 4 ],
+                  a_network->gateway_mac[ 5 ] );
+        cJSON_AddStringToObject( network, "gateway_mac", gateway_mac );
+    }
     cJSON_AddItemToObject( root, "network", network );
 
     if( a_location_valid )
@@ -603,6 +656,7 @@ esp_err_t characterization_history_load( const uint8_t a_bssid[ 6 ],
     a_snapshot->found = true;
     a_snapshot->status = row->entry.status;
     a_snapshot->validated_at = row->entry.validated_at;
+    a_snapshot->evidence = row->entry.evidence;
     return ESP_OK;
 }
 

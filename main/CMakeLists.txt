@@ -11,6 +11,7 @@ idf_component_register(
         "core/event.c"
         "services/characterization/characterization_service.c"
         "services/characterization/characterization_history.c"
+        "services/characterization/characterization_grouping.c"
         "services/connectivity/connectivity_probe.c"
         "services/connectivity/connectivity_service.c"
         "services/display/display.c"
@@ -42,6 +43,7 @@ idf_component_register(
         "apps/ota"
         "services/update"
     PRIV_REQUIRES
+        lwip
         mbedtls
     REQUIRES
         app_update

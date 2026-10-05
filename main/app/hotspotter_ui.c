@@ -52,7 +52,7 @@
 #define BSSID_DETAIL_LIST_TOP 38
 #define BSSID_DETAIL_LIST_BOTTOM 198
 #define BSSID_DETAIL_VISIBLE_LINES 9U
-#define PASSWORD_MASK_MAX 34U
+#define PASSWORD_VISIBLE_MAX 34U
 #define UPDATE_VISIBLE_ROWS 5U
 #define UPDATE_ROW_HEIGHT 28
 #define HOTSPOT_VISIBLE_ROWS 6U
@@ -1341,7 +1341,13 @@ static void begin_credential_editor( const characterization_ap_view_t *a_ap )
               "%s",
               a_ap->security_label );
     memset( credential_password, 0, sizeof( credential_password ) );
-    credential_password_length = 0U;
+    const hotspotter_network_profile_t *profile = NULL;
+    if( '\0' != a_ap->profile_id[ 0 ] )
+        profile = profile_service_get( a_ap->profile_id );
+    if( NULL != profile )
+        snprintf( credential_password, sizeof( credential_password ), "%s", profile->password );
+    credential_password_length =
+        strnlen( credential_password, HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH );
     credential_result = ESP_OK;
     credential_editor_open = true;
 }
@@ -1388,7 +1394,7 @@ static void save_credentials( void )
 static void draw_credential_editor( void )
 {
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
-    draw_header( "ADD NETWORK" );
+    draw_header( 0U < credential_password_length ? "EDIT NETWORK" : "ADD NETWORK" );
 
     char line[ 64 ];
     snprintf( line, sizeof( line ), "SSID: %.44s", credential_ssid );
@@ -1400,12 +1406,10 @@ static void draw_credential_editor( void )
     ui_draw_text( 12, 104, "PASSWORD", HOTSPOTTER_COLOR_MUTED, 1U );
     display_fill_rect( 12, 120, 296, 36, HOTSPOTTER_COLOR_SURFACE_ALT );
 
-    char masked[ PASSWORD_MASK_MAX + 1U ];
-    size_t visible = credential_password_length < PASSWORD_MASK_MAX ? credential_password_length
-                                                                    : PASSWORD_MASK_MAX;
-    memset( masked, '*', visible );
-    masked[ visible ] = '\0';
-    ui_draw_text( 20, 133, masked, HOTSPOTTER_COLOR_TEXT, 1U );
+    const char *visible_password = credential_password;
+    if( credential_password_length > PASSWORD_VISIBLE_MAX )
+        visible_password += credential_password_length - PASSWORD_VISIBLE_MAX;
+    ui_draw_text( 20, 133, visible_password, HOTSPOTTER_COLOR_TEXT, 1U );
 
     if( ESP_OK != credential_result )
     {
@@ -1462,8 +1466,10 @@ static void draw_credential_view( void )
 
     ui_draw_text( 12, 172, "Stored in internal LittleFS", HOTSPOTTER_COLOR_MUTED, 1U );
 
-    const ui_button_t close = { 92, 194, 136, 34, "CLOSE", true };
+    const ui_button_t close = { 42, 194, 104, 34, "CLOSE", true };
+    const ui_button_t edit = { 174, 194, 104, 34, "EDIT", true };
     ui_button_draw( &close );
+    ui_button_draw( &edit );
 }
 
 static size_t wifi_detail_bssid_count( const characterization_ap_view_t *a_ap )
@@ -2782,9 +2788,16 @@ static void handle_tap( uint16_t a_x, uint16_t a_y )
 
     if( credential_view_open )
     {
-        const ui_button_t close = { 92, 194, 136, 34, "CLOSE", true };
+        const ui_button_t close = { 42, 194, 104, 34, "CLOSE", true };
+        const ui_button_t edit = { 174, 194, 104, 34, "EDIT", true };
         if( ui_button_hit( &close, a_x, a_y ) )
             close_credential_view();
+        else if( ui_button_hit( &edit, a_x, a_y ) )
+        {
+            const characterization_ap_view_t *ap = selected_access_point();
+            close_credential_view();
+            begin_credential_editor( ap );
+        }
         return;
     }
 

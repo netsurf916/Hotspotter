@@ -184,6 +184,7 @@ static size_t update_build_scroll_offset;
 static bool update_open_builds_after_check;
 
 static bool credential_editor_open;
+static bool credential_edit_existing;
 static bool credential_view_open;
 static char credential_ssid[ HOTSPOTTER_CHARACTERIZATION_SSID_MAX_LENGTH + 1U ];
 static uint8_t credential_bssid[ 6 ];
@@ -1344,6 +1345,7 @@ static void begin_credential_editor( const characterization_ap_view_t *a_ap )
     const hotspotter_network_profile_t *profile = NULL;
     if( '\0' != a_ap->profile_id[ 0 ] )
         profile = profile_service_get( a_ap->profile_id );
+    credential_edit_existing = NULL != profile;
     if( NULL != profile )
         snprintf( credential_password, sizeof( credential_password ), "%s", profile->password );
     credential_password_length =
@@ -1356,6 +1358,7 @@ static void close_credential_editor( void )
 {
     memset( credential_password, 0, sizeof( credential_password ) );
     credential_password_length = 0U;
+    credential_edit_existing = false;
     credential_editor_open = false;
 }
 
@@ -1394,7 +1397,7 @@ static void save_credentials( void )
 static void draw_credential_editor( void )
 {
     display_clear( HOTSPOTTER_COLOR_BACKGROUND );
-    draw_header( 0U < credential_password_length ? "EDIT NETWORK" : "ADD NETWORK" );
+    draw_header( credential_edit_existing ? "EDIT NETWORK" : "ADD NETWORK" );
 
     char line[ 64 ];
     snprintf( line, sizeof( line ), "SSID: %.44s", credential_ssid );
@@ -3174,6 +3177,7 @@ esp_err_t hotspotter_ui_init( void )
     update_open_builds_after_check = false;
     settings_open = false;
     credential_editor_open = false;
+    credential_edit_existing = false;
     credential_view_open = false;
     memset( selected_bssid, 0, sizeof( selected_bssid ) );
     selected_bssid_valid = false;

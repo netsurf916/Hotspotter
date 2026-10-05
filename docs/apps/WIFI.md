@@ -47,9 +47,9 @@ Grouping remains presentation-only: the characterization service continues to ow
 
 ## Credentials
 
-A secured observed network without a matching profile can open the credential editor. Password entry uses the T-Deck keyboard. Profiles are stored in internal LittleFS through `profile_service` and currently contain a stable ID, SSID, security mode, password, and user-added flag.
+A secured observed network without a matching profile can open the credential editor. Password entry uses the T-Deck keyboard and is shown as entered rather than masked because stored credentials are already viewable on the device. When a matching profile already exists, the credential view provides an **EDIT** action that opens the editor pre-populated with the stored password so it can be corrected or replaced without first removing the profile. Saving updates the existing SSID/security profile and requests characterization again for the selected AP. If that BSSID is already being checked, the corrected credential is retained for one manual rerun after the in-flight attempt finishes.
 
-The current profile service is bounded to 32 profiles. Profile passwords are serialized as plaintext JSON inside the internal LittleFS record (flash encryption is not enabled by this project baseline), and the credential-view screen displays the stored password on the device. Credentials are not written into the SD characterization journal or normal logs.
+Profiles are stored in internal LittleFS through `profile_service` and currently contain a stable ID, SSID, security mode, password, and user-added flag. The current profile service is bounded to 32 profiles. Profile passwords are serialized as plaintext JSON inside the internal LittleFS record (flash encryption is not enabled by this project baseline), and the credential-view screen displays the stored password on the device. Credentials are not written into the SD characterization journal or normal logs.
 
 ## Current limitations
 

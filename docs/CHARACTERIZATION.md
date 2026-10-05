@@ -120,7 +120,7 @@ A manual request:
 - does not bypass network eligibility;
 - does not preempt an already active characterization;
 - is bounded by the same association/DHCP and HTTPS workflow timeouts as automatic attempts;
-- is retained as the next manual request when another characterization is active; and
+- is retained as the next manual request when another characterization is active, including when the same BSSID is already in flight; and
 - runs before the next automatic background attempt.
 
 ## Failed recharacterization

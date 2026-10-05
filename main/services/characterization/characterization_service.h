@@ -113,7 +113,12 @@ uint32_t characterization_service_generation( void );
 /** @brief Re-resolve profile/credential metadata after profile storage changes. */
 void characterization_service_profiles_changed( void );
 
-/** @brief Request explicit characterization/recharacterization of one observed BSSID. */
+/**
+ * @brief Request explicit characterization/recharacterization of one observed BSSID.
+ *
+ * If that BSSID already has an active attempt, retain one manual rerun so updated
+ * credentials or other explicit user intent are applied after the in-flight attempt ends.
+ */
 esp_err_t characterization_service_request( const uint8_t a_bssid[ 6 ] );
 
 /** @brief Return whether the service currently has characterization work in flight. */

@@ -49,7 +49,7 @@ The browser flasher is intentionally a continuous view of Hotspotter's current d
 - prerelease releases; and
 - published releases.
 
-The **Publish Hotspotter Pages** workflow reevaluates the catalog when a **Build and formatting** workflow completes, when a pull request closes, when a release is published, when supported release deletion events are delivered, when started manually, and on an hourly reconciliation schedule. Successful **Prepare firmware release** completion also dispatches a flasher refresh so a newly prepared draft can become available for hardware validation without waiting for an unrelated CI event.
+The **Publish Hotspotter Pages** workflow reevaluates the catalog when a **Build and formatting** workflow completes, when a pull request closes, when a release is published, when supported release deletion events are delivered, and when started manually. Successful **Prepare firmware release** completion also dispatches a flasher refresh so a newly prepared draft can become available for hardware validation without waiting for an unrelated CI event.
 
 Release events are relay-only. GitHub executes a `release`-triggered workflow in the release tag context, while the `github-pages` environment is intentionally restricted to `main`. The release-triggered job therefore dispatches **Publish Hotspotter Pages** on `main`; only that main-context run assembles and deploys Pages. Do not move Pages deployment back into the tag-context release run or weaken the environment restriction to make it pass.
 
@@ -71,7 +71,7 @@ Each deployment is self-contained: firmware files and manifests are copied into 
 
 **Important:** GitHub draft status is not a privacy boundary for Hotspotter firmware once a draft has been successfully prepared. The release-preparation workflow triggers a browser-flasher refresh, and valid draft release assets are mirrored into the public GitHub Pages site so they can be installed for pre-publication hardware validation. Anyone who knows or discovers the Pages site can download those mirrored files before the GitHub Release is formally published. Do not place confidential, embargoed, security-sensitive, or otherwise non-public firmware/assets into a prepared draft. Use a separate private validation path if the firmware must remain private until publication.
 
-GitHub does not emit `release: deleted` workflow activity for draft releases. As a result, manually deleting a prepared draft cannot trigger an immediate event-driven cleanup. The hourly flasher reconciliation is the fallback that removes such withdrawn drafts from the public Pages mirror; a maintainer can also run **Publish Hotspotter Pages** manually for immediate cleanup. Treat a deleted draft as potentially still downloadable from the previous Pages deployment until one of those reconciliations succeeds.
+GitHub does not emit `release: deleted` workflow activity for draft releases. As a result, manually deleting a prepared draft cannot trigger an immediate event-driven cleanup. A maintainer must run **Publish Hotspotter Pages** manually after deleting a draft so the withdrawn release is removed from the public Pages mirror. Treat a deleted draft as potentially still downloadable from the previous Pages deployment until that reconciliation succeeds.
 
 Publishing a draft triggers an immediate release event. That tag-context event relays a fresh flasher run onto `main`, and the main-context run removes the draft label once candidate state is stable. Deleting a published/non-draft release can use the same relay where GitHub supplies that event.
 
@@ -128,12 +128,9 @@ Publishing preserves the semantic tag created during draft preparation. The rele
 
 ## Withdrawing a prepared draft
 
-If a prepared draft should no longer be available, delete the GitHub draft release and then either:
+If a prepared draft should no longer be available, delete the GitHub draft release and then run **Publish Hotspotter Pages** manually to reconcile the published catalog.
 
-- run **Publish Hotspotter Pages** manually for immediate reconciliation; or
-- allow the hourly scheduled reconciliation to remove it.
-
-Because GitHub does not generate draft-release deletion workflow events, deleting the GitHub draft alone does not instantly remove files from an already deployed Pages snapshot.
+Because GitHub does not generate draft-release deletion workflow events, deleting the GitHub draft alone does not remove files from an already deployed Pages snapshot.
 
 ## Compatibility before v1.0.0
 

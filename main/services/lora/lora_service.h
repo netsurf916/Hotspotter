@@ -76,6 +76,7 @@ typedef struct
     uint32_t packets;  /**< Good packets since boot. */
     uint32_t decoded;  /**< Meshtastic packets opened with the default key. */
     uint32_t crc_errors;
+    uint32_t repeats;   /**< Meshtastic messages heard again (relayed) and ignored. */
     uint32_t dropped;   /**< Lost because the queue or journal was full. */
     uint32_t journaled; /**< Lines written to the SD card since boot. */
     size_t nodes;

@@ -107,7 +107,7 @@ The card is encrypted, so these commands are the way to read it from a host. See
 
 | Command | Does |
 | --- | --- |
-| `lora` | Two lines: state (`off`, `starting`, `listening`, `no_radio`, `error`), plan number and name, journal on or off, the target with its frequency, SF and bandwidth, and the noise floor; then packets, decoded, CRC/header errors, dropped, journal lines written and nodes |
+| `lora` | Two lines: state (`off`, `starting`, `listening`, `no_radio`, `error`), plan number and name, journal on or off, the target with its frequency, SF and bandwidth, and the noise floor; then packets, decoded, CRC/header errors, repeats (Meshtastic messages heard again and ignored), dropped, journal lines written and nodes |
 | `lora on\|off` | Turn the radio on or off, as the LoRa view's switch does |
 | `lora plan <n>` | Listen plan: `0` LongFast, `1` LongSlow, `2` MediumSlow, `3` MediumFast, `4` ShortSlow, `5` ShortFast, `6` LoRaWAN uplinks, `7` Survey |
 | `lora journal on\|off` | **Keep on SD card** |

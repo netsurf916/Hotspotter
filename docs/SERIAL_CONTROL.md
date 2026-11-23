@@ -8,6 +8,8 @@ Firmware built with `CONFIG_HOTSPOTTER_SERIAL_CONTROL` (menu **Hotspotter**, on 
 
 The T-Deck Plus shows up as one USB serial device, for example `COM5` on Windows or `/dev/ttyACM0` on Linux. The baud rate is ignored by USB Serial/JTAG; the tools use 115200. Leave DTR and RTS deasserted: on USB Serial/JTAG they reset or strap the chip. `idf.py monitor` and `tools/serial_control.py` both handle that.
 
+A change of those lines between programs resets the board (`status` then shows `reset=11`, a USB reset). Opening the port with both lines deasserted, as `tools/serial_control.py` does, does not reset it, so consecutive runs of the script keep the device running. Expect one reset on the first open after flashing, after a program that leaves the lines asserted, or after a run that was killed before it closed the port (for example by piping it into `grep -q`, which exits at its first match). Since each reset starts again at Nearby, run a navigation sequence and its `screen` captures in one invocation.
+
 Type a command in `idf.py -p COM5 monitor` and press Enter, or script a sequence:
 
 ```sh

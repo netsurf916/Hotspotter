@@ -20,6 +20,7 @@
 #include "services/input/input.h"
 #include "services/input/touch.h"
 #include "services/location/breadcrumbs.h"
+#include "services/lora/lora_service.h"
 #include "services/memory/memory.h"
 #include "services/power/battery.h"
 #include "services/profile/profile_service.h"
@@ -120,6 +121,7 @@ esp_err_t platform_init( void )
     optional_service( "sightings", sightings_init() );
     optional_service( "breadcrumbs", breadcrumbs_init() );
     optional_service( "capture", capture_service_init() );
+    optional_service( "LoRa", lora_service_init() );
     wifi_service_set_frame_sink( capture_service_frame );
     optional_service( "upload", upload_service_init() );
     optional_service( "home", home_service_init() );
@@ -143,6 +145,7 @@ void platform_poll( void )
     sightings_poll();
     breadcrumbs_poll();
     capture_service_poll();
+    lora_service_poll();
     home_service_poll();
     upload_service_poll();
 }

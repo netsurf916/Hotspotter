@@ -120,7 +120,7 @@ Target hardware:
 - five-way trackball, with a two-second center hold for the global input lock;
 - GPS;
 - Wi-Fi hardware; the ESP32-S3 BLE capability is present but intentionally outside the current Hotspotter product scope;
-- LoRa/Meshtastic-capable radio present but outside the current Hotspotter product scope;
+- SX1262 915 MHz LoRa radio, used as a passive receiver (see [LoRa](apps/LORA.md));
 - SD storage;
 - USB Serial/JTAG for flashing, console and serial control;
 - external PSRAM.
@@ -131,7 +131,7 @@ The BSP owns exact pins, buses, controllers, and board-specific details.
 
 The BSP, display/input, LVGL UI shell and views, GPS/time foundation, passive Wi-Fi scanner, PSRAM-backed AP model, characterization scheduler, association/DHCP/HTTPS viability probe, profile/credential flow, encrypted SD volume, JSONL history, sightings and breadcrumb journals, background packet capture, Home presence, RFScoutWeb upload, serial control, and OTA delivery path are implemented.
 
-User-facing details live in [Nearby](apps/NEARBY.md), [Hotspots](apps/HOTSPOTS.md), [Capture](apps/CAPTURE.md), [Sync](apps/SYNC.md), and [System](apps/SYSTEM.md) (with [Firmware updates](apps/UPDATES.md)). Unfinished behavior and validation work are tracked only in [ROADMAP.md](ROADMAP.md).
+User-facing details live in [Nearby](apps/NEARBY.md), [Hotspots](apps/HOTSPOTS.md), [Capture](apps/CAPTURE.md), [LoRa](apps/LORA.md), [Sync](apps/SYNC.md), and [System](apps/SYSTEM.md) (with [Firmware updates](apps/UPDATES.md)). Unfinished behavior and validation work are tracked only in [ROADMAP.md](ROADMAP.md).
 
 ## Security during development
 

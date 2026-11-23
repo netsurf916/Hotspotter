@@ -16,6 +16,7 @@
 extern const ui_view_t ui_view_nearby;
 extern const ui_view_t ui_view_hotspots;
 extern const ui_view_t ui_view_capture;
+extern const ui_view_t ui_view_lora;
 extern const ui_view_t ui_view_sync;
 extern const ui_view_t ui_view_system;
 

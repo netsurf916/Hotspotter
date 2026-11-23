@@ -20,6 +20,7 @@ typedef enum
     UI_VIEW_NEARBY = 0,
     UI_VIEW_HOTSPOTS,
     UI_VIEW_CAPTURE,
+    UI_VIEW_LORA,
     UI_VIEW_SYNC,
     UI_VIEW_SYSTEM,
     UI_VIEW_COUNT

@@ -23,6 +23,7 @@
 #include "services/connectivity/connectivity_service.h"
 #include "services/connectivity/gateway_probe.h"
 #include "services/home/home_service.h"
+#include "services/lora/lora_service.h"
 #include "services/storage/persistent_store.h"
 #include "services/storage/storage.h"
 #include "services/time/time_service.h"
@@ -425,6 +426,7 @@ static const char *const source_names[ UPLOAD_SOURCE_COUNT ] = {
     [UPLOAD_SOURCE_CAPTURES] = "Captures",
     [UPLOAD_SOURCE_PROBES] = "Probes",
     [UPLOAD_SOURCE_LOGS] = "Logs",
+    [UPLOAD_SOURCE_LORA] = "LoRa",
 };
 
 /* Guarded by state_lock: read from any task. */
@@ -1869,6 +1871,12 @@ static bool track_file_key( const char *a_directory, const char *a_name, uint32_
     return upload_record_breadcrumbs_key( a_name, a_key );
 }
 
+static bool lora_file_key( const char *a_directory, const char *a_name, uint32_t *a_key )
+{
+    (void)a_directory;
+    return upload_record_lora_key( a_name, a_key );
+}
+
 /* Log ring slots are ordered by the sequence their first line carries. */
 static bool log_file_key( const char *a_directory, const char *a_name, uint32_t *a_key )
 {
@@ -1909,6 +1917,13 @@ static const upload_stream_t track_stream = {
     .kind = UPLOAD_RECORD_KIND_BREADCRUMB,
     .directory = UPLOAD_TRACK_DIRECTORY,
     .file_key = track_file_key,
+};
+static const upload_stream_t lora_stream = {
+    .source = UPLOAD_SOURCE_LORA,
+    .tag = UPLOAD_RECORD_TAG_LORA,
+    .kind = UPLOAD_RECORD_KIND_LORA,
+    .directory = LORA_DIRECTORY,
+    .file_key = lora_file_key,
 };
 static const upload_stream_t logs_stream = {
     .source = UPLOAD_SOURCE_LOGS,
@@ -3228,7 +3243,7 @@ static void worker_run( void )
     /* Small, valuable sources first; the logs, the bulk, go last so a problem with them never
        holds back anything else. */
     static const upload_stream_t *const early_streams[] = {
-        &history_stream, &sightings_stream, &track_stream };
+        &history_stream, &sightings_stream, &track_stream, &lora_stream };
     for( size_t index = 0U;
          ESP_OK == result && index < sizeof( early_streams ) / sizeof( early_streams[ 0 ] );
          ++index )
@@ -4002,12 +4017,12 @@ static void preview_source( const upload_stream_t *a_stream, uint32_t a_count )
 static void preview_command( int a_argc, char *const a_argv[] )
 {
     static const upload_stream_t *const streams[] = {
-        &history_stream, &sightings_stream, &track_stream, &logs_stream };
+        &history_stream, &sightings_stream, &track_stream, &lora_stream, &logs_stream };
     upload_source_t source = UPLOAD_SOURCE_COUNT;
     if( a_argc < 3 || !find_source( a_argv[ 2 ], &source ) )
     {
         serial_control_reply(
-            "upload preview: usage upload preview <hotspots|sightings|track|probes|logs> "
+            "upload preview: usage upload preview <hotspots|sightings|track|lora|probes|logs> "
             "[count]" );
         return;
     }

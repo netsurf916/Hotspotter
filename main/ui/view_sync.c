@@ -114,6 +114,7 @@ static void sources_clicked( lv_event_t *a_event )
         [UPLOAD_SOURCE_CAPTURES] = "PCAPNG segments, sent whole once closed",
         [UPLOAD_SOURCE_PROBES] = "Gateway camera-hint reports (headers kept as received)",
         [UPLOAD_SOURCE_LOGS] = "This device's own JSON logs (largest, sent last)",
+        [UPLOAD_SOURCE_LORA] = "LoRa packets heard, from the LoRa journal",
     };
     lv_obj_t *card = ui_card( body );
     for( int source = 0; source < (int)UPLOAD_SOURCE_COUNT; ++source )

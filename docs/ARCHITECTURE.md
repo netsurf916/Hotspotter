@@ -214,7 +214,7 @@ Two journals record where things were, for RFScoutWeb, besides the Hotspots hist
   - It receives continuously, woken by the DIO1 interrupt (RX done, CRC or header error) or every 50 ms. It hops when a target's dwell ends, unless a preamble or header was just detected, for at most 1.5 s.
   - It samples the noise once a second between packets. The preamble and header detect flags latch, and noise raises a false preamble every second or so, so they are cleared as soon as they are seen: sampling and hopping wait only while a detection is less than 1.5 s old.
   - Each packet is copied into PSRAM and queued (16 deep) to the main task. Band scans (104 slots) run in this task on request.
-- **Main task.** `lora_service_poll()` decodes queued packets with `lora_decode.c`, a pure decoder:
+- **Main task.** `lora_service_poll()` decodes queued packets with `lora_decode.c`, a pure decoder. A Meshtastic packet whose sender and packet id match one of the last 64 messages, heard within 10 minutes, is a rebroadcast: it is only counted as a repeat. The decoder handles:
   - the Meshtastic header, plus AES-128-CTR with the public default key for packets whose channel hash matches the preset's default channel, then a small protobuf reader for Data, User, Position and Telemetry;
   - LoRaWAN MHDR, FHDR and join requests.
 

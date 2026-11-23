@@ -41,7 +41,7 @@ A command line is at most 159 characters; a longer line is discarded whole rathe
 | `help` | List every registered command with its usage |
 | `status` | Four lines: firmware version, uptime, reset reason (`esp_reset_reason_t`), view, top page title, page depth, input lock and display state; Wi-Fi state, joined SSID, connectivity client and state, retained AP count, characterization busy; SD, encryption, clock, GPS, fix, satellites, battery; capture state and frames saved, upload state and message, present Home and its text |
 | `heap` | Free and largest blocks of internal, DMA-capable and PSRAM memory, and the lowest internal free since boot |
-| `view [name\|1-5]` | Without an argument, list the views with their numbers (`*` marks the visible one). With one, show that view (`view sync`, `view 4`) and close any open pages |
+| `view [name\|1-6]` | Without an argument, list the views with their numbers (`*` marks the visible one). With one, show that view (`view sync`, `view 5`) and close any open pages |
 | `back` | Close the top page; replies `depth=N`, read before the page has closed, so it still counts that page (`status` shows the new depth). Unlike the Back key it does not leave a view for Nearby |
 | `tap <x> <y> [ms]` | Touch the screen at a point for `ms` (default 80, at least 40). Replies `busy` while an earlier tap or swipe still runs, or while the input lock is on |
 | `swipe <x0> <y0> <x1> <y1> [ms]` | Drag from one point to another over `ms` (default 300) |
@@ -102,6 +102,21 @@ The card is encrypted, so these commands are the way to read it from a host. See
 | `capture` | Two lines: state, reason, frames seen, saved and dropped, frames in the last second, channel of the latest frame; open segment number and bytes, segment count and total bytes, and the management/data/control counts |
 | `capture on\|off` | Turn background capture on or off, as the Capture view's switch does |
 | `capture rotate` | Close the open segment so it can be uploaded; recording continues in a new one. `ESP_ERR_INVALID_STATE` when no segment is open |
+
+### LoRa
+
+| Command | Does |
+| --- | --- |
+| `lora` | Two lines: state (`off`, `starting`, `listening`, `no_radio`, `error`), plan number and name, journal on or off, the target with its frequency, SF and bandwidth, and the noise floor; then packets, decoded, CRC/header errors, dropped, journal lines written and nodes |
+| `lora on\|off` | Turn the radio on or off, as the LoRa view's switch does |
+| `lora plan <n>` | Listen plan: `0` LongFast, `1` LongSlow, `2` MediumSlow, `3` MediumFast, `4` ShortSlow, `5` ShortFast, `6` LoRaWAN uplinks, `7` Survey |
+| `lora journal on\|off` | **Keep on SD card** |
+| `lora nodes` | Up to 24 nodes, newest first: id, names, hardware model, hops (`-1` unknown), RSSI, SNR, packets, age and whether a position is known |
+| `lora recent` | The last 12 packets: target, sender, port or LoRaWAN message type (`encrypted` when not opened, `raw` when not decodable), RSSI, SNR, length, hops and age |
+| `lora sweep` | Run a band scan (about a second) and print the dBm of the 104 slots of 250 kHz, 13 per line, each line starting with its first frequency in MHz |
+| `lora clear` | **Clear node list** |
+| `lora wipe` | Delete every journal segment in `/sdcard/lora` |
+| `lora inject [wan] <hex>` | Test aid: process a payload as if heard on LongFast (or, with `wan`, a LoRaWAN uplink) at -85 dBm. Injected packets update the node list but are never journaled |
 
 ### Upload
 
@@ -209,7 +224,7 @@ python tools/serial_control.py --port COM5 \
 - A key, tap or swipe sent while the display is dimmed or off wakes it and is then delivered, so injected input is never lost to a wake.
 - Injected keys and typed characters are dropped while the input lock is on, as real ones are; `key` and `type` then report fewer queued. Injected taps and swipes are refused while the lock is on (`busy`).
 - Views see injected input exactly as real presses. A key meant for one page lands on whatever page is open, so check `status` (`page=` and `depth=`) rather than assuming where a sequence ended.
-- The keyboard shortcuts `1`-`5` switch views only when no page is open; typed into a text field they are text.
+- The keyboard shortcuts `1`-`6` switch views only when no page is open; typed into a text field they are text.
 - `capture rotate` waits up to 3 s for the capture writer, and `upload stop` up to 1.5 s for the upload worker. The main loop, and with it the UI, waits too.
 - `help` lists the commands this build registers; services add their own.
 

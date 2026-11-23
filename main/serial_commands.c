@@ -624,7 +624,7 @@ void serial_commands_register( void )
     (void)serial_control_register(
         "status", "device, view, radio, storage, capture, upload, home", status_command );
     (void)serial_control_register( "heap", "free internal, DMA and PSRAM memory", heap_command );
-    (void)serial_control_register( "view", "[name|1-5]: list or show a view", view_command );
+    (void)serial_control_register( "view", "[name|1-6]: list or show a view", view_command );
     (void)serial_control_register( "back", "close the top page", back_command );
     (void)serial_control_register( "tap", "<x> <y> [ms]: touch the screen", tap_command );
     (void)serial_control_register(

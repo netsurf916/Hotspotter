@@ -31,7 +31,7 @@ The status bar above every view and page shows the local time (`--:--` before th
 
 ## Navigation and input lock
 
-The input contract is in [Architecture](../ARCHITECTURE.md#ui-shell-and-input). In short: trackball up/down moves the focus (and scrolls the content once the focus cannot move further), left/right switches views (or adjusts a focused setting; on a page, left goes back), a click activates, and holding the trackball 0.8-2 s goes back. Keys `1`-`5` show a view, Backspace goes back outside text fields, and Enter or Space activates.
+The input contract is in [Architecture](../ARCHITECTURE.md#ui-shell-and-input). In short: trackball up/down moves the focus (and scrolls the content once the focus cannot move further), left/right switches views (or adjusts a focused setting; on a page, left goes back), a click activates, and holding the trackball 0.8-2 s goes back. Keys `1`-`6` show a view, Backspace goes back outside text fields, and Enter or Space activates.
 
 Holding the trackball center button for two seconds toggles the global input lock. A toast confirms it (**Input locked - hold trackball to unlock**, **Input unlocked**).
 

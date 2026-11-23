@@ -49,6 +49,7 @@ static const ui_view_t *const views[ UI_VIEW_COUNT ] = {
     &ui_view_nearby,
     &ui_view_hotspots,
     &ui_view_capture,
+    &ui_view_lora,
     &ui_view_sync,
     &ui_view_system,
 };

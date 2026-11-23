@@ -1,8 +1,8 @@
 # Hotspotter
 
-Hotspotter is a travel-oriented Wi-Fi characterization tool for the **LILYGO T-Deck Plus / ESP32-S3**. It passively observes nearby Wi-Fi access points, selectively characterizes networks the device can legitimately join, preserves useful successful results, and presents current and historical connectivity information on the T-Deck. While it scans, it also records the 802.11 frames it hears, a GPS track, and where eligible networks were heard, on an encrypted SD card, and uploads them to an RFScoutWeb server, automatically when it reaches a Home network.
+Hotspotter is a travel-oriented Wi-Fi characterization tool for the **LILYGO T-Deck Plus / ESP32-S3**. It passively observes nearby Wi-Fi access points, selectively characterizes networks the device can legitimately join, preserves useful successful results, and presents current and historical connectivity information on the T-Deck. It also listens passively to 915 MHz LoRa (Meshtastic and LoRaWAN) with the T-Deck's SX1262. While it scans, it also records the 802.11 frames it hears, a GPS track, and where eligible networks were heard, on an encrypted SD card, and uploads them to an RFScoutWeb server, automatically when it reaches a Home network.
 
-Hotspotter is intentionally narrow in scope. It does not scan LAN hosts, enumerate subnets, or probe unrelated local services. Packet capture is receive-only.
+Hotspotter is intentionally narrow in scope. It does not scan LAN hosts, enumerate subnets, or probe unrelated local services. Packet capture and the LoRa scanner are receive-only.
 
 <table>
   <tr>
@@ -11,8 +11,13 @@ Hotspotter is intentionally narrow in scope. It does not scan LAN hosts, enumera
     <td align="center"><img src="docs/assets/screens/capture.png" width="260" alt="Capture: state, frame counters and the frames-per-second chart"><br><a href="docs/apps/CAPTURE.md">Capture</a></td>
   </tr>
   <tr>
+    <td align="center"><img src="docs/assets/screens/lora.png" width="260" alt="LoRa: listening on Meshtastic LongFast with packet, node, decoded and noise tiles"><br><a href="docs/apps/LORA.md">LoRa</a></td>
     <td align="center"><img src="docs/assets/screens/sync.png" width="260" alt="Sync: RFScoutWeb enrollment and the result of the last upload"><br><a href="docs/apps/SYNC.md">Sync</a></td>
     <td align="center"><img src="docs/assets/screens/system.png" width="260" alt="System: GPS, clock and encrypted SD card status"><br><a href="docs/apps/SYSTEM.md">System</a></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/assets/screens/lora-node.png" width="260" alt="A Meshtastic node page with name, hardware, role, hops and signal"><br><a href="docs/apps/LORA.md#node-page">LoRa node</a></td>
+    <td align="center"><img src="docs/assets/screens/lora-band.png" width="260" alt="Band scan: noise per 250 kHz across 902-928 MHz"><br><a href="docs/apps/LORA.md#band-scan">Band scan</a></td>
     <td align="center"><img src="docs/assets/screens/updates.png" width="260" alt="Firmware updates page with Check for update, Install update and Browse builds"><br><a href="docs/apps/UPDATES.md">Firmware updates</a></td>
   </tr>
 </table>
@@ -29,7 +34,7 @@ This README is the main anchor for **what Hotspotter contains today**. Detailed 
 | Platform | [Architecture](docs/ARCHITECTURE.md) | Implemented service boundaries, memory, storage and encryption, UI shell and input, capture, upload and Home, connectivity, and OTA invariants |
 | Domain | [Characterization policy](docs/CHARACTERIZATION.md) | Implemented eligibility, observation-session, status, retry, recharacterization, and persistence semantics |
 | Testing | [Serial control](docs/SERIAL_CONTROL.md) | USB command set, replies, screen capture, and test recipes |
-| Applications | [Nearby](docs/apps/NEARBY.md), [Hotspots](docs/apps/HOTSPOTS.md), [Capture](docs/apps/CAPTURE.md), [Sync](docs/apps/SYNC.md), [System](docs/apps/SYSTEM.md) ([Firmware updates](docs/apps/UPDATES.md)) | Implemented user-facing behavior, controls, data interpretation, and current limitations |
+| Applications | [Nearby](docs/apps/NEARBY.md), [Hotspots](docs/apps/HOTSPOTS.md), [Capture](docs/apps/CAPTURE.md), [LoRa](docs/apps/LORA.md), [Sync](docs/apps/SYNC.md), [System](docs/apps/SYSTEM.md) ([Firmware updates](docs/apps/UPDATES.md)) | Implemented user-facing behavior, controls, data interpretation, and current limitations |
 | Planning | [Roadmap](docs/ROADMAP.md) | **Authoritative future planning**, unfinished work, and open design questions |
 | Operations | [Firmware releases](docs/operations/RELEASING.md) | Candidate, release, browser-flasher, OTA-catalog, and publication runbook |
 | Contribution | [Contributing](CONTRIBUTING.md) | Change checklist and architectural expectations |
@@ -38,15 +43,16 @@ The boundary is intentional: **README/app/domain/architecture pages describe cur
 
 ## Primary surfaces
 
-Hotspotter has an LVGL touch interface with a status bar, a bottom dock of five views, and detail pages that open over the dock and close with Back:
+Hotspotter has an LVGL touch interface with a status bar, a bottom dock of six views, and detail pages that open over the dock and close with Back:
 
 1. **Nearby** — nearby named networks grouped by SSID/security, with status, signal, activity, saved-password and Home markers; a network page with its saved passwords (several per name, each learning the access points it joins, with **Try**), **Check**, **Set Home** and its access points; a per-AP page with its password state, the last attempt, **Recheck this access point** and the last verified network details.
 2. **Hotspots** — durable green/yellow characterization history from SD, grouped by SSID/security and sorted by the nearest known BSSID, with per-BSSID evidence drill-down, a camera-hint tag, **Set as Home**, loading progress and type-to-filter.
 3. **Capture** — background packet capture state, frame rate and channel charts, segment storage, and capture settings.
-4. **Sync** — RFScoutWeb enrollment and upload, Home networks with automatic upload on arrival, the choice of what to send, and the server address.
-5. **System** — device, battery, GPS, clock and encrypted SD status; firmware updates; saved passwords; checking settings and history maintenance; display and list settings; touch calibration; SD erase and re-key.
+4. **LoRa** — the passive 915 MHz scanner: what the radio is tuned to, packet, node and noise counters, a packets-per-minute chart, and every Meshtastic node or LoRaWAN device heard, with a node page (names, hardware, hops, signal, reported position, telemetry); listen plans, recent packets and a band scan.
+5. **Sync** — RFScoutWeb enrollment and upload, Home networks with automatic upload on arrival, the choice of what to send, and the server address.
+6. **System** — device, battery, GPS, clock and encrypted SD status; firmware updates; saved passwords; checking settings and history maintenance; display and list settings; touch calibration; SD erase and re-key.
 
-Touch, trackball and keyboard all work. Trackball up/down moves the focus (and scrolls once the focus cannot move further), left/right switches views or adjusts a setting, a click selects, and a longer press goes back. Keys `1`-`5` switch views. Holding the trackball for two seconds toggles a global input lock. See the linked app pages in the [documentation map](#documentation-map) for exact current behavior and limitations.
+Touch, trackball and keyboard all work. Trackball up/down moves the focus (and scrolls once the focus cannot move further), left/right switches views or adjusts a setting, a click selects, and a longer press goes back. Keys `1`-`6` switch views. Holding the trackball for two seconds toggles a global input lock. See the linked app pages in the [documentation map](#documentation-map) for exact current behavior and limitations.
 
 ## Characterization model
 
@@ -69,6 +75,7 @@ See [Characterization policy](docs/CHARACTERIZATION.md) for the domain contract.
 
 - **Packet capture.** Every management, data and control frame the radio hears during passive scans is written to size-capped PCAPNG segments with Radiotap headers and a Kismet GPS option per packet, the layout RFScout Wardriving uses. Capture pauses while the station is joined to a network, and optionally at Home. See [Capture](docs/apps/CAPTURE.md).
 - **Journals.** A GPS breadcrumb track (one file per day, sampled faster as speed rises; the oldest days are deleted while the card has less than 256 MB free) and a sightings journal of eligible access points (a new sample after 50 m of movement).
+- **LoRa journal.** Every LoRa packet heard, with the observer's position, signal and what could be decoded (never text message contents), in `/sdcard/lora`. See [LoRa](docs/apps/LORA.md).
 - **RFScoutWeb sync.** A knock-and-approve enrollment identified by a token fingerprint, then schema 3 records from the history, sightings, track, gateway probe reports and logs, and closed capture segments confirmed by SHA-256. Every source resumes from its own cursor on the card. Failed attempts are retried, up to 8 attempts. See [Sync](docs/apps/SYNC.md).
 - **Home networks.** A network marked as Home is detected from its access points (or its name within 300 m by GPS); on each arrival Hotspotter joins it with the device's own MAC address, checks that the gateway matches, and uploads once, unless an upload already succeeded during the visit.
 

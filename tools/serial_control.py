@@ -112,8 +112,10 @@ def main():
             return
         if line.startswith(PREFIX + "screen ") and not line.startswith(PREFIX + "screen end"):
             parts = line.split()
-            state["screen"] = (int(parts[2]), int(parts[3]))
-            state["lines"] = []
+            # "hs> screen <w> <h> ..." starts a dump; help text that merely names the command does not.
+            if len(parts) >= 4 and parts[2].isdigit() and parts[3].isdigit():
+                state["screen"] = (int(parts[2]), int(parts[3]))
+                state["lines"] = []
         elif line.startswith(PREFIX + "screen end") and state["screen"] is not None:
             finish_screen()
         if filters is None or PREFIX in line or any(text in line for text in filters):

@@ -10,6 +10,7 @@
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_netif_net_stack.h"
+#include "esp_random.h"
 #include "esp_wifi.h"
 #include "lwip/etharp.h"
 #include "freertos/FreeRTOS.h"
@@ -42,6 +43,9 @@ static bool disconnect_requested;
 static bool sniffer_enabled;
 static esp_netif_t *station_netif;
 static volatile wifi_service_frame_sink_t frame_sink;
+static uint8_t factory_mac[ 6 ];
+static uint8_t current_mac[ 6 ];
+static bool factory_mac_valid;
 
 /*
  * Hidden-SSID identity capture uses promiscuous management-frame reception during passive
@@ -388,6 +392,8 @@ esp_err_t wifi_service_init( void )
     if( ESP_OK != ( result = esp_wifi_set_promiscuous_rx_cb( promiscuous_rx ) ) )
         return result;
 
+    factory_mac_valid = ESP_OK == esp_wifi_get_mac( WIFI_IF_STA, factory_mac );
+    memcpy( current_mac, factory_mac, sizeof( current_mac ) );
     hidden_identity_count = 0U;
     sniffer_enabled = false;
     memset( &status, 0, sizeof( status ) );
@@ -453,10 +459,48 @@ const hotspotter_wifi_ap_t *wifi_service_scan_at( size_t a_index )
     return result;
 }
 
+/*
+ * The MAC can only change while the station driver is stopped. Stopping also ends promiscuous
+ * mode, which the next scan turns on again.
+ */
+static esp_err_t apply_station_mac( bool a_randomize )
+{
+    if( !factory_mac_valid )
+        return a_randomize ? ESP_ERR_INVALID_STATE : ESP_OK;
+    uint8_t mac[ 6 ];
+    if( a_randomize )
+    {
+        esp_fill_random( mac, sizeof( mac ) );
+        mac[ 0 ] = (uint8_t)( ( mac[ 0 ] & 0xFCU ) | 0x02U );
+    }
+    else
+    {
+        if( 0 == memcmp( current_mac, factory_mac, sizeof( current_mac ) ) )
+            return ESP_OK;
+        memcpy( mac, factory_mac, sizeof( mac ) );
+    }
+    esp_err_t result = esp_wifi_stop();
+    if( ESP_OK != result )
+        return result;
+    sniffer_enabled = false;
+    result = esp_wifi_set_mac( WIFI_IF_STA, mac );
+    const esp_err_t start = esp_wifi_start();
+    if( ESP_OK == result )
+        memcpy( current_mac, mac, sizeof( current_mac ) );
+    return ESP_OK != result ? result : start;
+}
+
+void wifi_service_station_mac( uint8_t a_mac[ 6 ] )
+{
+    if( NULL != a_mac )
+        memcpy( a_mac, current_mac, sizeof( current_mac ) );
+}
+
 esp_err_t wifi_service_connect( const char *a_ssid,
                                 const uint8_t a_bssid[ 6 ],
                                 const char *a_password,
-                                wifi_auth_mode_t a_auth_mode )
+                                wifi_auth_mode_t a_auth_mode,
+                                bool a_randomize_mac )
 {
     if( !initialized || NULL == a_ssid || '\0' == a_ssid[ 0 ] )
     {
@@ -483,6 +527,13 @@ esp_err_t wifi_service_connect( const char *a_ssid,
     }
 
     esp_err_t result = set_sniffer( false );
+    if( ESP_OK != result )
+    {
+        return result;
+    }
+
+    /* A fresh random MAC for each third-party join; never fall back silently. */
+    result = apply_station_mac( a_randomize_mac );
     if( ESP_OK != result )
     {
         return result;

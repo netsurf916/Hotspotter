@@ -29,7 +29,7 @@ The status bar above every view and page shows the local time (`--:--` before th
 
 ## Navigation and input lock
 
-The input contract is in [Architecture](../ARCHITECTURE.md#ui-shell-and-input). In short: trackball up/down moves the focus, left/right switches views (or adjusts a focused setting; on a page, left goes back), a click activates, and holding the trackball 0.8-2 s goes back. Keys `1`-`5` show a view, Backspace goes back outside text fields, and Enter or Space activates.
+The input contract is in [Architecture](../ARCHITECTURE.md#ui-shell-and-input). In short: trackball up/down moves the focus (and scrolls the content once the focus cannot move further), left/right switches views (or adjusts a focused setting; on a page, left goes back), a click activates, and holding the trackball 0.8-2 s goes back. Keys `1`-`5` show a view, Backspace goes back outside text fields, and Enter or Space activates.
 
 Holding the trackball center button for two seconds toggles the global input lock. A toast confirms it (**Input locked - hold trackball to unlock**, **Input unlocked**).
 
@@ -45,6 +45,27 @@ The hold that locks or unlocks the device is consumed and does not produce anoth
 ## Firmware updates
 
 **Firmware updates** opens the update page; an available version is shown beside the button. See [Firmware updates](UPDATES.md).
+
+## Saved passwords
+
+**Saved passwords** lists every saved password (at most 32) by network name, numbered `SSID #2` when several share a name, with its minimum security and the number of access points it has joined. With none it reads **No saved passwords. Open a network in Nearby and tap Add password.**
+
+Selecting one opens its page: **Profile** (`SSID #N`, when numbered), **Security** (**WPA2 or stronger**), **Access points** (`N learned`), **Password** (masked as `*`) and the learned BSSIDs, oldest first. Three buttons:
+
+- **Show** toggles the password between masked and plain text;
+- **Edit** opens the password editor; the learned access points are kept (**Password changed**). An empty password is not saved (**Empty password not saved; use Forget**). Unlike editing from Nearby, no check is started;
+- **Forget** deletes the password at once (**Password forgotten**); the page and the list behind it close.
+
+The list closes itself when the saved passwords change while it is open, for example after **Edit**, or when a check teaches a password a new access point; open it again to see the change. How passwords are chosen and learn access points is described in [Nearby](NEARBY.md#passwords) and [Characterization policy](../CHARACTERIZATION.md#saved-passwords).
+
+## Checking & history
+
+**Checking & history** holds the characterization settings, persisted by the characterization service in the internal store:
+
+- **Auto check** (default on): join eligible networks by themselves at -80 dBm or better. Off, only **Check**, **Recheck this access point** and **Try** start a check;
+- **Match distance** (Off, 50, 100 (default), 200 or 500 m): a saved password that has not joined this access point is still tried on it when you are this close to where one of the access points it joined was recorded. Off leaves only access points heard nearby as evidence. See [Characterization policy](../CHARACTERIZATION.md#saved-passwords).
+
+**HOTSPOTS HISTORY** shows the journal state: **History unavailable: no SD card**, **Loading history N%**, or the number of identities and the journal size, with **bad lines skipped** when malformed lines were found and **writes pending** while results wait for the card. **Compact history** rewrites the journal as one summary per identity in the background (**Compacting history**); it is enabled once the history is loaded and no malformed line was found, and otherwise answers **History cannot be compacted now**. Compaction also runs by itself after a load that read more than 1 MiB. See [Architecture](../ARCHITECTURE.md#persistence-model).
 
 ## Display & lists
 
@@ -70,7 +91,9 @@ The card is encrypted with keys kept in this device's internal flash, so it cann
 
 ## Current limitations
 
-- System does not provide profile management, SD-history maintenance/compaction, or diagnostic/event-history presentation.
+- System does not provide diagnostic/event-history presentation.
+- Opening **Saved passwords** again after the saved passwords changed closes the list at once; a second tap opens it.
+- **Show** keeps its label while the password is shown.
 - After the card is removed or fails, it is not mounted again until the device restarts.
 - **Keep unseen** shows the 90 s option as **1m**.
 - **Calibrate touch** is not blocked while an upload or firmware update holds the radio.

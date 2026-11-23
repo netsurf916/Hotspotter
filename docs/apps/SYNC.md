@@ -13,10 +13,10 @@ Sync sends what Hotspotter recorded to an RFScoutWeb server and manages Home net
 
 ## A run
 
-1. **Joining a network** (or **Joining Home** for an automatic run), then **Joining SSID**. A manual run uses the best validated green network in range; an automatic run joins the Home access point that was heard.
+1. **Joining a network** (or **Joining Home** for an automatic run), then **Joining SSID**. A manual run uses the best validated green network in range; an automatic run joins the Home access point that was heard. Uploads join with the device's own MAC address, so a network that admits only known devices keeps working; checks use a random one (see [Characterization policy](../CHARACTERIZATION.md#characterization-sequence)).
 2. **Setting the clock**, when the device has no valid time: an SNTP request over the joined network.
 3. **Enrolling**: the device knocks on the server with its token.
-4. **Approved; preparing**, then each enabled source in turn: Hotspots, Sightings, Track, Captures (**Capture 2/5 40%**), Logs.
+4. **Approved; preparing**, then each enabled source in turn: Hotspots, Sightings, Track, Probes, Captures (**Capture 2/5 40%**), Logs.
 5. **Up to date**, **Done: N records** or **Done: N records, M captures**.
 
 The first run with a new server ends with **Waiting for approval - fingerprint …**. Approve the device on the server, then run **Upload now** again; the device does not poll for the approval.
@@ -35,14 +35,15 @@ Every source resumes where the server last acknowledged it, so an interrupted ru
 
 ## What to send
 
-**What to send** turns sources on or off (all on by default):
+**What to send** turns sources on or off (all on by default; a source added by a firmware update starts on, even where the others were turned off):
 
 | Source | Sends |
 | --- | --- |
-| Hotspots | Verified networks from the history journal: status, gateway, DNS, egress and location |
+| Hotspots | Verified networks from the Hotspots history journal: status, gateway, DNS, egress, NTP and camera-hint evidence, and the locations RFScoutWeb places them at |
 | Sightings | Where eligible access points were heard |
 | Track | GPS breadcrumbs, one file per day |
 | Captures | PCAPNG segments, sent whole once closed. A run first closes the open segment, so everything recorded so far is sent |
+| Probes | Gateway camera-hint reports (the response headers as received), one record per report |
 | Logs | The device's own JSON logs, sent last because they are the largest |
 
 A source turned off keeps its progress; turned on again, it sends everything recorded since. A change applies to the next run. Saved passwords never leave the device. The upload token is sent only to the configured server, as the device's credential.
@@ -53,7 +54,7 @@ A source turned off keeps its progress; turned on again, it sends everything rec
 
 ## Home networks
 
-A Home is a network where the device sits for long periods, such as home or the office. Mark one from its network page in Nearby (**Set Home**); open networks and secured networks with a saved password can be marked. Up to 4 Homes are kept.
+A Home is a network where the device sits for long periods, such as home or the office. Mark one from its network page in Nearby (**Set Home**), where open networks and secured networks with a password to use can be marked, or from its network page in [Hotspots](HOTSPOTS.md#network-page) (**Set as Home**), which works away from the network and needs a saved password that has joined one of its access points. Up to 4 Homes are kept.
 
 The **Home** card shows the Home state (**None set**, **Away**, **Here**, **Here - syncing**, **Here - synced**, **Here - awaiting approval**, **Here - sync failed**, **Here - battery below N%**), the list of Homes (**here** for the present one, otherwise its AP count), and two settings:
 
@@ -67,6 +68,8 @@ How a Home is detected:
 - The Home is **present** while one of its recorded access points is heard at -85 dBm or stronger, or while the device is joined to one. An access point with the same name and security also counts when a GPS fix no older than 10 s puts the device within 300 m of the Home. A fresh fix more than 300 m away rules the Home out, even for a recorded access point.
 - The Home counts as **left** 90 s after it was last heard. Coming back within five minutes of leaving is the same visit.
 - On each new visit, with **Upload at Home** on and the battery above the floor, one automatic upload starts. It joins the strongest Home access point heard, then checks that the gateway and subnet, and the gateway MAC when known, match what the Home recorded. A new access point of the same Home is learned when the gateway matches.
+- An automatic upload that could not start (for example without an SD card, or while the previous run is still stopping) is tried again at the next one-second poll.
+- Any run that finishes approved and successful while a Home is present, including **Upload now**, marks the visit as synced, and no automatic upload follows.
 - Marking the network you are at counts as this visit's arrival.
 - Leaving stops an automatic upload that is still running.
 - With **Pause at Home** on (Capture settings), capture pauses while a Home is present.
@@ -76,6 +79,7 @@ The status bar shows a purple Home icon while a Home is present, yellow while th
 ## Current limitations
 
 - The device does not poll for enrollment approval; a run after approval is needed.
-- One automatic upload is started per visit, whatever its outcome. A run that waits for approval, gives up, or could not start (for example without an SD card) is not repeated until the next visit.
+- One automatic upload is started per visit, whatever its outcome. A run that waits for approval or gives up is not repeated until the next visit.
+- An automatic upload that cannot start is retried, and logged, every second until it starts or the Home is left.
 - A manual upload needs a validated green network in range; it does not use a Home that is only yellow.
 - Homes are matched by SSID and security mode; renaming the network or changing its security needs a new Home.

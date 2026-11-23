@@ -28,22 +28,23 @@ profiles/credentials/policy ──────────┘
 history store <───────────────────────┘
 ~~~
 
-Around that center sit services that record and deliver field data without changing characterization truth: the packet capture, the sightings and breadcrumb journals, the Home presence service, and the RFScoutWeb upload client.
+Around that center sit services that record and deliver field data without changing characterization truth: the packet capture, the sightings and breadcrumb journals, the gateway camera-hint reports, the Home presence service, and the RFScoutWeb upload client.
 
 ~~~text
-Wi-Fi sniffer ──> capture_service ──> /sdcard/captures (PCAPNG) ─┐
-eligible APs ──> sightings ─────────> /sdcard/sightings ─────────┤
-GPS ───────────> breadcrumbs ───────> /sdcard/breadcrumbs ───────┼──> upload_service ──> RFScoutWeb
-history journal ────────────────────> /sdcard/history ───────────┤        ▲
-log_writer ─────────────────────────> /sdcard/logs ──────────────┘        │
-                                                          home_service ───┘ (automatic runs)
+Wi-Fi sniffer ──> capture_service ──> /sdcard/captures (PCAPNG) ────────┐
+eligible APs ──> sightings ─────────> /sdcard/sightings ────────────────┤
+GPS ───────────> breadcrumbs ───────> /sdcard/breadcrumbs ──────────────┤
+history journal ────────────────────> /sdcard/hotspots/history ─────────┼──> upload_service ──> RFScoutWeb
+gateway_probe ──────────────────────> /sdcard/hotspots/gateway_probes ──┤        ▲
+log_writer ─────────────────────────> /sdcard/logs ─────────────────────┘        │
+                                                                 home_service ───┘ (automatic runs)
 ~~~
 
 ## Observations and commands
 
 Hotspotter distinguishes facts that happened from work the product requests.
 
-Representative **observations** include AP seen/departed, RSSI/security metadata, GPS fixes, association/DHCP/HTTPS viability results, and completed characterization attempts.
+Representative **observations** include AP seen/departed, RSSI/security metadata, GPS fixes, association/DHCP/NTP/HTTPS viability results, gateway camera hints, and completed characterization attempts.
 
 Representative **commands** include scan, characterize, associate with an available profile, run a minimal probe set, persist history, and update/forget a profile.
 
@@ -76,28 +77,28 @@ A network page tracks the logical network by SSID/security and its current repre
 
 ### Network profile
 
-A **profile** represents configured/user-supplied knowledge, not observed evidence. The current profile record contains a stable ID, SSID, security mode, password, and whether the network was explicitly added by the user.
+A **profile** represents configured/user-supplied knowledge, not observed evidence. The current profile record contains a stable ID, SSID, the security mode it was first saved for and the minimum security it accepts (WEP < WPA < WPA2 < WPA3; a mixed mode ranks as its weakest member; WEP profiles serve WEP only), the password, whether the network was explicitly added by the user, and up to 32 learned BSSIDs it has joined (oldest forgotten first). Several profiles may share an SSID; a learned BSSID belongs to one profile only.
 
-Credentials stay behind a credential/profile service. Characterization references profiles rather than owning secrets.
+Credentials stay behind a credential/profile service. Characterization references profiles rather than owning secrets: for each AP it resolves a credential state (Known, Inferred, Pick password, Needs password, Unsupported, or none needed) and the ID of the profile to use, and after a green/yellow check it asks the profile service to learn the BSSID. The resolution rules are in [Characterization policy](CHARACTERIZATION.md#saved-passwords).
 
 ### Home network
 
-A **Home** is a user-marked network where the device sits for long periods. It is owned by `home_service`, not by characterization or profiles: it records the SSID and security mode, up to 12 BSSIDs, the gateway/netmask and gateway MAC seen there, and a location. A Home does not hold a password; joining it uses the matching profile. See [Home networks and automatic upload](#home-networks-and-automatic-upload).
+A **Home** is a user-marked network where the device sits for long periods. It is owned by `home_service`, not by characterization or profiles: it records the SSID and security mode, up to 12 BSSIDs, the gateway/netmask and gateway MAC seen there, and a location. A Home does not hold a password; joining it uses the profile resolved for the Home access point. See [Home networks and automatic upload](#home-networks-and-automatic-upload).
 
 ## Characterization state versus attempts
 
-A failed recharacterization does not automatically erase prior green/yellow knowledge. The current model preserves the validated result while the failed request ends, but it does not retain a separate latest-attempt record or count. Exact current attempt/session policy belongs in [Characterization policy](CHARACTERIZATION.md).
+A failed recharacterization does not automatically erase prior green/yellow knowledge. The current model preserves the validated result while the failed request ends, and separately keeps, in memory only, the latest attempt's outcome, time and Wi-Fi disconnect reason, and an attempt count per BSSID. Exact current attempt/session policy belongs in [Characterization policy](CHARACTERIZATION.md).
 
 ## Eligibility
 
 An AP is eligible for active characterization when:
 
 - the network is open; or
-- an applicable profile supplies credentials.
+- an applicable profile supplies credentials: a Known or Inferred profile, or one chosen for the next attempt with **Try**.
 
-Unknown secured networks are observed passively but are not actively joined.
+Unknown secured networks, secured networks whose profile cannot be chosen, and 802.1X enterprise and WAPI networks are observed passively but are not actively joined.
 
-Credential entry creates/updates a profile and can immediately make an observed AP eligible. Saving an empty password for an existing profile removes that profile; matching secured APs become ineligible, their queued or pending manual work is withdrawn, and an attempt already in flight ends without a result.
+Credential entry creates or updates a profile and can immediately make an observed AP eligible. Forgetting a profile re-resolves every AP; secured APs left without a usable profile become ineligible, their queued or pending manual work is withdrawn, and an attempt already in flight ends without a result.
 
 ## Observation-session model
 
@@ -124,12 +125,14 @@ Characterization should be layered and traffic-conscious.
 
 The implemented baseline currently provides:
 
-- **association** — authentication/association plus DHCP through the Wi-Fi/connectivity services;
-- **basic viability** — one certificate-validated HTTPS request to Cloudflare's globally distributed `/cdn-cgi/trace` endpoint, which also provides public egress-IP and serving-colo metadata.
+- **association** — authentication/association plus DHCP through the Wi-Fi/connectivity services, with a fresh random station MAC for every characterization join (`wifi_service.c`, `apply_station_mac`);
+- **network time** — one observational SNTP query (`services/connectivity/ntp_observe.c`, on its own short-lived task) whose answer is recorded, and adopted only by a device without a valid clock;
+- **basic viability** — one certificate-validated HTTPS request to Cloudflare's globally distributed `/cdn-cgi/trace` endpoint, which also provides public egress-IP and serving-colo metadata;
+- **gateway camera hint** — after a failed viability request only, one bounded `HEAD /` to the DHCP gateway on port 80 (`services/connectivity/gateway_probe.c`), classified by the pure rules in `gateway_probe_rules.h` ported from RFScout. Its worker task never touches the filesystem; the main task writes the report.
 
-The characterization service chooses when the implemented join/HTTPS sequence is needed. Probe work is single-flight and does not create unrelated background chatter.
+The characterization service chooses when the implemented sequence is needed. Probe work is single-flight and does not create unrelated background chatter.
 
-Hotspotter must not enumerate hosts, scan subnets, probe unrelated LAN services, or otherwise behave like a reconnaissance tool. Packet capture is receive-only: it records frames the radio hears while scanning and sends nothing.
+Hotspotter must not enumerate hosts, scan subnets, probe unrelated LAN services, or otherwise behave like a reconnaissance tool. The gateway request is the only contact with a local host: it goes only to the DHCP gateway of the joined subnet and carries no credentials. Packet capture is receive-only: it records frames the radio hears while scanning and sends nothing.
 
 ## Status derivation
 
@@ -141,30 +144,52 @@ The current executable baseline derives:
 - **Yellow**: association/DHCP succeeded but the verified HTTPS viability probe did not pass.
 - **Red**: no usable characterization has yet been established for the AP.
 
-Security type and profile/user-added state remain separate from characterization color. The current baseline does not classify captive portals or retain a separate recent-attempt error model. The view structure has a `captive_portal` flag, but the service always leaves it false, so yellow is presented as **Limited**.
+Security type and profile/user-added state remain separate from characterization color, and so do the NTP result and the camera hint. The current baseline does not classify captive portals. The view structure has a `captive_portal` flag, but the service always leaves it false, so yellow is presented as **Limited**, or **Limited, camera hint**.
 
 ## Persistence model
 
-Persistent characterization history is stored on the encrypted SD card as an append-only JSON Lines journal (`/sdcard/history/hotspotter.jsonl`) and replayed into a growable PSRAM-backed runtime index. The persistence adapter remains beneath the characterization domain so filesystem and journal details do not leak into presentation or policy code.
+Persistent characterization history is stored on the encrypted SD card in RFScout's Hotspots history format: a segmented JSON Lines journal, `/sdcard/hotspots/history/hotspots-NNNNNNNN.jsonl`, replayed into a growable PSRAM-backed runtime index. The persistence adapter (`characterization_history.c`) remains beneath the characterization domain so filesystem and journal details do not leak into presentation or policy code. Everything it does runs on the main task from `characterization_history_poll()`.
 
-The journal is not a passive RF archive. A BSSID becomes durable after a meaningful green or yellow characterization. Passive-only/red observations remain transient in the characterization model. The current journal preserves BSSID/SSID/security identity, validated status/time, successful-characterization count, latest successful RSSI, network-configuration epochs, the gateway MAC address observed during the latest successful check (grouping evidence only), the latest Cloudflare-reported public egress IP/serving colo when available, and successful-characterization geographic aggregation. Public egress metadata and the gateway MAC are informational and are intentionally excluded from network-epoch material-change decisions. Failed-attempt summaries remain roadmap work.
+The journal is not a passive RF archive. A BSSID becomes durable after a meaningful green or yellow characterization. Passive-only/red observations remain transient in the characterization model. The index holds one record per **identity**, a (network identity, BSSID) pair with a persistent `identity_id`: a BSSID with one SSID, security mode and compatible network configuration (gateway, netmask, primary and secondary DNS, gateway MAC). Each identity keeps its validated status and time, successful-characterization count, latest successful RSSI and channel, network configuration, the latest Cloudflare-reported public egress IP/serving colo, camera-hint flags and NTP evidence, and its location bounds. The client IP address is never stored. Public egress metadata is informational and never decides identity. Failed-attempt summaries remain roadmap work. The exact rules are in [Characterization policy](CHARACTERIZATION.md#persistence-semantics).
 
 Separate journals record raw passive data for upload: see [SD journals](#sd-journals) and [Packet capture](#packet-capture).
 
+### Journal records
+
+Lines are written in RFScout's shape, one JSON object each, without a newline inside:
+
+- `characterization`: `type`, `utc` (omitted while the clock is not set), `bssid` (12 hex digits), `ssid`, `auth_mode`, `identity_id`, `rssi`, `channel`, `status` (`green`/`yellow`), `gateway`, `netmask`, `dns` (two addresses), `gateway_mac`, `public_ip` and `colo` when known, `camera_evidence`, `ntp_epoch` and `ntp_delta_s` when NTP answered, and `lat`/`lon` with a fix;
+- `location`: the identity fields, `rssi`, `lat` and `lon`;
+- `summary`: the compacted state of one identity, with `successes` and its location bounds `min_lat`, `max_lat`, `min_lon`, `max_lon` and `samples`.
+
+Segments hold up to 256 KiB; the newest segment is appended until it reaches that size, then the next number is opened. An unterminated last line (an interrupted write) is ignored and the next append opens a new segment. Lines longer than 1.5 KiB, or malformed ones, are skipped and counted.
+
+### Replay
+
+After the card mounts, the journal is replayed in the background, 64 lines or 60 ms per poll, with its progress exposed as a percentage. Until replay finishes, `characterization_history_load/list/detail` answer `ESP_ERR_INVALID_STATE`, automatic characterization waits, and new records are queued and applied after the replay. Hotspots shows **Loading N%**, then **BAD** when malformed lines were skipped and **SD!** while records wait because the journal cannot be written.
+
+### Compaction and retention
+
+Compaction rewrites the journal as one `summary` line per identity, in validation order, into new segments, then deletes the old ones; records arriving meanwhile are kept and written afterwards. It runs in the background after a replay that read more than 1 MiB, when 32 segments are in use, and on request from System → Checking & history or the `history compact` serial command. It is refused while the replay is incomplete, after malformed segment lines (they are never compacted away), or when the index could not hold every identity; in that case the journal simply keeps growing past 32 segments, since retention never deletes history that was not compacted. A failed compaction removes what it wrote; no automatic compaction starts again for a minute.
+
+### Migration from the single-file journal
+
+Earlier firmware wrote `/sdcard/history/hotspotter.jsonl` (format 1). When that file exists it is replayed first, so a repeated migration assigns the same identity IDs, and its characterizations become identities and their located points `location` records. A compaction then writes the migrated locations and summaries into the new journal and renames the old file to `hotspotter.jsonl.migrated`, which is kept. A legacy file that appears later (for example when a plaintext card is converted) is replayed and migrated the same way.
+
 ### Geographic aggregation
 
-The current durable geographic aggregate is updated from valid GPS samples attached to successful green/yellow characterizations. When a durable BSSID has no location sample (for example, it was characterized before GPS had a fix), the characterization service backfills exactly one sample from the first later observation of that BSSID with a valid fix; the history adapter records it as a distinct `location` journal record and replays it into the same aggregate. Backfill writes are deferred from the observation path and rate-limited. The aggregate exposes a centroid for history presentation without storing every raw point.
+Each identity keeps the bounds of its `location` records and their count; its presented location is the center of the bounds. A located characterization is always followed by a `location` record at the same point, because RFScoutWeb positions hotspots only from location, sighting and summary rows, never from a characterization's own coordinates. Afterwards `characterization_history_observe()` appends another `location` record whenever a characterized BSSID is heard with a fix at least 50 m from its identity's last recorded point, so an access point characterized without a fix is placed the next time it is heard with one. The characterization service also uses the bounds, with **Match distance**, as evidence for inferring a saved password.
 
 ### Write behavior
 
-The live working set and deferred dirty history use managed PSRAM. Meaningful history updates are appended to the SD journal; unavailable/failed writes remain queued and are retried when the journal becomes available. Journal compaction/retention policy and fuller SD loss/reinsert recovery remain roadmap work.
+The live working set and deferred dirty history use managed PSRAM. New records are applied to the index at once and queued (up to 128) for the journal, which is appended and synced at most once a second; a characterization and its location record are queued together. Failed writes stay queued and are retried; when the adapter refuses a record (no card, or a full queue), the characterization service keeps it in its own growable PSRAM queue and offers it again later. Fuller SD loss/reinsert recovery remains roadmap work.
 
 ## SD journals
 
-Two journals record where things were, for RFScoutWeb. Both are written from the main loop about once a second, need a valid clock, and drop what they hold when no card is mounted.
+Two journals record where things were, for RFScoutWeb, besides the Hotspots history. Both are written from the main loop about once a second, need a valid clock, and drop what they hold when no card is mounted.
 
-- **Sightings** (`services/characterization/sightings.c`). The characterization service offers every observation of an eligible, named AP. The first observation of a BSSID is recorded with or without a fix; later ones only with a fix no older than 3 s that is at least 50 m from the BSSID's last recorded point. The movement gate tracks 256 BSSIDs, least recently used first out; at most 48 lines wait for the next flush. Lines are `{"schema":1,"type":"observation","source":"wifi","address":…,"utc":…,"rssi":…,"channel":…,"lat":…,"lon":…,"ssid":…,"auth_mode":…}` in 256 KiB segments `/sdcard/sightings/sightings-NNNNNNNN.jsonl`; the newest 32 segments are kept.
-- **Breadcrumbs** (`services/location/breadcrumbs.c`). A GPS track: one line per sample with a fix no older than 3 s, `{"type":"breadcrumb","utc":…,"lat":…,"lon":…,"speed_mph":…,"alt_m":…,"sats":…}`, in one file per UTC day, `/sdcard/breadcrumbs/breadcrumbs-YYYY-MM-DD.jsonl`. The interval follows speed: 60 s when still, about 30 s at walking pace, 1 s at 10 m/s and above. While still (below 0.5 m/s), a sample is written only after 8 m of movement or 10 minutes. Breadcrumbs have no retention limit and no off switch; only their upload can be turned off.
+- **Sightings** (`services/characterization/sightings.c`). The characterization service offers every observation of a named AP that is eligible or has a verified history. The first observation of a BSSID is recorded with or without a fix; later ones only with a fix no older than 3 s that is at least 50 m from the BSSID's last recorded point. The movement gate tracks 256 BSSIDs, least recently used first out; at most 48 lines wait for the next flush. Lines are `{"schema":1,"type":"observation","source":"wifi","address":…,"utc":…,"rssi":…,"channel":…,"lat":…,"lon":…,"ssid":…,"auth_mode":…}` in 256 KiB segments `/sdcard/sightings/sightings-NNNNNNNN.jsonl`; the newest 32 segments are kept.
+- **Breadcrumbs** (`services/location/breadcrumbs.c`). A GPS track: one line per sample with a fix no older than 3 s, `{"type":"breadcrumb","utc":…,"lat":…,"lon":…,"speed_mph":…,"alt_m":…,"sats":…}`, in one file per UTC day, `/sdcard/breadcrumbs/breadcrumbs-YYYY-MM-DD.jsonl`. The interval follows speed: 60 s when still, about 30 s at walking pace, 1 s at 10 m/s and above. While still (below 0.5 m/s), a sample is written only after 8 m of movement or 10 minutes. The track is a circular buffer: before a write, at most once a minute, while the card has less than 256 MB free, the oldest daily file other than today's is deleted. Breadcrumbs have no off switch; only their upload can be turned off.
 
 ## Packet capture
 
@@ -223,7 +248,7 @@ Implemented reusable capabilities include the 320x240 display, GT911 touch with 
 
 ## Memory policy
 
-The characterization working set, history runtime index, UI history/group arrays, LVGL objects, the display framebuffer, the log buffer, Wi-Fi scan storage, the OTA acquisition catalog buffer, the capture slot pool and write buffer, the upload worker's scratch and 256 KiB batch body, the sightings tables, and the serial command queue use external PSRAM, primarily through the owner-managed memory service or explicit `MALLOC_CAP_SPIRAM` allocations. The characterization working set grows dynamically rather than imposing a fixed retained-AP ceiling; PSRAM exhaustion may force recycling of an inactive departed entry.
+The characterization working set, history runtime index, UI history/group arrays, LVGL objects, the display framebuffer, the log buffer, Wi-Fi scan storage, the OTA acquisition catalog buffer, the capture slot pool and write buffer, the upload worker's scratch and 256 KiB batch body, the sightings tables, the saved profiles, the gateway probe's header capture, and the serial command queue use external PSRAM, primarily through the owner-managed memory service or explicit `MALLOC_CAP_SPIRAM` allocations. The characterization working set grows dynamically up to 192 access points; past that, or when PSRAM is exhausted, an entry not heard in the latest scan is recycled by RFScout's four-tier admission policy (see [Characterization policy](CHARACTERIZATION.md#live-table-capacity)).
 
 LVGL uses a custom allocator (`CONFIG_LV_USE_CUSTOM_MALLOC`) that `lvgl_port.c` maps to PSRAM, so widget trees do not consume internal RAM. Its 30-row partial draw buffer stays in internal RAM for rendering speed, falling back to PSRAM if internal RAM is short.
 
@@ -231,7 +256,7 @@ LVGL uses a custom allocator (`CONFIG_LV_USE_CUSTOM_MALLOC`) that `lvgl_port.c` 
 
 Internal RAM remains preferred for task stacks, driver/RTOS state, latency-sensitive state, DMA/peripheral-constrained buffers (the display DMA buffer, the encrypted volume's 4 KiB sector buffer and its AES IV block), and genuinely small fixed metadata. The current update service still retains a fixed 32 KiB catalog working copy plus its materialized build table as static service state, and cJSON uses its configured/default allocator rather than the owner-managed memory service; this is documented as a current limitation in [Firmware updates](apps/UPDATES.md) and tracked for cleanup in [Roadmap](ROADMAP.md).
 
-Avoid large automatic stack objects. The main task, which runs the LVGL UI, characterization orchestration, OTA catalog parsing, serial control handlers, and cJSON/float formatting, is configured with a 12 KiB stack. The upload worker has 8 KiB, the capture writer 4 KiB, and the serial line reader 2.5 KiB. Public APIs make ownership/lifetime explicit.
+Avoid large automatic stack objects. The main task, which runs the LVGL UI, characterization orchestration, OTA catalog parsing, serial control handlers, and cJSON/float formatting, is configured with a 12 KiB stack. The upload worker has 8 KiB, the gateway probe worker 5 KiB, the capture writer and the NTP query 4 KiB each, and the serial line reader 2.5 KiB. Public APIs make ownership/lifetime explicit.
 
 ## UI boundary
 
@@ -240,7 +265,7 @@ The UI is a projection of service state. The data path and action path are inten
 - list/detail pages obtain AP rows from the characterization service and durable rows from the history adapter;
 - the UI does not consume raw `wifi_service` records;
 - status color, eligibility, security label, profile/user-added state, current-observation state, and pending state are service-owned semantics;
-- **Check** and **Recheck this access point** call the characterization service request API;
+- **Check** and **Recheck this access point** call the characterization service request API, and **Try** its request-with-profile API;
 - the service decides whether credentials/policy allow the request and owns all association/probe work;
 - capture, upload, Home, storage and update pages call their services and show their status snapshots.
 
@@ -264,7 +289,7 @@ The UI must not independently decide status colors, characterize networks, or ma
 `ui/ui_shell.c` owns the screen layout and routes input:
 
 - **Layout.** A 22-pixel status bar, a content area, and a 40-pixel dock with the five views: Nearby, Hotspots, Capture, Sync and System. Views are built once at start and shown or hidden; each refreshes about four times a second while visible, and the status bar twice a second.
-- **Pages.** Detail pages are pushed over the content and dock, up to six deep. Each has a header with a Back button, a title and optional action buttons, and its own LVGL focus group. Popping is deferred to the next poll, so a page can close itself from its own callbacks. Showing a view closes every page.
+- **Pages.** Detail pages are pushed over the content and dock, up to six deep. Each has a header with a Back button, a title and optional action buttons, and its own LVGL focus group. Popping is deferred to the next poll, so a page can close itself from its own callbacks. Showing a view closes every page. A page may register a close callback (`ui_page_on_close`), which runs however the page closes; the Firmware updates page uses it to cancel a check that is still waiting.
 - **Toasts.** Short messages above the dock for about 2.6 s.
 - **Status bar.** Clock (local time), page or view title, and icons: input lock, Home present, upload running, capture state, GPS, SD card and battery.
 
@@ -272,7 +297,7 @@ Input arrives from the input service as normalized events and is translated into
 
 | Input | Effect |
 | --- | --- |
-| Trackball up / down | Focus the previous / next widget |
+| Trackball up / down | Focus the previous / next widget; when the focus cannot move further (focus does not wrap), scroll the page or view content by 48 pixels instead |
 | Trackball left / right | Adjust the focused stepper, slider or text cursor; otherwise switch to the previous / next view (wrapping). On a page, left goes back and right does nothing |
 | Trackball click | Activate the focused widget |
 | Trackball hold 0.8-2 s, release | Back: close the top page, or from a view other than Nearby show Nearby |
@@ -300,13 +325,15 @@ The **Display & lists** page exposes the display policy owned by `display_idle` 
 
 `services/control/serial_control.c` accepts line commands on the USB Serial/JTAG port, which is also the console. It installs the USB Serial/JTAG driver with a 256-byte receive and 1 KiB transmit buffer; a small reader task collects lines up to 159 characters into a six-line PSRAM queue, and `serial_control_poll()` runs them on the main task, so a command has the same rights and constraints as a UI callback. Replies go through the console with the `hs> ` prefix; `serial_control_write_raw()` writes bulk output (the screen dump) straight to the port so it cannot interleave with buffered console text. Services register their own commands (up to 48) when they start. The command set and recipes are in [SERIAL_CONTROL.md](SERIAL_CONTROL.md); `CONFIG_HOTSPOTTER_SERIAL_CONTROL` builds it out.
 
-Injection uses the same paths as real input: `key` and `type` call `input_inject()`, which counts as user activity and is dropped while the input lock is on; `tap` and `swipe` call `lvgl_port_inject_touch()`. Both wake the display first, so the wake does not consume the injected input.
+Injection uses the same paths as real input: `key` and `type` call `input_inject()`, which counts as user activity and is dropped while the input lock is on; `tap` and `swipe` call `lvgl_port_inject_touch()`, which refuses a gesture while the input lock is on. Both wake the display first, so the wake does not consume the injected input. The input queue holds 63 events.
 
 ## Security and privacy
 
 - Never log credentials, tokens, or secret profile material. The upload service logs the token fingerprint, never the token.
 - Secrets do not belong in AP/history tables or on the SD card. The upload token and the SD keys live only in the internal store.
-- Persistent history is location-sensitive data; the latest public egress IP can also be account/location-correlatable metadata, and the stored gateway MAC is a hardware identifier of the visited network's router.
+- Persistent history is location-sensitive data; the latest public egress IP can also be account/location-correlatable metadata, and the stored gateway MAC is a hardware identifier of the visited network's router. The client IP address a network assigned is not stored, and the `hotspot` log record of a check carries no SSID or IP address.
+- Every characterization join uses a fresh random, locally administered station MAC, so the networks Hotspotter checks cannot recognize the device across visits. Uploads and firmware updates use the factory MAC, which networks the user trusts may filter on.
+- Gateway probe reports hold the HTTP response headers of a visited network's gateway; they stay on the encrypted card until uploaded.
 - The breadcrumb journal is a raw GPS trace, and capture segments hold every frame the radio heard, including other devices' addresses, probe requests and unencrypted payloads, tagged with position. The SD card is encrypted so a lost card does not expose them; they leave the device only through an enrolled RFScoutWeb upload.
 - Probes target configured, known-purpose endpoints and generate minimum necessary traffic. Uploads go only to the configured `https://` endpoint, with certificate validation.
 
@@ -336,7 +363,7 @@ GitHub Pages publishes the static browser flasher plus a bounded OTA catalog der
 - IDF target: esp32s3; and
 - partition layout: ab-v1.
 
-The embedded updater separates catalog selection, HTTPS acquisition, and image installation. The normal check path considers only newer published non-prerelease releases using semantic-version ordering. The explicit build browser exposes every compatible entry retained in the Pages OTA catalog, including current main, open PR candidates, prepared drafts, prereleases, and published releases; exact-build installation does not pretend candidate identifiers participate in SemVer ordering. The installer streams into the inactive OTA partition, verifies the downloaded SHA-256, validates ESP-IDF application metadata/project identity, re-reads flash and verifies the stored image hash, and marks the verified slot as the next boot target. The update service then exposes a brief validated-success state before transitioning through a short rebooting state and restarting, so the UI can show the successful verification. Leaving the **Firmware updates** page does not cancel a check or an install; the UI has no cancel control.
+The embedded updater separates catalog selection, HTTPS acquisition, and image installation. The normal check path considers only newer published non-prerelease releases using semantic-version ordering. The explicit build browser exposes every compatible entry retained in the Pages OTA catalog, including current main, open PR candidates, prepared drafts, prereleases, and published releases; exact-build installation does not pretend candidate identifiers participate in SemVer ordering. The installer streams into the inactive OTA partition, verifies the downloaded SHA-256, validates ESP-IDF application metadata/project identity, re-reads flash and verifies the stored image hash, and marks the verified slot as the next boot target. The update service then exposes a brief validated-success state before transitioning through a short rebooting state and restarting, so the UI can show the successful verification. Leaving the **Firmware updates** page cancels an operation still waiting for a network or downloading the catalog (`update_service_cancel()`), so an abandoned check does not hold the radio; a download or verification continues. The UI has no cancel control.
 
 ESP-IDF rollback is enabled. A newly booted OTA image remains pending until mandatory startup initialization, the LVGL port and the UI shell succeed and Hotspotter calls the OTA confirmation hook. A reset/crash before confirmation causes ESP-IDF rollback. The current project baseline does not enable Secure Boot, signed-app enforcement, or flash encryption; OTA authenticity therefore ultimately relies on the HTTPS/publication channel rather than a device-anchored firmware signing key.
 
@@ -356,7 +383,7 @@ No consumer currently marks itself visible, so the order is upload, then update,
 
 Network selection:
 
-- characterization always names its target BSSID;
+- characterization always names its target BSSID, and joins it with a fresh random station MAC; the other clients restore the factory MAC;
 - an upload started for a Home names the Home BSSID that was heard; the target needs no characterization status, only a matching profile when secured;
 - an update, or a manual upload, uses the best currently visible validated **green** AP: user-added networks first, then stronger characterization status, then RSSI. Yellow means unrestricted outbound connectivity has not been established and is not used for firmware updates or uploads.
 
@@ -373,10 +400,10 @@ Visibility is a semantic signal supplied by presentation/navigation state, not a
 1. **Network.** The run requests the upload client from the connectivity service (a named BSSID for a Home run, the best verified network otherwise). It fails the attempt after 3 s without any candidate in range or 45 s without a connection.
 2. **Home check.** An automatic run verifies the joined network against the Home's recorded gateway evidence (see below). A mismatch ends the run as **Not this Home**, with no retry.
 3. **Clock.** With no valid clock, the run starts an SNTP sync against `pool.ntp.org` and waits up to 20 s. Records and receipts need real time.
-4. **Worker.** Enrolls, then sends each enabled source in this order: Hotspots, Sightings, Track, Captures, Logs. Record batches share one kept TLS connection; each capture goes on a fresh one. The first failure ends the attempt; the next attempt resumes from the cursors.
+4. **Worker.** Enrolls, then sends each enabled source in this order: Hotspots, Sightings, Track, Probes, Captures, Logs. Record batches share one kept TLS connection; each capture goes on a fresh one. The first failure ends the attempt; the next attempt resumes from the cursors.
 5. **Outcome.** Done, a retry, or a final failure. A lost connection (8 s without it) abandons the attempt. Failed attempts are retried after 15, 30, 60, then 120 s, up to 8 attempts in all. Revoked and conflict answers end the run without retry.
 
-The source set and endpoint are fixed when a run starts; changes apply to the next run. HTTP requests time out after 15 s idle (180 s while the server parses a capture), the connect and TLS handshake after 8 s, and every blocking read is sliced to 1 s so **Stop** reaches the worker promptly.
+The source set and endpoint are fixed when a run starts; changes apply to the next run. The source choice persists as `upload/sources` (version 2: a mask plus the set of sources it knew, so a source added by later firmware starts on; a version 1 mask, from before Probes, is converted with Probes on). HTTP requests time out after 15 s idle (180 s while the server parses a capture), the connect and TLS handshake after 8 s, and every blocking read is sliced to 1 s so **Stop** reaches the worker promptly.
 
 ### Enrollment
 
@@ -396,16 +423,20 @@ Record sources are JSON Lines files. Each line is translated by `upload_record.c
 
 | Source | Files | Record types |
 | --- | --- | --- |
-| Hotspots | `/sdcard/history/hotspotter.jsonl` | `hotspot_characterization` (status, RSSI, validation time, network: gateway, netmask, DNS, gateway MAC, public IP, colo) and `hotspot_location` (a location backfill; skipped without a position) |
+| Hotspots | `/sdcard/hotspots/history/hotspots-NNNNNNNN.jsonl` | `hotspot_` plus the line's own type: `hotspot_characterization`, `hotspot_location`, `hotspot_summary` (positioned at the center of its bounds); the line itself is `raw`, in RFScout's record shape |
 | Sightings | `/sdcard/sightings/sightings-NNNNNNNN.jsonl` | `hotspot_observation`; the line itself is `raw` |
 | Track | `/sdcard/breadcrumbs/breadcrumbs-YYYY-MM-DD.jsonl` | `breadcrumb`; lines without a position are skipped |
 | Logs | `/sdcard/logs/hotspotter-NN.log`, ordered by the sequence on each file's first line | `log` |
 
-`seq` is `epoch << 51 | tag << 48 | (file key & 0xFFFF) << 32 | line`, so the server can discard duplicates. Integer fields are written as integer literals. A line longer than the 8 KiB read buffer, or one that is not a JSON object, is skipped; a line that fails to parse is skipped only when internal memory is not low, because cJSON cannot tell a malformed line from a failed allocation. Each stream stops at the size its newest file had when the stream began, so lines appended during the run, including the run's own log lines, wait for the next run.
+`seq` is `epoch << 51 | tag << 48 | (file key & 0xFFFF) << 32 | line`, so the server can discard duplicates. The tags are 1 Hotspots, 2 Sightings, 3 Track, 4 Logs and 5 Probes. Integer fields are written as integer literals. A line longer than the 8 KiB read buffer, or one that is not a JSON object, is skipped; a line that fails to parse is skipped only when internal memory is not low, because cJSON cannot tell a malformed line from a failed allocation. Each stream stops at the size its newest file had when the stream began, so lines appended during the run, including the run's own log lines, wait for the next run.
 
 ### Captures
 
 Closed capture segments without a matching receipt are streamed, oldest first, to `{endpoint}v1/import-pcap` as `application/octet-stream` with an `X-Filename` header, while the device computes their SHA-256. Before listing, the worker asks the main task to rotate the capture, so the segment that was open is sent too. A capture counts as delivered only when the server answers 200 (or 422: archived but not parsed) with an `archived_as` equal to that SHA-256. A segment that changed size since it was listed waits for the next run.
+
+### Gateway probe reports
+
+Each report in `/sdcard/hotspots/gateway_probes/` (`gw-<UTC stamp or u<uptime s>>-<BSSID>-<uptime us>.http`, at most 4 KiB) is sent whole as one `hotspot_gateway_probe` record: `utc` from the name's stamp unless the time was untrusted, `bssid` from the name, and `raw` `{"name","text"}`. Its `seq` is `epoch << 51 | 5 << 48 |` the low 48 bits of the FNV-1a hash of its name. Reports go in batches of up to 32, oldest name first, up to 1024 per run. Reports never change once written, so instead of a cursor each dataset keeps receipts, the name hashes the server acknowledged (`ds-<key>-probes`); with a complete listing, receipts of reports no longer on the card are dropped.
 
 ### Bookkeeping
 
@@ -413,7 +444,7 @@ All upload bookkeeping lives on the SD card in `/sdcard/upload`, never the token
 
 - `source-N.id`: a random identity per record source. A new identity gives that source a new seq epoch; it is renewed when the files under a cursor were removed, restarted or replaced (detected by a hash of the first 256 bytes).
 - `ds-<key>.set`: one **dataset** per server, keyed by endpoint, device ID, token and enrollment ID. A new approval, a changed endpoint or a wiped server starts every source and capture over. Up to 8 datasets are kept; the least recently used are pruned.
-- Cursors (file, line and byte offset per source) and capture receipts (number, size and modification time of each delivered segment), each in two alternating checksummed slots.
+- Cursors (file, line and byte offset per source), capture receipts (number, size and modification time of each delivered segment) and probe receipts, each in two alternating checksummed slots.
 
 A formatted or replaced card therefore starts every source again under new epochs.
 
@@ -421,10 +452,10 @@ A formatted or replaced card therefore starts every source again under new epoch
 
 `services/home/home_service.c` keeps up to 4 Homes in the internal store (`home/networks`, `home/settings`) and polls once a second.
 
-- **Marking.** Marking a network takes every retained BSSID of that SSID/security, the gateway/netmask and gateway MAC of the latest characterization, a last-observed location, and the current GPS fix when it is no older than 10 s. Marking the network the device is at counts as this visit's arrival.
+- **Marking.** Marking a network in Nearby takes every retained BSSID of that SSID/security, the gateway/netmask and gateway MAC of the latest characterization, a last-observed location, and the current GPS fix when it is no older than 10 s. Marking it in Hotspots (`home_service_add_known()`) takes the BSSIDs, the first recorded gateway evidence and the first location of the history group instead, wherever the device is. Marking the network the device is at counts as this visit's arrival.
 - **Presence.** A Home is present while the station is joined to one of its BSSIDs, or while a currently observed AP of the same SSID/security at -85 dBm or stronger is either one of its listed BSSIDs or confirmed by a fresh GPS fix within 300 m of the Home's location. A fresh fix more than 300 m away rules the Home out (the GPS veto). Without a fresh fix, only listed BSSIDs count.
 - **Leaving.** The Home counts as left 90 s after its last sighting. Coming back within five minutes of leaving is the same visit.
-- **Automatic upload.** On a new visit, with **Upload at Home** on (default) and no run active, the service starts one automatic upload targeted at the strongest Home AP heard. A battery floor (default 20%, 0 to 90) delays it while the charge is below the floor, unless the pack reads 4.15 V or more (charging or full). One run is started per visit, whatever its outcome. Leaving the Home stops an automatic run that is still active.
+- **Automatic upload.** On a new visit, with **Upload at Home** on (default) and no run active, the service starts one automatic upload targeted at the strongest Home AP heard. A battery floor (default 20%, 0 to 90) delays it while the charge is below the floor, unless the pack reads 4.15 V or more (charging or full). One run is started per visit, whatever its outcome; a start that could not begin (no card, a worker still stopping) is tried again at the next poll. Any run that ends approved and successful while the Home is present, a manual **Upload now** included, marks the visit synced, and no automatic run follows. Leaving the Home stops an automatic run that is still active.
 - **Verification.** Once joined, the gateway and netmask, and the gateway MAC when the ARP cache has it, must match what the Home recorded. Missing evidence never fails. On a match, the joined BSSID is learned (the oldest is dropped beyond 12), and any evidence the Home lacked is recorded.
 - **Capture.** With **Pause at Home** on, capture pauses while a Home is present.
 
@@ -434,7 +465,7 @@ Hotspotter intentionally separates internal device configuration from removable 
 
 ### Internal LittleFS
 
-The internal `storage` partition is mounted as LittleFS and exposed through a general atomic `persistent_store` record abstraction (`system_store_read`/`system_store_write`). On initial mount registration returning `ESP_FAIL`, the current recovery policy formats the internal LittleFS partition and retries the mount; that recovery erases profiles, touch calibration, display policy, Nearby-list retention, capture, Home and upload settings, the upload token, and the SD card keys, after which the encrypted card can no longer be read and is formatted. Higher layers build on the store abstraction:
+The internal `storage` partition is mounted as LittleFS and exposed through a general atomic `persistent_store` record abstraction (`system_store_read`/`system_store_write`). On initial mount registration returning `ESP_FAIL`, the current recovery policy formats the internal LittleFS partition and retries the mount; that recovery erases profiles, touch calibration, display policy, Nearby-list retention, checking settings, capture, Home and upload settings, the upload token, and the SD card keys, after which the encrypted card can no longer be read and is formatted. Higher layers build on the store abstraction:
 
 ```text
 LittleFS
@@ -444,10 +475,11 @@ LittleFS
      -> upload_service     token, endpoint, sources, last result
      -> home_service       Homes and settings
      -> capture_service    capture settings
+     -> characterization   "char/settings": Auto check and Match distance
      -> display_idle, touch, ui_model   their own small records
 ```
 
-Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service`. Profiles are optional user data: an unreadable or incompatible profile record does not stop boot. `profile_service` preserves the raw record under a separate quarantine key, logs the failure without logging its contents, and starts with no profiles. Each profile has a stable profile ID, SSID, security mode, password, and user-added flag. Matching is currently performed against observed SSID/security; the SD characterization journal does not store a profile reference. Passwords/PSKs do not belong on the SD card.
+Credentials and user-added network profiles live here as JSON profile data owned and serialized directly by `profile_service` (`profiles/networks`, schema 2, at most 32 profiles, held in PSRAM). Profiles are optional user data: an unreadable or incompatible profile record does not stop boot. `profile_service` preserves the raw record under a separate quarantine key, logs the failure without logging its contents, and starts with no profiles. Each profile has a stable profile ID, SSID, the security it was saved for and its minimum security, password, user-added flag, and learned BSSIDs. A schema 1 record is read with the minimum security derived from its security and no learned BSSIDs. The SD characterization journal does not store a profile reference; the link between a profile and an access point is the profile's learned BSSID list. Passwords/PSKs do not belong on the SD card.
 
 ### SD card
 
@@ -455,9 +487,11 @@ The SD card is the home for larger/historical product data, all of it inside the
 
 | Path | Owner | Content |
 | --- | --- | --- |
-| `/history/hotspotter.jsonl` | characterization history | Append-only green/yellow characterization journal |
+| `/hotspots/history/` | characterization history | Green/yellow Hotspots history segments |
+| `/hotspots/gateway_probes/` | gateway probe | Gateway camera-hint reports, newest 256 |
+| `/history/hotspotter.jsonl.migrated` | characterization history | The single-file journal of earlier firmware, kept after migration |
 | `/sightings/` | sightings | Eligible-AP sighting segments |
-| `/breadcrumbs/` | breadcrumbs | Daily GPS tracks |
+| `/breadcrumbs/` | breadcrumbs | Daily GPS tracks, oldest deleted below 256 MB free |
 | `/captures/` | capture | PCAPNG segments |
 | `/logs/` | log_writer | 100-slot ring of 4 MiB JSON-line logs, with a 64 MiB free-space reserve |
 | `/upload/` | upload | Source identities, datasets, cursors, receipts |
@@ -476,7 +510,7 @@ This separation means removal or corruption of the SD card does not erase user c
 - **Device keys.** Two 256-bit keys in the internal store record `sd.keys`: a key-encryption key and a header MAC key, created on first use. If the record exists but cannot be read or is not ours, no new keys are invented and the card is not touched.
 - **Header.** Card sector 0 holds the primary header and the card's last sector the backup; the FAT volume lies between them. Each header carries a magic, a layout version, a random card ID and the data key wrapped with AES Key Wrap (RFC 3394, `CONFIG_MBEDTLS_NIST_KW_C`), sealed with an AES-CMAC over every byte before it. Headers are written once, at format time.
 - **Mount rule.** Both copies are read and classified. Any copy that verifies mounts (the backup when only it verifies). A copy that could not be read gives no evidence, and the mount fails and is retried later; the card is never formatted on a read error. A header from newer firmware is refused and left alone. When both copies were read and neither verifies, because the card has no Hotspotter header or was formatted by another device or with lost keys, the card is erased and formatted with a fresh data key: a FAT volume (FatFs picks the type for the card size) with 16 KiB allocation units, headers written last so an interrupted format is redone at the next mount. A verified card whose FAT does not mount is reported, never formatted.
-- **Conversion.** Before formatting a card with no Hotspotter header, the storage service mounts it as a plain FAT volume and keeps up to 8 MiB of `/history/hotspotter.jsonl` in PSRAM, then writes it into the new encrypted volume. Nothing else on the card is kept.
+- **Conversion.** Before formatting a card with no Hotspotter header, the storage service mounts it as a plain FAT volume and keeps up to 8 MiB of `/history/hotspotter.jsonl` in PSRAM, then writes it into the new encrypted volume, where the history adapter migrates it (see [Persistence model](#persistence-model)). Nothing else on the card is kept.
 - **Erase and re-key.** **Erase SD card** in System stops the log writer, emits a storage-lost event, unmounts, formats the card with a new data key, and restarts the device so every writer starts clean. Internal settings and credentials are kept.
 
 Every card that is mounted is encrypted; `storage_is_encrypted()` is true whenever a card is available.
@@ -494,7 +528,7 @@ Hotspotter uses RFScout as the reference for mature reusable platform capabiliti
 | Global display idle/brightness policy | display_idle | Equivalent responsibility; the service owns and persists its brightness/dim/off policy directly through persistent_store. |
 | Battery telemetry | battery | Equivalent for available T-Deck hardware: voltage and estimated SOC. Charger/current/external-power fields are not fabricated. |
 | Protective power actions | display-off via display_idle; Home battery floor | Fail-dark display-off and a battery floor for automatic uploads; no automatic device power-off/low-battery shutdown policy is present. |
-| Authoritative device time | time_service | GPS/manual sources, UTC formatting, timezone support, and an SNTP client. GPS feeds the service directly; an upload starts SNTP when it needs a valid clock and has none. No comparison between sources is made. |
+| Authoritative device time | time_service | GPS/manual sources, UTC formatting, timezone support, and an SNTP client. GPS feeds the service directly; an upload starts SNTP when it needs a valid clock and has none, and a characterization's observational NTP answer is adopted only by a device with no valid clock. The difference between a network's NTP time and trusted local time is recorded in history, but no source is corrected from another. |
 | Internal durable record storage | persistent_store on LittleFS | Equivalent responsibility. Services own their own schemas/serialization rather than generic config/JSON wrapper layers. |
 | SD mount/health/capacity | storage + sd_crypt | Equivalent responsibility, including serialized raw/filesystem I/O, plus an encrypted volume. Initial card absence may recover on later insertion; loss of previously mounted media is latched to protect open files. |
 | Asynchronous bounded SD logging | log_writer | RFScout behavior adapted to Hotspotter: buffered JSON-lines, bounded rotating segments, free-space reserve, GPS/time enrichment, and storage arbitration. |
@@ -502,7 +536,10 @@ Hotspotter uses RFScout as the reference for mature reusable platform capabiliti
 | Temporary infrastructure Wi-Fi | wifi_service + connectivity_service | Equivalent mechanism plus Hotspotter-specific arbitration and BSSID/profile semantics. |
 | Wardriving PCAPNG capture | capture_service | Same block layout (Radiotap, Kismet GPS option) as a background service that rides the scan instead of a foreground app. Wi-Fi only. |
 | GPS breadcrumb recorder | breadcrumbs | Daily speed-adaptive track files for RFScoutWeb. |
-| RFScoutWeb upload | upload_service | Same enrollment and schema 3 records; Hotspotter sources are history, sightings, track, captures and logs. |
+| RFScoutWeb upload | upload_service | Same enrollment and schema 3 records; Hotspotter sources are history, sightings, track, gateway probes, captures and logs. |
+| Hotspots history journal | characterization_history | Same segmented record format (characterization, location, summary; identities with `identity_id`; location bounds; background replay and compaction), plus a one-time migration of Hotspotter's earlier single-file journal. |
+| Hotspots saved passwords | profile_service + characterization_service | Same model: several profiles per SSID, learned BSSIDs, minimum security, Known/Inferred/ambiguous states, Join with profile. Intentionally different: WEP and WPA1 remain supported, and a lone profile with no learned BSSIDs is inferred so passwords saved before learning existed keep working. 802.1X enterprise is not supported yet. |
+| Hotspots check pipeline | characterization_service + ntp_observe + gateway_probe | Same order (join with a random MAC, observational NTP, HTTPS, gateway camera hint on a limited result) and the same camera rules. Intentionally different: an NTP failure does not make a result yellow. |
 | Base presence and auto upload | home_service | Same presence rules (90 s leave, five-minute same visit, 300 m GPS veto, battery floor). Hotspotter has no app manager, so an arrival does not switch or interrupt anything; it starts a background upload. |
 | Serial control | serial_control + serial_commands | Same line protocol shape with the `hs> ` prefix, plus touch injection and screen capture. |
 | Passive BLE observation | none | Intentionally excluded; Hotspotter currently needs Wi-Fi observation only. |

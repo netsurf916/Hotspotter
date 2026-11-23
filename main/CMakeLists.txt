@@ -16,6 +16,8 @@ idf_component_register(
         "services/capture/capture_service.c"
         "services/connectivity/connectivity_probe.c"
         "services/connectivity/connectivity_service.c"
+        "services/connectivity/gateway_probe.c"
+        "services/connectivity/ntp_observe.c"
         "services/control/serial_control.c"
         "services/display/display.c"
         "services/display/display_idle.c"

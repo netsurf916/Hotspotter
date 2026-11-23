@@ -305,21 +305,22 @@ ui_stepper( lv_obj_t *a_parent, const char *a_title, ui_stepper_cb_t a_callback,
     lv_obj_add_style( row, &style_focus, LV_STATE_FOCUS_KEY );
     lv_obj_t *title = ui_label( row, UI_FONT_BODY, UI_COLOR_TEXT, a_title );
     lv_obj_set_flex_grow( title, 1 );
+    ui_label_one_line( title );
 
+    /* Fixed geometry: [<] value [>] in 140 x 28, so long titles never squeeze the controls. */
     lv_obj_t *controls = lv_obj_create( row );
     lv_obj_remove_style_all( controls );
-    lv_obj_set_size( controls, LV_SIZE_CONTENT, LV_SIZE_CONTENT );
-    lv_obj_set_flex_flow( controls, LV_FLEX_FLOW_ROW );
-    lv_obj_set_flex_align(
-        controls, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER );
-    lv_obj_set_style_pad_column( controls, 6, 0 );
-    lv_obj_remove_flag( controls, LV_OBJ_FLAG_SCROLLABLE );
+    lv_obj_set_size( controls, 140, 28 );
+    lv_obj_remove_flag( controls, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE );
 
     lv_obj_t *minus = round_icon_button( controls, LV_SYMBOL_LEFT );
+    lv_obj_align( minus, LV_ALIGN_LEFT_MID, 0, 0 );
     lv_obj_t *value = ui_label( controls, UI_FONT_BODY, UI_COLOR_YELLOW, "-" );
-    lv_obj_set_width( value, 64 );
+    lv_obj_set_width( value, 76 );
     lv_obj_set_style_text_align( value, LV_TEXT_ALIGN_CENTER, 0 );
+    lv_obj_align( value, LV_ALIGN_CENTER, 0, 0 );
     lv_obj_t *plus = round_icon_button( controls, LV_SYMBOL_RIGHT );
+    lv_obj_align( plus, LV_ALIGN_RIGHT_MID, 0, 0 );
 
     stepper_binding_t *binding = lv_malloc( sizeof( *binding ) );
     if( NULL != binding )

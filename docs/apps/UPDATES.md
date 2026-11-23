@@ -36,7 +36,7 @@ After those checks pass and the inactive slot is committed as the next boot targ
 
 The new image remains pending after reboot until mandatory Hotspotter startup initialization, the LVGL port and the UI shell complete and the firmware confirms the image. ESP-IDF application rollback is enabled; reset/crash/power loss before confirmation causes rollback to the prior valid slot.
 
-Leaving the page does not cancel a check or an install; it continues in the background, and its state is shown again when the page reopens.
+Leaving the page (Back, or switching views) cancels an operation that is still **Finding a network** or **Checking** the catalog, including an install that has not found a network yet, and releases the radio. A download or verification already under way continues in the background, and its state is shown again when the page reopens.
 
 ## Memory behavior
 
@@ -44,7 +44,7 @@ The downloaded catalog acquisition buffer grows in managed PSRAM. The update ser
 
 ## Current limitations
 
-- There is no cancel control; an install can only be interrupted by a reset, which leaves the current slot bootable.
+- There is no cancel control; an install that is downloading or verifying can only be interrupted by a reset, which leaves the current slot bootable.
 - Hardware validation remains required for successful OTA, cancellation, interrupted transfer, verification failure, and rollback fault paths.
 - The project baseline does not enable ESP32-S3 Secure Boot or signed-app enforcement. HTTPS plus catalog/image SHA-256 protects transport/image integrity relative to the published catalog, but the device does not independently authenticate firmware against an embedded signing key.
 - Flash encryption is not enabled by the project baseline.

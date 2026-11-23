@@ -2,9 +2,10 @@
     upload_service.h : RFScoutWeb upload client
     Description: Enrolls the device with an RFScoutWeb server ("knock and approve") and pushes
                  what the SD card holds that the server has not acknowledged: Hotspots history,
-                 sightings, GPS breadcrumbs, the device logs (schema 3 records) and closed
-                 PCAPNG capture segments. Every source resumes from its own durable cursor.
-                 The service requests its own network through the connectivity service.
+                 sightings, GPS breadcrumbs, gateway probe reports, the device logs (schema 3
+                 records) and closed PCAPNG capture segments. Every source resumes from its own
+                 durable cursor. The service requests its own network through the connectivity
+                 service.
     Copyright 2026 Daniel Wilson
     SPDX-License-Identifier: MIT
 */
@@ -26,6 +27,7 @@ typedef enum
     UPLOAD_SOURCE_SIGHTINGS,   /**< Sightings of eligible access points. */
     UPLOAD_SOURCE_TRACK,       /**< Daily GPS breadcrumb files. */
     UPLOAD_SOURCE_CAPTURES,    /**< Closed PCAPNG segments. */
+    UPLOAD_SOURCE_PROBES,      /**< Gateway probe reports, one file each. */
     UPLOAD_SOURCE_LOGS,        /**< The device's own JSON logs. */
     UPLOAD_SOURCE_COUNT
 } upload_source_t;

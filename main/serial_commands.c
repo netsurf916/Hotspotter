@@ -533,6 +533,60 @@ static void check_command( int a_argc, char *const a_argv[] )
                               : "not in range" );
 }
 
+static void profiles_command( int a_argc, char *const a_argv[] )
+{
+    (void)a_argc;
+    (void)a_argv;
+    for( size_t index = 0U; index < profile_service_count(); ++index )
+    {
+        const hotspotter_network_profile_t *profile = profile_service_at( index );
+        serial_control_reply( "profile id=%s ssid=\"%s\" min=%s bssids=%u",
+                              profile->id,
+                              profile->ssid,
+                              profile_service_security_label( profile->min_security ),
+                              (unsigned)profile->bssid_count );
+    }
+    const size_t count = characterization_service_access_point_count();
+    for( size_t index = 0U; index < count; ++index )
+    {
+        const characterization_ap_view_t *ap = characterization_service_access_point_at( index );
+        if( NULL == ap || CREDENTIAL_NOT_NEEDED == ap->credential )
+            continue;
+        serial_control_reply( "ap %02X:%02X:%02X:%02X:%02X:%02X cred=%s profile=%s last=%s \"%s\"",
+                              ap->bssid[ 0 ],
+                              ap->bssid[ 1 ],
+                              ap->bssid[ 2 ],
+                              ap->bssid[ 3 ],
+                              ap->bssid[ 4 ],
+                              ap->bssid[ 5 ],
+                              characterization_credential_label( ap->credential ),
+                              '\0' != ap->profile_id[ 0 ] ? ap->profile_id : "-",
+                              characterization_attempt_label( ap->last_attempt ),
+                              ap->ssid );
+    }
+}
+
+static void checking_command( int a_argc, char *const a_argv[] )
+{
+    characterization_settings_t settings;
+    characterization_service_settings( &settings );
+    for( int word = 1; word + 1 < a_argc; word += 2 )
+    {
+        if( 0 == strcmp( a_argv[ word ], "auto" ) )
+            settings.auto_check = 0 == strcmp( a_argv[ word + 1 ], "on" );
+        else if( 0 == strcmp( a_argv[ word ], "match" ) )
+            settings.match_distance_m = (uint16_t)atoi( a_argv[ word + 1 ] );
+    }
+    if( a_argc > 1 )
+        serial_control_reply(
+            "%s", esp_err_to_name( characterization_service_set_settings( &settings ) ) );
+    characterization_service_settings( &settings );
+    serial_control_reply( "auto=%d match_m=%u busy=%d",
+                          settings.auto_check ? 1 : 0,
+                          settings.match_distance_m,
+                          characterization_service_busy() ? 1 : 0 );
+}
+
 static void reboot_command( int a_argc, char *const a_argv[] )
 {
     (void)a_argc;
@@ -565,4 +619,8 @@ void serial_commands_register( void )
     (void)serial_control_register(
         "check", "<ssid>: check the strongest AP of a network now", check_command );
     (void)serial_control_register( "reboot", "restart the device", reboot_command );
+    (void)serial_control_register( "profiles", "saved passwords (no secrets)", profiles_command );
+    (void)serial_control_register( "checking",
+                                   "[auto on|off] [match <m>]: automatic checks and Match distance",
+                                   checking_command );
 }

@@ -68,6 +68,9 @@ lv_obj_t *ui_page_push( const char *a_title, ui_page_refresh_t a_refresh, void *
 /** @brief Add a compact button to the right side of the top page's header. */
 lv_obj_t *ui_page_action( const char *a_symbol, lv_event_cb_t a_callback, void *a_context );
 
+/** @brief Call a_closed (with the page's context) when the top page closes. */
+void ui_page_on_close( ui_page_refresh_t a_closed );
+
 /** @brief Replace the top page's title. */
 void ui_page_set_title( const char *a_title );
 

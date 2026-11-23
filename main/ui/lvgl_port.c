@@ -19,7 +19,7 @@
 
 /* Rows rendered per partial flush. The buffer lives in internal RAM for fast rendering. */
 #define LVGL_PORT_BUFFER_ROWS 30U
-#define LVGL_PORT_KEY_QUEUE 32U
+#define LVGL_PORT_KEY_QUEUE 128U
 
 static const char *TAG = "lvgl_port";
 static lv_display_t *display;

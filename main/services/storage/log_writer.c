@@ -709,14 +709,11 @@ static bool flush_buffer( void )
     flush_requested = false;
     xSemaphoreGive( buffer_lock );
 
-    if( !storage_io_acquire( STORAGE_WAIT_FOREVER ) )
-    {
-        io_error = true;
-        flush_requested = true;
-        ESP_LOGE( TAG, "could not acquire SD I/O lock for log burst" );
-        return false;
-    }
-
+    /*
+     * No outer SD/SPI bus lock here: the encrypted volume driver takes the bus for each sector
+     * transfer, inside FatFs's own volume lock. Holding the bus around file calls would invert
+     * that order and deadlock against every other SD writer.
+     */
     bool success = open_segment();
     if( success && ( active_size + burst_size > LOG_SEGMENT_SIZE ) )
     {
@@ -766,7 +763,6 @@ static bool flush_buffer( void )
     {
         success = false;
     }
-    storage_io_release();
 
     xSemaphoreTake( buffer_lock, portMAX_DELAY );
     if( 0U == buffer_used )

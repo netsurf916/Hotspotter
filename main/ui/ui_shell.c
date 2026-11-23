@@ -40,6 +40,7 @@ typedef struct
     lv_obj_t *body;
     lv_group_t *group;
     ui_page_refresh_t refresh;
+    ui_page_refresh_t closed;
     void *context;
     char title_text[ UI_PAGE_TITLE_MAX ];
 } ui_page_t;
@@ -130,6 +131,8 @@ static void build_status_bar( void )
     status_clock = ui_label( bar, UI_FONT_SMALL, UI_COLOR_TEXT, "--:--" );
     lv_obj_align( status_clock, LV_ALIGN_LEFT_MID, 0, 0 );
     status_title = ui_label( bar, UI_FONT_SMALL, UI_COLOR_GREEN, "" );
+    ui_label_one_line( status_title );
+    lv_obj_set_width( status_title, 100 );
     lv_obj_align( status_title, LV_ALIGN_LEFT_MID, 42, 0 );
 
     lv_obj_t *icons = lv_obj_create( bar );
@@ -500,11 +503,19 @@ void ui_page_set_title( const char *a_title )
     ui_label_set( page->title, page->title_text );
 }
 
+void ui_page_on_close( ui_page_refresh_t a_closed )
+{
+    if( 0U < page_count )
+        pages[ page_count - 1U ].closed = a_closed;
+}
+
 static void destroy_top_page( void )
 {
     if( 0U == page_count )
         return;
     ui_page_t *page = &pages[ --page_count ];
+    if( NULL != page->closed )
+        page->closed( page->context );
     lv_obj_delete( page->root );
     lv_group_delete( page->group );
     memset( page, 0, sizeof( *page ) );
@@ -640,15 +651,84 @@ static void route_character( uint32_t a_character )
         (void)views[ current_view ]->typed( a_character );
 }
 
+/*
+ * Trackball up/down moves focus. When focus cannot move (no focusable item beyond, as on a
+ * detail page ending in plain text), the next poll scrolls the content instead.
+ */
+static int pending_scroll_direction;
+static lv_obj_t *pending_scroll_focus;
+static bool pending_scroll_checked;
+
+static lv_obj_t *content_scroller( lv_obj_t *a_start )
+{
+    for( lv_obj_t *object = a_start; NULL != object; object = lv_obj_get_parent( object ) )
+    {
+        if( lv_obj_has_flag( object, LV_OBJ_FLAG_SCROLLABLE ) &&
+            ( lv_obj_get_scroll_top( object ) > 0 || lv_obj_get_scroll_bottom( object ) > 0 ) )
+            return object;
+    }
+    return NULL;
+}
+
+static lv_obj_t *first_scroller( lv_obj_t *a_root )
+{
+    if( NULL == a_root )
+        return NULL;
+    if( lv_obj_has_flag( a_root, LV_OBJ_FLAG_SCROLLABLE ) &&
+        ( lv_obj_get_scroll_top( a_root ) > 0 || lv_obj_get_scroll_bottom( a_root ) > 0 ) )
+        return a_root;
+    const uint32_t count = lv_obj_get_child_count( a_root );
+    for( uint32_t index = 0U; index < count; ++index )
+    {
+        lv_obj_t *found = first_scroller( lv_obj_get_child( a_root, (int32_t)index ) );
+        if( NULL != found )
+            return found;
+    }
+    return NULL;
+}
+
+static void request_focus_move( int a_direction )
+{
+    lv_group_t *group = active_group();
+    pending_scroll_focus = NULL != group ? lv_group_get_focused( group ) : NULL;
+    pending_scroll_direction = a_direction;
+    pending_scroll_checked = false;
+    (void)lvgl_port_send_key( a_direction < 0 ? LV_KEY_PREV : LV_KEY_NEXT );
+}
+
+static void apply_pending_scroll( void )
+{
+    if( 0 == pending_scroll_direction )
+        return;
+    /* Give LVGL one cycle to move focus first. */
+    if( !pending_scroll_checked )
+    {
+        pending_scroll_checked = true;
+        return;
+    }
+    const int direction = pending_scroll_direction;
+    pending_scroll_direction = 0;
+    lv_group_t *group = active_group();
+    lv_obj_t *focused = NULL != group ? lv_group_get_focused( group ) : NULL;
+    if( focused != pending_scroll_focus && NULL != focused )
+        return;
+    lv_obj_t *root = 0U < page_count ? pages[ page_count - 1U ].body : view_roots[ current_view ];
+    lv_obj_t *scroller = NULL != focused ? content_scroller( focused ) : NULL;
+    if( NULL == scroller )
+        scroller = first_scroller( root );
+    if( NULL != scroller )
+        lv_obj_scroll_by_bounded( scroller, 0, direction < 0 ? 48 : -48, LV_ANIM_ON );
+}
+
 static void route_input( const input_event_t *a_event )
 {
     switch( a_event->type )
     {
         case INPUT_UP:
-            (void)lvgl_port_send_key( LV_KEY_PREV );
+            request_focus_move( -1 );
             break;
         case INPUT_DOWN:
-            (void)lvgl_port_send_key( LV_KEY_NEXT );
+            request_focus_move( 1 );
             break;
         case INPUT_LEFT:
             if( focused_takes_left_right() )
@@ -723,6 +803,7 @@ void ui_shell_request_refresh( void )
 
 void ui_shell_poll( void )
 {
+    apply_pending_scroll();
     input_event_t event;
     while( input_get( &event ) )
     {

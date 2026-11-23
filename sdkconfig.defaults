@@ -29,6 +29,61 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY=y
 # from the same source and ESP-IDF/toolchain inputs.
 CONFIG_APP_REPRODUCIBLE_BUILD=y
 
-# The main task runs the UI, characterization orchestration, OTA catalog parsing,
-# and cJSON/float formatting. The ESP-IDF default (3584) leaves too little headroom.
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# The main task runs the LVGL UI, characterization orchestration, OTA catalog parsing,
+# serial control handlers and cJSON/float formatting.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+
+# Verify both not-before and not-after dates; an invalid device clock must
+# not silently disable certificate validity checks.
+CONFIG_MBEDTLS_HAVE_TIME=y
+CONFIG_MBEDTLS_HAVE_TIME_DATE=y
+# Hotspotter JSON (history, OTA catalog, upload answers) is only a few levels deep.
+CONFIG_CJSON_NESTING_LIMIT=32
+# HTTPS is only used as a client.
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
+# Favor PSRAM for mbedTLS so TLS does not compete with Wi-Fi and DMA for internal RAM.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+
+# The encrypted SD card header stores its data key wrapped with AES Key Wrap (RFC 3394).
+CONFIG_MBEDTLS_NIST_KW_C=y
+
+# Keep enough internal RAM back for SD DMA bounce buffers during a concurrent TLS upload.
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536
+# Put Wi-Fi and lwIP buffers in PSRAM first (sustained HTTPS uploads of SD captures).
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10
+CONFIG_ESP_WIFI_RX_BA_WIN=6
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=32768
+# Hotspotter is a station/monitor, not a SoftAP or enterprise supplicant.
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_STA=y
+
+# Keep FatFs metadata on the system clock, with normal explicit sync points.
+CONFIG_FATFS_IMMEDIATE_FSYNC=n
+# Long file names for capture segments, breadcrumbs and upload receipts.
+CONFIG_FATFS_LFN_HEAP=y
+
+# LVGL user interface: RGB565, PSRAM-backed objects (lvgl_port.c), C library strings,
+# and the Montserrat sizes the theme uses.
+CONFIG_LV_COLOR_DEPTH_16=y
+CONFIG_LV_USE_CUSTOM_MALLOC=y
+CONFIG_LV_USE_CLIB_STRING=y
+CONFIG_LV_USE_CLIB_SPRINTF=y
+CONFIG_LV_DEF_REFR_PERIOD=20
+CONFIG_LV_FONT_MONTSERRAT_12=y
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_16=y
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_FONT_MONTSERRAT_28=y
+CONFIG_LV_FONT_DEFAULT_MONTSERRAT_14=y
+CONFIG_LV_THEME_DEFAULT_DARK=y
+CONFIG_LV_USE_LOG=n
+
+# 1 ms ticks: the main loop (UI, serial control, services) runs every 5 ms.
+CONFIG_FREERTOS_HZ=1000
+
+# A stalled main loop (UI, services, serial control) prints a backtrace and restarts.
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=20
+CONFIG_ESP_TASK_WDT_PANIC=y

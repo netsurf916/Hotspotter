@@ -3,7 +3,7 @@ idf_component_register(
         "hotspotter.c"
         "firmware_identity.c"
         "platform.c"
-        "app/hotspotter_ui.c"
+        "serial_commands.c"
         "apps/ota/ota_catalog.c"
         "bsp/bsp.c"
         "bsp/i2c.c"
@@ -12,11 +12,18 @@ idf_component_register(
         "services/characterization/characterization_service.c"
         "services/characterization/characterization_history.c"
         "services/characterization/characterization_grouping.c"
+        "services/characterization/sightings.c"
+        "services/capture/capture_service.c"
         "services/connectivity/connectivity_probe.c"
         "services/connectivity/connectivity_service.c"
+        "services/connectivity/gateway_probe.c"
+        "services/connectivity/ntp_observe.c"
+        "services/control/serial_control.c"
         "services/display/display.c"
         "services/display/display_idle.c"
         "services/gps/gps.c"
+        "services/home/home_service.c"
+        "services/location/breadcrumbs.c"
         "services/memory/memory.c"
         "services/input/gesture.c"
         "services/input/input.c"
@@ -26,21 +33,32 @@ idf_component_register(
         "services/profile/profile_service.c"
         "services/storage/log_writer.c"
         "services/storage/persistent_store.c"
+        "services/storage/sd_crypt.c"
+        "services/storage/sd_volume.c"
         "services/storage/storage.c"
         "services/time/time_service.c"
         "services/update/ota_acquisition.c"
         "services/update/ota_boot.c"
         "services/update/ota_installer.c"
         "services/update/update_service.c"
+        "services/upload/upload_record.c"
+        "services/upload/upload_service.c"
         "services/wireless/oui_database.c"
         "services/wireless/wifi_service.c"
-        "ui/button.c"
-        "ui/tabs.c"
+        "ui/lvgl_port.c"
         "ui/text.c"
+        "ui/ui_model.c"
+        "ui/ui_shell.c"
+        "ui/ui_theme.c"
+        "ui/view_capture.c"
+        "ui/view_hotspots.c"
+        "ui/view_nearby.c"
+        "ui/view_sync.c"
+        "ui/view_system.c"
     INCLUDE_DIRS
         "."
-        "app"
         "apps/ota"
+        "services/storage"
         "services/update"
     PRIV_REQUIRES
         lwip
@@ -48,6 +66,8 @@ idf_component_register(
     REQUIRES
         app_update
         esp_adc
+        esp_driver_usb_serial_jtag
+        esp_psram
         esp_driver_gpio
         esp_driver_i2c
         esp_driver_spi

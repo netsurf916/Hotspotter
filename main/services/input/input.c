@@ -11,7 +11,7 @@
 #define DEBOUNCE_US 30000LL
 #define LONG_SELECT_US 800000LL
 #define BACK_HOLD_US 1500000LL
-#define QUEUE_CAPACITY 16U
+#define QUEUE_CAPACITY 64U
 
 static input_event_t queue[ QUEUE_CAPACITY ];
 static size_t q_read, q_write;
@@ -138,6 +138,14 @@ void input_poll( void )
         else if( duration >= DEBOUNCE_US )
             (void)enqueue( INPUT_SELECT, 0 );
     }
+}
+
+bool input_inject( input_type_t a_type, int32_t a_value )
+{
+    activity_latched = true;
+    if( locked )
+        return false;
+    return enqueue( a_type, a_value );
 }
 
 bool input_get( input_event_t *event )

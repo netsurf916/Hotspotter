@@ -73,10 +73,19 @@ const hotspotter_wifi_ap_t *wifi_service_scan_at( size_t a_index );
  *                    downgraded; transition modes accept their weaker member (e.g. WPA2/WPA3
  *                    accepts WPA2).
  */
+/**
+ * @brief Join an access point.
+ * @param a_randomize_mac Use a fresh random locally administered station MAC for this
+ *        association (third-party checks); false restores the factory MAC (trusted networks).
+ */
 esp_err_t wifi_service_connect( const char *a_ssid,
                                 const uint8_t a_bssid[ 6 ],
                                 const char *a_password,
-                                wifi_auth_mode_t a_auth_mode );
+                                wifi_auth_mode_t a_auth_mode,
+                                bool a_randomize_mac );
+
+/** @brief The station MAC in use now. */
+void wifi_service_station_mac( uint8_t a_mac[ 6 ] );
 esp_err_t wifi_service_disconnect( void );
 
 /**
@@ -92,3 +101,13 @@ esp_err_t wifi_service_disconnect( void );
 esp_err_t wifi_service_get_gateway_mac( uint8_t a_mac[ 6 ] );
 void wifi_service_status( hotspotter_wifi_status_t *a_status );
 bool wifi_service_scan_active( void );
+
+/**
+ * @brief Receiver of every promiscuous frame while the sniffer runs.
+ * @details Runs on the Wi-Fi driver task: it must copy what it needs and return without
+ *          blocking. a_packet is a wifi_promiscuous_pkt_t, a_type a wifi_promiscuous_pkt_type_t.
+ */
+typedef void ( *wifi_service_frame_sink_t )( const void *a_packet, int a_type );
+
+/** @brief Install the frame sink (one; NULL removes it). */
+void wifi_service_set_frame_sink( wifi_service_frame_sink_t a_sink );

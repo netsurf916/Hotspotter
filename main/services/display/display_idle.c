@@ -34,6 +34,7 @@ static bool attention_restore_pending;
 static bool inhibited;
 static uint32_t last_touch_sequence;
 static display_idle_policy_t policy;
+static uint32_t wake_count;
 
 static uint8_t dim_brightness( void )
 {
@@ -72,6 +73,7 @@ static void load_policy( void )
 
 static void consume_wake_activity( void )
 {
+    ++wake_count;
     input_consume_wake();
     gesture_discard_pending();
 }
@@ -295,4 +297,9 @@ void display_idle_poll( void )
 display_idle_state_t display_idle_state( void )
 {
     return state;
+}
+
+uint32_t display_idle_wake_count( void )
+{
+    return wake_count;
 }

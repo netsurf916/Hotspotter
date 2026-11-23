@@ -1,6 +1,6 @@
 # Contributing to Hotspotter
 
-Changes should preserve the boundaries documented in the README, [Architecture](docs/ARCHITECTURE.md), [Characterization policy](docs/CHARACTERIZATION.md), relevant [app pages](docs/apps/), and [Coding style](docs/CODING_STYLE.md).
+Changes should preserve the boundaries documented in the README, [Architecture](docs/ARCHITECTURE.md), [Characterization policy](docs/CHARACTERIZATION.md), [Serial control](docs/SERIAL_CONTROL.md), relevant [app pages](docs/apps/), and [Coding style](docs/CODING_STYLE.md).
 
 Future/unimplemented work belongs in [ROADMAP.md](docs/ROADMAP.md).
 
@@ -14,7 +14,10 @@ Future/unimplemented work belongs in [ROADMAP.md](docs/ROADMAP.md).
 - Keep status derivation in the characterization domain, not UI widgets.
 - Keep active network traffic bounded and explainable.
 - Preserve current observation-session policy: no periodic green/yellow chatter after a successful characterization; automatic work starts at -80 dBm or stronger, failed attempts retry only after +4 dB RSSI improvement, and returning after session end permits a fresh first automatic attempt.
-- Do not add network reconnaissance behavior as part of characterization.
+- Do not add network reconnaissance behavior as part of characterization, and keep packet capture receive-only.
+- Keep secrets (passwords, the upload token, SD keys) in internal storage; nothing secret goes to the SD card.
+- Every station use goes through the connectivity service; every SD access goes through the storage service's encrypted volume.
+- UI controls work by touch, trackball and keyboard, following the shell's input contract.
 
 ## Toolchain and checks
 
@@ -29,6 +32,8 @@ Hotspotter uses clang-format 18 with deterministic full-tree formatting CI. Elig
 - Credentials/secrets are neither committed nor logged.
 - Active probe behavior remains bounded and benign.
 - UI behavior does not silently redefine characterization policy.
+- New or changed serial commands are listed in [Serial control](docs/SERIAL_CONTROL.md).
+- Text files use LF line endings.
 - Relevant documentation is updated.
 - Planned behavior is not described as implemented.
 - All applicable formatting/build CI checks pass.
@@ -37,4 +42,4 @@ Hotspotter uses clang-format 18 with deterministic full-tree formatting CI. Elig
 
 Current-state documentation must describe implemented behavior only. Future/unimplemented behavior belongs in [ROADMAP.md](docs/ROADMAP.md).
 
-If a code change modifies user-facing behavior, characterization eligibility/retry/session semantics, status derivation, persistence meaning, network traffic, memory/resource ownership, storage behavior, or release operations, update the owning README/Architecture/Characterization/app/operations documentation in the same change.
+If a code change modifies user-facing behavior, characterization eligibility/retry/session semantics, status derivation, persistence meaning, network traffic, uploaded data, memory/resource ownership, storage or encryption behavior, serial commands, or release operations, update the owning README/Architecture/Characterization/app/operations documentation in the same change.

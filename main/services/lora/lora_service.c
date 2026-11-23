@@ -50,6 +50,8 @@
 #define LORA_HOLD_US 1500000LL
 #define LORA_DETECT_US 1500000LL /* a detection this recent may still be a packet arriving */
 #define LORA_RETRY_US 10000000LL
+#define LORA_SEEN_MAX 64U          /* Meshtastic messages remembered for repeats */
+#define LORA_REPEAT_US 600000000LL /* the same sender and id within 10 min is a repeat */
 #define LORA_FIX_FRESH_MS 5000U
 #define LORA_MESH_PREAMBLE 16U
 #define LORA_MESH_SYNC 0x24B4U    /* Meshtastic sync word 0x2B */
@@ -152,6 +154,16 @@ static size_t recent_head;
 static size_t recent_count;
 static uint16_t rate_bins[ LORA_RATE_HISTORY ];
 static int64_t rate_minute;
+/* Recent Meshtastic messages, to recognize a rebroadcast of one already heard (main task). */
+typedef struct
+{
+    uint32_t from;
+    uint32_t id;
+    int64_t us;
+} lora_seen_t;
+static lora_seen_t seen[ LORA_SEEN_MAX ];
+static size_t seen_head;
+
 static char *journal;
 static size_t journal_length;
 static int64_t flushed_us;
@@ -883,6 +895,28 @@ static void count_rate( int64_t a_now )
     }
 }
 
+/**
+ * @brief Whether this Meshtastic message (sender and packet id) was already heard recently.
+ * @details Meshtastic nodes rebroadcast each other's packets, so one message often arrives
+ *          more than once. Packet ids are random, so the same pair much later is a new message.
+ *          A message not seen before is remembered.
+ */
+static bool mesh_repeat( uint32_t a_from, uint32_t a_id, int64_t a_us )
+{
+    if( 0U == a_id )
+        return false;
+    for( size_t index = 0U; index < LORA_SEEN_MAX; ++index )
+    {
+        const lora_seen_t *entry = &seen[ index ];
+        if( 0 != entry->us && entry->from == a_from && entry->id == a_id &&
+            a_us - entry->us < LORA_REPEAT_US )
+            return true;
+    }
+    seen[ seen_head ] = ( lora_seen_t ){ .from = a_from, .id = a_id, .us = a_us };
+    seen_head = ( seen_head + 1U ) % LORA_SEEN_MAX;
+    return false;
+}
+
 static void process( const radio_item_t *a_item )
 {
     lora_frame_t frame;
@@ -894,6 +928,17 @@ static void process( const radio_item_t *a_item )
         decoded = lora_decode_lorawan( a_item->packet.data, a_item->packet.length, &frame );
     if( !decoded )
         memset( &frame, 0, sizeof( frame ) );
+
+    /* A rebroadcast of a message already heard is counted, and otherwise ignored: it adds no
+       node, packet, rate or journal line. */
+    if( decoded && LORA_PROTO_MESHTASTIC == frame.proto &&
+        mesh_repeat( frame.from, frame.id, a_item->us ) )
+    {
+        portENTER_CRITICAL( &lock );
+        ++status.repeats;
+        portEXIT_CRITICAL( &lock );
+        return;
+    }
 
     if( decoded && LORA_PROTO_MESHTASTIC == frame.proto )
         update_mesh_node( &frame, a_item );
@@ -1327,10 +1372,11 @@ static void lora_command( int a_argc, char *const a_argv[] )
                           (unsigned)snapshot.bandwidth_khz,
                           (int)snapshot.noise_dbm );
     serial_control_reply( "packets=%" PRIu32 " decoded=%" PRIu32 " crc_errors=%" PRIu32
-                          " dropped=%" PRIu32 " journaled=%" PRIu32 " nodes=%u",
+                          " repeats=%" PRIu32 " dropped=%" PRIu32 " journaled=%" PRIu32 " nodes=%u",
                           snapshot.packets,
                           snapshot.decoded,
                           snapshot.crc_errors,
+                          snapshot.repeats,
                           snapshot.dropped,
                           snapshot.journaled,
                           (unsigned)snapshot.nodes );

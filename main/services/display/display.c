@@ -451,6 +451,70 @@ esp_err_t display_present( void )
     return ESP_OK;
 }
 
+esp_err_t display_present_area( int a_x, int a_y, int a_width, int a_height )
+{
+    if( !panel || !framebuffer || !dma_buffer || !output_enabled )
+        return ESP_ERR_INVALID_STATE;
+    if( presentation_index() != last_presentation_index )
+        return display_present();
+
+    int x_offset;
+    int y_offset;
+    presentation_offset( &x_offset, &y_offset );
+
+    /* Screen rectangle covering the shifted source area, clipped to the panel. */
+    int x0 = a_x + x_offset;
+    int y0 = a_y + y_offset;
+    int x1 = a_x + a_width + x_offset;
+    int y1 = a_y + a_height + y_offset;
+    if( x0 < 0 )
+        x0 = 0;
+    if( y0 < 0 )
+        y0 = 0;
+    if( x1 > (int)DISPLAY_WIDTH )
+        x1 = DISPLAY_WIDTH;
+    if( y1 > (int)DISPLAY_HEIGHT )
+        y1 = DISPLAY_HEIGHT;
+    if( x0 >= x1 || y0 >= y1 )
+        return ESP_OK;
+
+    const unsigned width = (unsigned)( x1 - x0 );
+    const unsigned rows_per_chunk = DMA_PIXEL_COUNT / width;
+    if( !bsp_spi_bus_lock( DISPLAY_BUS_LOCK_TIMEOUT_MS ) )
+        return ESP_ERR_TIMEOUT;
+    for( int y = y0; y < y1; y += (int)rows_per_chunk )
+    {
+        int rows = y1 - y;
+        if( rows > (int)rows_per_chunk )
+            rows = (int)rows_per_chunk;
+        for( int row = 0; row < rows; ++row )
+        {
+            const int source_y = y + row - y_offset;
+            uint16_t *destination = &dma_buffer[ (size_t)row * width ];
+            for( unsigned column = 0U; column < width; ++column )
+            {
+                const int source_x = x0 + (int)column - x_offset;
+                destination[ column ] =
+                    source_x >= 0 && source_x < (int)DISPLAY_WIDTH && source_y >= 0 &&
+                            source_y < (int)DISPLAY_HEIGHT
+                        ? framebuffer[ (size_t)source_y * DISPLAY_WIDTH + (size_t)source_x ]
+                        : 0U;
+            }
+        }
+        transfer_done = false;
+        esp_err_t err = esp_lcd_panel_draw_bitmap( panel, x0, y, x1, y + rows, dma_buffer );
+        if( ESP_OK == err )
+            err = wait_transfer();
+        if( ESP_OK != err )
+        {
+            bsp_spi_bus_unlock();
+            return err;
+        }
+    }
+    bsp_spi_bus_unlock();
+    return ESP_OK;
+}
+
 void display_poll( void )
 {
     if( !output_enabled )

@@ -4,16 +4,21 @@
     SPDX-License-Identifier: MIT
 */
 
-#include "app/hotspotter_ui.h"
 #include "firmware_identity.h"
+#include "serial_commands.h"
+#include "services/control/serial_control.h"
+#include "ui/lvgl_port.h"
+#include "ui/ui_shell.h"
 #include "ota_boot.h"
 #include "platform.h"
 
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "hotspotter";
 
@@ -57,8 +62,14 @@ void app_main( void )
 
     log_running_firmware();
 
+#if CONFIG_HOTSPOTTER_SERIAL_CONTROL
+    /* First, so services can register their commands as they start. */
+    if( ESP_OK == serial_control_init() )
+        serial_commands_register();
+#endif
     ESP_ERROR_CHECK( platform_init() );
-    ESP_ERROR_CHECK( hotspotter_ui_init() );
+    ESP_ERROR_CHECK( lvgl_port_init() );
+    ESP_ERROR_CHECK( ui_shell_init() );
 
     /*
      * The initial platform baseline treats display/input/Wi-Fi bring-up as the
@@ -67,11 +78,23 @@ void app_main( void )
      */
     ESP_ERROR_CHECK( ota_boot_confirm_if_pending() );
 
+    /*
+     * The main loop runs the UI, the services and serial control. If it ever stalls (a lock
+     * that is never released, a blocking driver call), the task watchdog prints a backtrace
+     * and restarts the device rather than leaving it frozen. Long deliberate work on this task
+     * (touch calibration, erasing the card) unsubscribes first.
+     */
+    (void)esp_task_wdt_add( NULL );
     for( ;; )
     {
+        (void)esp_task_wdt_reset();
         platform_poll();
-        hotspotter_ui_poll();
+#if CONFIG_HOTSPOTTER_SERIAL_CONTROL
+        serial_control_poll();
+#endif
+        ui_shell_poll();
+        lvgl_port_poll();
 
-        vTaskDelay( pdMS_TO_TICKS( 10U ) );
+        vTaskDelay( pdMS_TO_TICKS( 5U ) );
     }
 }

@@ -35,5 +35,11 @@ bool input_trackball_enabled( void );
 void input_primary_select_suspend( void );
 void input_primary_select_resume( void );
 bool input_primary_select_available( void );
+/**
+ * @brief Inject an input event as if it came from the trackball or keyboard (serial control).
+ * @details Counts as user activity (wakes the display) and is dropped while input is locked.
+ */
+bool input_inject( input_type_t a_type, int32_t a_value );
+
 bool input_locked( void );
 void input_set_locked( bool a_locked );

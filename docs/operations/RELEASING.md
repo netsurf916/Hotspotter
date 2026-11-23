@@ -142,7 +142,7 @@ This policy does **not** remove installation sanity checks. Every device-side in
 
 ## Installation behavior
 
-The combined image is a clean installation/recovery image flashed at `0x0`. It contains the bootloader, A/B partition table, initialized OTA metadata, and application. Flashing it rewrites the internal-flash regions covered by that combined image, including NVS/OTA metadata, but does not itself include or erase the separate LittleFS storage partition. A partition-layout change can still make prior internal state incompatible. Removable SD contents are not part of the image and are not erased by flashing internal storage.
+The combined image is a clean installation/recovery image flashed at `0x0`. It contains the bootloader, A/B partition table, initialized OTA metadata, and application. Flashing it rewrites the internal-flash regions covered by that combined image, including NVS/OTA metadata, but does not itself include or erase the separate LittleFS storage partition. A partition-layout change can still make prior internal state incompatible. Removable SD contents are not part of the image and are not erased by flashing internal storage. The SD card is encrypted with keys kept in LittleFS, so anything that erases LittleFS (a full flash erase, or a partition-layout change that moves it) makes the card unreadable, and the device formats it on the next boot.
 
 The current firmware baseline includes the A/B partition and rollback foundation. Any pre-1.0 release that predates or intentionally breaks the active A/B/OTA contract is outside the supported install universe when incompatible with the current layout; devices crossing such a boundary use the combined clean-install/recovery image.
 

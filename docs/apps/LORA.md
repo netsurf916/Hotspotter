@@ -17,7 +17,7 @@ The radio listens to one target at a time. A target is a frequency, spreading fa
 | LoRaWAN uplinks | 903.9-905.3 MHz | SF7-SF10, 125 kHz | US915 sub-band 2 (channels 8-15): each channel and SF for 0.4 s in turn |
 | Survey (rotate all) | all of the above | | LongFast for 40 s, the other presets for 12 s each, then one LoRaWAN sweep |
 
-Each Meshtastic frequency is the slot Meshtastic itself picks for a preset's default channel. A mesh that sets its own channel name or frequency slot is not heard. A LoRaWAN uplink is short, so the sweep catches only some of them. Hotspotter stays on a target while a packet is arriving, for at most 1.5 s.
+Each Meshtastic frequency is the slot Meshtastic itself picks for a preset's default channel. A mesh that sets its own channel name or frequency slot is not heard. A LoRaWAN uplink is short, so the sweep catches only some of them. Meshtastic nodes rebroadcast each other's packets, so one message often arrives more than once: a packet with the same sender and packet id as one heard in the last 10 minutes is a **repeat** and is ignored (not counted, listed or journaled). RFScoutWeb applies the same rule to what it receives. Hotspotter stays on a target while a packet is arriving, for at most 1.5 s.
 
 ### What is decoded
 

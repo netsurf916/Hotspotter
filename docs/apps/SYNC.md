@@ -1,6 +1,6 @@
 # Sync
 
-Sync sends what Hotspotter recorded to an RFScoutWeb server and manages Home networks, where uploads start by themselves. It is the fourth view in the dock. The upload client and Home service are defined in [Architecture](../ARCHITECTURE.md#rfscoutweb-upload); future sync work belongs in [Roadmap](../ROADMAP.md).
+Sync sends what Hotspotter recorded to an RFScoutWeb server and manages Home networks, where uploads start by themselves. It is the fifth view in the dock. The upload client and Home service are defined in [Architecture](../ARCHITECTURE.md#rfscoutweb-upload); future sync work belongs in [Roadmap](../ROADMAP.md).
 
 ## Server card
 

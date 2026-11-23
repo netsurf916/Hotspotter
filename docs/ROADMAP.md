@@ -145,6 +145,20 @@ README, Architecture, Characterization, Serial control, and `docs/apps/` describ
 - [ ] Capture modes beyond riding the scan, such as staying on one channel.
 - [ ] Hardware-validate capture drop rates, encrypted SD throughput during capture and upload, and long-run card behavior.
 
+## Phase 7 - LoRa scanner
+
+- [x] Receive-only SX1262 driver on the shared SPI bus (TCXO, RF switch, sleep and wake).
+- [x] Listen plans: each Meshtastic preset's default US slot, a LoRaWAN US915 sub-band 2 sweep, and a rotating survey.
+- [x] Meshtastic header decoding; default-key decryption of NODEINFO, POSITION and TELEMETRY; text contents never kept.
+- [x] LoRaWAN uplink and join-request headers.
+- [x] Node list, node page, recent packets, noise floor, packets-per-minute chart and a 902-928 MHz band scan.
+- [x] Journal of every packet with the observer's position in `/sdcard/lora`.
+- [x] RFScoutWeb accepts `lora_packet` records and shows a LoRa map layer.
+- [ ] Upload the LoRa journal as `lora_packet` records (seq tag 6), with a LoRa source toggle.
+- [ ] Validate reception on the air with real Meshtastic and LoRaWAN traffic (so far tested with injected packets and band scans only).
+- [ ] Keep the node list across restarts.
+- [ ] Custom Meshtastic channel names, keys and frequency slots; other regions' bands.
+
 ## Open policy questions
 
 - How many failed recharacterizations across later sessions should eventually expire/demote an old green/yellow result?
@@ -160,7 +174,7 @@ README, Architecture, Characterization, Serial control, and `docs/apps/` describ
 - Should a card without this device's header be formatted only after confirmation, rather than at once?
 - Should Hotspotter capture BLE advertisements alongside Wi-Fi frames, or stay Wi-Fi only?
 - Should a manual upload be allowed over a yellow network or a Home that is not green?
-- What later role, if any, should Meshtastic play?
+- Should Hotspotter ever transmit on LoRa (for example as a Meshtastic node), or stay a passive listener?
 
 ## Recorded decisions
 

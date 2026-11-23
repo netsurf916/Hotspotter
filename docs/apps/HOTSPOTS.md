@@ -30,7 +30,7 @@ Groups with known distance are sorted nearest-first; groups without one follow, 
 
 ## Filtering
 
-Typing a printable key in the view, with no page open, focuses the filter and starts it; the list keeps only networks whose name contains the text, ignoring case. Backspace deletes in the filter. With no match, the view reads **No match**. The digits `1`-`5` switch views while the filter is not focused, so a filter cannot start with a digit; once it is focused, digits are text. Tapping the field also focuses it.
+Typing a printable key in the view, with no page open, focuses the filter and starts it; the list keeps only networks whose name contains the text, ignoring case. Backspace deletes in the filter. With no match, the view reads **No match**. The digits `1`-`6` switch views while the filter is not focused, so a filter cannot start with a digit; once it is focused, digits are text. Tapping the field also focuses it.
 
 ## Network page
 

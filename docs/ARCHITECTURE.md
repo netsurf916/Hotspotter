@@ -204,6 +204,24 @@ Two journals record where things were, for RFScoutWeb, besides the Hotspots hist
 - **Status.** Counters of frames seen, saved and dropped, management/data/control counts, a 60-second per-second rate history and per-channel counts over the same window feed the Capture view. Settings persist in the internal store as `capture/settings`.
 - **Upload hand-over.** `capture_service_rotate()` closes the open segment on request, so an upload can send everything recorded so far; recording continues in a new segment.
 
+## LoRa scanner
+
+`services/lora/` is a receive-only scanner on the T-Deck's SX1262:
+
+- **Driver.** `sx1262.c` adds the radio to the shared SPI bus (CS 9, BUSY 13, RESET 17, DIO1 45). It runs the TCXO on DIO3 at 1.8 V and the RF switch on DIO2, with DC-DC regulation and image calibration for 902-928 MHz. It uses explicit-header LoRa with CRC and the boosted RX gain. Every command waits for BUSY and holds the shared SPI bus lock for its own transfer only, so the display and SD card never wait more than one short transfer. A command to a sleeping radio first wakes it with a lone GetStatus. A wrong sync-word register value at boot means **no radio**. Nothing transmits.
+- **Radio task.** A task owns the radio (priority 6, 4 KiB stack).
+  - It builds the plan's list of targets: Meshtastic preset slots come from the djb2 hash of the preset name, as Meshtastic computes them; LoRaWAN is US915 sub-band 2 at SF7-SF10.
+  - It receives continuously, woken by the DIO1 interrupt (RX done, CRC or header error) or every 50 ms. It hops when a target's dwell ends, unless a preamble or header was just detected, for at most 1.5 s.
+  - It samples the noise once a second between packets. The latched detect flags are cleared after 12 s so that a false preamble cannot freeze the reading.
+  - Each packet is copied into PSRAM and queued (16 deep) to the main task. Band scans (104 slots) run in this task on request.
+- **Main task.** `lora_service_poll()` decodes queued packets with `lora_decode.c`, a pure decoder:
+  - the Meshtastic header, plus AES-128-CTR with the public default key for packets whose channel hash matches the preset's default channel, then a small protobuf reader for Data, User, Position and Telemetry;
+  - LoRaWAN MHDR, FHDR and join requests.
+
+  It also updates the node table (256 nodes in PSRAM, evicting the least recently heard), a 32-packet recent list and the per-minute rate bins.
+- **Journal.** Lines are buffered (16 KiB) and appended every 2 s to `/sdcard/lora/lora-NNNNNNNN.jsonl`, 256 KiB segments, the newest 64 kept. The line format is in [LoRa](apps/LORA.md#journal). Text message contents never leave the decoder.
+- **Settings.** `lora/settings` in the internal store: enabled, plan and journal.
+
 ## Platform/foundation boundary
 
 Platform modules should remain product-general. Hotspotter reuses CaMo-derived platform/runtime abstractions where they provide a durable capability boundary, while product-specific behavior remains above those services. Do not copy unrelated CaMo application features merely to satisfy implementation convenience, and do not collapse a useful platform abstraction into Hotspotter-specific code just to reduce file count.
@@ -227,7 +245,7 @@ Responsibilities:
 - **bsp/** — fixed T-Deck Plus wiring, board controllers, physical facts;
 - **services/** — semantic capabilities such as Wi-Fi scan/station connection, GPS, storage, display, touch/gestures, keyboard/trackball, connectivity arbitration, probing, profiles, updates, time, capture, journals, Home presence, upload, and serial control;
 - **core/** — product-agnostic events, logging, scheduling, and common data structures; normalized input and completed gesture events are published here in addition to their queue APIs;
-- **ui/** — the LVGL port, the application shell, the theme and widget kit, presentation models, and the five views;
+- **ui/** — the LVGL port, the application shell, the theme and widget kit, presentation models, and the six views;
 - **product/domain** — characterization engine, observation/session policy, network/profile model, and persistence adapters.
 
 Domain/application code does not configure GPIO, SPI, I2C, UART, display/touch controllers, or Wi-Fi internals directly. Services expose semantic operations rather than ESP-IDF peripheral handles.
@@ -271,7 +289,7 @@ The UI is a projection of service state. The data path and action path are inten
 
 Presentation retention is intentionally separate from observation truth: the characterization service marks whether a BSSID is currently observed and retains last-observation time/location metadata, while the UI may keep a recently absent row visible according to persisted time/distance thresholds. A retained row is not currently observable for queueing, connectivity selection, RSSI truth, or location evidence.
 
-Exact user-facing behavior belongs in [Nearby](apps/NEARBY.md), [Hotspots](apps/HOTSPOTS.md), [Capture](apps/CAPTURE.md), [Sync](apps/SYNC.md), and [System](apps/SYSTEM.md) (with [Firmware updates](apps/UPDATES.md)).
+Exact user-facing behavior belongs in [Nearby](apps/NEARBY.md), [Hotspots](apps/HOTSPOTS.md), [Capture](apps/CAPTURE.md), [LoRa](apps/LORA.md), [Sync](apps/SYNC.md), and [System](apps/SYSTEM.md) (with [Firmware updates](apps/UPDATES.md)).
 
 The UI must not independently decide status colors, characterize networks, or manipulate credentials, journals or storage directly.
 
@@ -288,7 +306,7 @@ The UI must not independently decide status colors, characterize networks, or ma
 
 `ui/ui_shell.c` owns the screen layout and routes input:
 
-- **Layout.** A 22-pixel status bar, a content area, and a 40-pixel dock with the five views: Nearby, Hotspots, Capture, Sync and System. Views are built once at start and shown or hidden; each refreshes about four times a second while visible, and the status bar twice a second.
+- **Layout.** A 22-pixel status bar, a content area, and a 40-pixel dock with the six views: Nearby, Hotspots, Capture, LoRa, Sync and System. Views are built once at start and shown or hidden; each refreshes about four times a second while visible, and the status bar twice a second.
 - **Pages.** Detail pages are pushed over the content and dock, up to six deep. Each has a header with a Back button, a title and optional action buttons, and its own LVGL focus group. Popping is deferred to the next poll, so a page can close itself from its own callbacks. Showing a view closes every page. A page may register a close callback (`ui_page_on_close`), which runs however the page closes; the Firmware updates page uses it to cancel a check that is still waiting.
 - **Toasts.** Short messages above the dock for about 2.6 s.
 - **Status bar.** Clock (local time), page or view title, and icons: input lock, Home present, upload running, capture state, GPS, SD card and battery.
@@ -302,7 +320,7 @@ Input arrives from the input service as normalized events and is translated into
 | Trackball click | Activate the focused widget |
 | Trackball hold 0.8-2 s, release | Back: close the top page, or from a view other than Nearby show Nearby |
 | Trackball hold 2 s | Toggle the global input lock (no other action) |
-| Keyboard `1`-`5` | Show that view (only when no page is open and no text field is focused) |
+| Keyboard `1`-`6` | Show that view (only when no page is open and no text field is focused) |
 | Keyboard Enter | Activate the focused widget, or submit a text field |
 | Keyboard Space | Activate the focused widget; a space in a text field |
 | Keyboard Backspace | Delete in a text field; otherwise Back |

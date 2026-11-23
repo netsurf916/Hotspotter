@@ -238,7 +238,9 @@ lv_obj_t *ui_kv_row( lv_obj_t *a_parent, const char *a_key )
     lv_obj_set_flex_grow( key, 0 );
     lv_obj_t *value = ui_label( row, UI_FONT_SMALL, UI_COLOR_TEXT, "-" );
     ui_label_one_line( value );
-    lv_obj_set_style_max_width( value, 200, 0 );
+    lv_obj_set_width( value, 1 );
+    lv_obj_set_flex_grow( value, 1 );
+    lv_obj_set_style_pad_left( value, 8, 0 );
     lv_obj_set_style_text_align( value, LV_TEXT_ALIGN_RIGHT, 0 );
     return value;
 }

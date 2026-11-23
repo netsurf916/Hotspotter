@@ -12,6 +12,8 @@ Capture is on by default.
 
 ## Dashboard
 
+<img src="../assets/screens/capture.png" width="320" align="right" alt="Capture dashboard: PAUSED At Home with the switch on, tiles 0 frames/s, 51 saved, 0 dropped, segment #15, and the frames-per-second chart" title="The Capture dashboard, paused at Home">
+
 - **State.** A pill and a reason, with a switch that turns capture on or off:
   - **REC**: recording; the line shows the channel of the latest frame;
   - **PAUSED**: **Radio joined to a network** (a check, an upload or a firmware update holds the station), or **At Home** (a Home is present and **Pause at Home** is on). The open segment stays open across a pause;
@@ -27,6 +29,8 @@ Capture is on by default.
 The status bar shows an eye icon while capture is on: blinking red while recording, dim while paused or waiting, orange on an error.
 
 ## Settings
+
+<img src="../assets/screens/capture-settings.png" width="320" align="right" alt="Capture settings: Segment size 16 MB, Keep segments 64, At most 1.0 GB of captures, and the GPS tags switch" title="Capture settings">
 
 **Capture settings** opens a page with:
 

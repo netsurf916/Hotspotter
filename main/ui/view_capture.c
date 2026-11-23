@@ -358,6 +358,8 @@ static void clear_clicked( lv_event_t *a_event )
     if( NULL == body )
         return;
     lv_obj_t *card = ui_card( body );
+    /* Focus starts on the warning, so a stray click can never confirm. */
+    ui_focusable( card );
     lv_obj_t *text = ui_label( card,
                                UI_FONT_BODY,
                                UI_COLOR_TEXT,

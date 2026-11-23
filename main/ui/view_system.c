@@ -31,6 +31,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 
 #include <stdio.h>
@@ -63,7 +64,10 @@ static void calibrate_clicked( lv_event_t *a_event )
         ui_toast( "Wait for the current check to finish", UI_COLOR_YELLOW );
         return;
     }
+    /* Calibration waits for taps on this task; keep the loop watchdog out of it. */
+    (void)esp_task_wdt_delete( NULL );
     (void)touch_recalibrate();
+    (void)esp_task_wdt_add( NULL );
     gesture_discard_pending();
     lvgl_port_invalidate();
 }
@@ -672,6 +676,7 @@ static void erase_confirmed( lv_event_t *a_event )
     (void)a_event;
     /* Every SD writer holds state about the old volume; erase, then start clean. */
     (void)log_writer_shutdown( 2000U );
+    (void)esp_task_wdt_delete( NULL );
     const esp_err_t result = storage_erase_card();
     ESP_LOGW( "system", "SD erase: %s; restarting", esp_err_to_name( result ) );
     esp_restart();
@@ -684,6 +689,8 @@ static void open_erase( lv_event_t *a_event )
     if( NULL == body )
         return;
     lv_obj_t *card = ui_card( body );
+    /* Focus starts on the warning, so a stray click can never confirm. */
+    ui_focusable( card );
     lv_obj_t *text =
         ui_label( card,
                   UI_FONT_BODY,

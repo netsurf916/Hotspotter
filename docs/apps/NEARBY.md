@@ -4,6 +4,8 @@ Nearby is Hotspotter's current nearby-network observation and characterization v
 
 ## Summary line
 
+<img src="../assets/screens/nearby.png" width="320" align="right" alt="Nearby list: 4 networks, one green; gateway-w with a Home icon reads Internet, couscousorbi has a saved password and waits for -80 dBm" title="The Nearby list">
+
 The top line shows the number of listed networks, how many are green (check mark) and yellow (warning sign), and on the right the network being checked (`⟳ SSID`) or **Scanning** while a passive scan runs. With nothing listed, the view shows **Listening for networks**.
 
 ## List behavior
@@ -44,6 +46,8 @@ TLS is not shown as a separate state because it is internal to the HTTPS probe r
 
 ## Network page
 
+<img src="../assets/screens/network.png" width="320" align="right" alt="Network page while a member is checked: Checking pill, Joining, and the Password, Check (disabled) and Home buttons" title="A network page during a check">
+
 Selecting a row opens the network page:
 
 - a status pill (**Checking** while a member is checked), signal bars and RSSI of the representative;
@@ -62,6 +66,8 @@ Grouping remains presentation-only: the characterization service continues to ow
 
 ## Access-point page
 
+<img src="../assets/screens/access-point.png" width="320" align="right" alt="Access-point page titled with the BSSID: Internet pill, manufacturer, RSSI and channel, Waits for -80 dBm, and Recheck this access point" title="An access-point page">
+
 Selecting a BSSID opens its page, titled with the BSSID:
 
 - the AP's status, SSID, manufacturer, RSSI and channel (or the last RSSI when not currently heard);
@@ -72,6 +78,8 @@ Selecting a BSSID opens its page, titled with the BSSID:
 The same page, read-only and without **Recheck**, is used by [Hotspots](HOTSPOTS.md).
 
 ## Passwords
+
+<img src="../assets/screens/passwords.png" width="320" align="right" alt="Passwords page: Password 1, the one used here, WPA2 or stronger, joined 2 access points, with Try, Edit and a trash button, then Add another password" title="The Passwords page of a network">
 
 Hotspotter can keep several saved passwords for one network name, because unrelated networks often share a name (a café chain, a default router name). Each saved password learns the access points it has joined, so the right one is tried. How one is chosen for an access point is defined in [Characterization policy](../CHARACTERIZATION.md#saved-passwords).
 

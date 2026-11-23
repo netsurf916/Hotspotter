@@ -37,15 +37,16 @@ A command line is at most 159 characters; a longer line is discarded whole rathe
 | Command | Does |
 | --- | --- |
 | `help` | List every registered command with its usage |
-| `status` | Four lines: firmware version, uptime, view, top page title, page depth, input lock and display state; Wi-Fi state, joined SSID, connectivity client and state, retained AP count, characterization busy; SD, encryption, clock, GPS, fix, satellites, battery; capture state and frames saved, upload state and message, present Home and its text |
+| `status` | Four lines: firmware version, uptime, reset reason (`esp_reset_reason_t`), view, top page title, page depth, input lock and display state; Wi-Fi state, joined SSID, connectivity client and state, retained AP count, characterization busy; SD, encryption, clock, GPS, fix, satellites, battery; capture state and frames saved, upload state and message, present Home and its text |
 | `heap` | Free and largest blocks of internal, DMA-capable and PSRAM memory, and the lowest internal free since boot |
 | `view [name\|1-5]` | Without an argument, list the views with their numbers (`*` marks the visible one). With one, show that view (`view sync`, `view 4`) and close any open pages |
-| `back` | Close the top page; replies with the new page depth. Unlike the Back key it does not leave a view for Nearby |
+| `back` | Close the top page; replies `depth=N`, read before the page has closed, so it still counts that page (`status` shows the new depth). Unlike the Back key it does not leave a view for Nearby |
 | `tap <x> <y> [ms]` | Touch the screen at a point for `ms` (default 80, at least 40). Replies `busy` while an earlier tap or swipe still runs, or while the input lock is on |
 | `swipe <x0> <y0> <x1> <y1> [ms]` | Drag from one point to another over `ms` (default 300) |
 | `key <name> [count]` | Inject a trackball or special key, as if pressed: `up`, `down`, `left`, `right`, `select`, `long`, `back`, `enter`, `backspace`, `space`. At most 16 repeats per command; the input queue holds 63 events. Replies `sent=N`, the number queued |
 | `type <text>` | Type characters as if from the keyboard; words are joined with one space. Up to 63 characters fit the input queue; replies `typed=N`, the number queued. Split longer text over several commands |
 | `screen` | Dump the display framebuffer (see [Screen capture](#screen-capture)) |
+| `display [brightness <pct>] [dim <s>] [off <s>]` | Show or set the display brightness and the dim and screen-off timeouts (0 = never), as System > Display & lists does |
 | `reboot` | Restart the device |
 
 What each key does depends on the focused widget; the input contract is in [Architecture](ARCHITECTURE.md#ui-shell-and-input). In short: `up`/`down` move the focus, `select` and `enter` activate it, `left`/`right` adjust a stepper or switch views, and `long` and `back` go back.
@@ -54,7 +55,7 @@ Screen coordinates are the logical 320x240 frame. The status bar is the top 22 p
 
 ```text
 >>> status
-hs> version=0.4.0 uptime_s=943 view=Nearby page="Nearby" depth=0 locked=0 display=0
+hs> version=0.4.0 uptime_s=943 reset=1 view=Nearby page="Nearby" depth=0 locked=0 display=0
 hs> wifi=1 ssid="" conn_client=0 conn_state=0 aps=23 busy=0
 hs> sd=1 encrypted=1 time=1 gps=1 fix=1 sats=9 battery=87%
 hs> capture=2 "" saved=48211 upload=0 "Ready" home=-1 "Away"

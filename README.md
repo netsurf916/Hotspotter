@@ -4,6 +4,19 @@ Hotspotter is a travel-oriented Wi-Fi characterization tool for the **LILYGO T-D
 
 Hotspotter is intentionally narrow in scope. It does not scan LAN hosts, enumerate subnets, or probe unrelated local services. Packet capture is receive-only.
 
+<table>
+  <tr>
+    <td align="center"><img src="docs/assets/screens/nearby.png" width="260" alt="Nearby: networks in range with status, signal and Home markers"><br><a href="docs/apps/NEARBY.md">Nearby</a></td>
+    <td align="center"><img src="docs/assets/screens/hotspots.png" width="260" alt="Hotspots: verified networks from the SD history, nearest first, with a filter"><br><a href="docs/apps/HOTSPOTS.md">Hotspots</a></td>
+    <td align="center"><img src="docs/assets/screens/capture.png" width="260" alt="Capture: state, frame counters and the frames-per-second chart"><br><a href="docs/apps/CAPTURE.md">Capture</a></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/assets/screens/sync.png" width="260" alt="Sync: RFScoutWeb enrollment and the result of the last upload"><br><a href="docs/apps/SYNC.md">Sync</a></td>
+    <td align="center"><img src="docs/assets/screens/system.png" width="260" alt="System: GPS, clock and encrypted SD card status"><br><a href="docs/apps/SYSTEM.md">System</a></td>
+    <td align="center"><img src="docs/assets/screens/updates.png" width="260" alt="Firmware updates page with Check for update, Install update and Browse builds"><br><a href="docs/apps/UPDATES.md">Firmware updates</a></td>
+  </tr>
+</table>
+
 ## Documentation map
 
 This README is the main anchor for **what Hotspotter contains today**. Detailed current behavior is split only where a focused page is useful; future design and priorities belong in the roadmap.

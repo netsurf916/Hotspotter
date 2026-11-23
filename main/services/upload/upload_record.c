@@ -226,6 +226,20 @@ build_line_record( upload_record_kind_t a_kind, cJSON *a_parsed, uint64_t a_seq,
         fields.rssi_valid = json_number( a_parsed, "rssi", &value );
         fields.rssi = fields.rssi_valid ? (int64_t)lround( value ) : 0;
     }
+    else if( UPLOAD_RECORD_KIND_LORA == a_kind )
+    {
+        /* The server reads the frame from raw; the line's own type is checked so a stray file
+           in the directory cannot pass for LoRa packets. */
+        const char *line_type = json_string( a_parsed, "type" );
+        if( NULL == line_type || 0 != strcmp( line_type, "lora_packet" ) )
+        {
+            cJSON_Delete( a_parsed );
+            return UPLOAD_RECORD_SKIPPED;
+        }
+        type = "lora_packet";
+        fields.rssi_valid = json_number( a_parsed, "rssi", &value );
+        fields.rssi = fields.rssi_valid ? (int64_t)lround( value ) : 0;
+    }
     else if( UPLOAD_RECORD_KIND_BREADCRUMB == a_kind )
     {
         type = "breadcrumb";
@@ -423,6 +437,25 @@ bool upload_record_sightings_key( const char *a_name, uint32_t *a_key )
         return false;
     }
     (void)snprintf( canonical, sizeof( canonical ), "sightings-%08lu.jsonl", number );
+    if( 0 != strcmp( canonical, a_name ) )
+    {
+        return false;
+    }
+    *a_key = (uint32_t)number;
+    return true;
+}
+
+bool upload_record_lora_key( const char *a_name, uint32_t *a_key )
+{
+    unsigned long number = 0UL;
+    char trailing = '\0';
+    char canonical[ UPLOAD_RECORD_NAME_MAX ];
+    if( NULL == a_name || NULL == a_key ||
+        1 != sscanf( a_name, "lora-%8lu.jsonl%c", &number, &trailing ) )
+    {
+        return false;
+    }
+    (void)snprintf( canonical, sizeof( canonical ), "lora-%08lu.jsonl", number );
     if( 0 != strcmp( canonical, a_name ) )
     {
         return false;

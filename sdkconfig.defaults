@@ -83,3 +83,7 @@ CONFIG_LV_USE_LOG=n
 
 # 1 ms ticks: the main loop (UI, serial control, services) runs every 5 ms.
 CONFIG_FREERTOS_HZ=1000
+
+# A stalled main loop (UI, services, serial control) prints a backtrace and restarts.
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=20
+CONFIG_ESP_TASK_WDT_PANIC=y

@@ -14,6 +14,7 @@
 
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
@@ -77,8 +78,16 @@ void app_main( void )
      */
     ESP_ERROR_CHECK( ota_boot_confirm_if_pending() );
 
+    /*
+     * The main loop runs the UI, the services and serial control. If it ever stalls (a lock
+     * that is never released, a blocking driver call), the task watchdog prints a backtrace
+     * and restarts the device rather than leaving it frozen. Long deliberate work on this task
+     * (touch calibration, erasing the card) unsubscribes first.
+     */
+    (void)esp_task_wdt_add( NULL );
     for( ;; )
     {
+        (void)esp_task_wdt_reset();
         platform_poll();
 #if CONFIG_HOTSPOTTER_SERIAL_CONTROL
         serial_control_poll();

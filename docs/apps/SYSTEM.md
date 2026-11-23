@@ -4,6 +4,8 @@ System is Hotspotter's device-status and settings view, the last in the dock. Sh
 
 ## Status
 
+<img src="../assets/screens/system.png" width="320" align="right" alt="System view scrolled to the GPS card (12 satellites, position, altitude, speed and the GPS clock) and the SD card panel (AES-256 encrypted, 9.5 MB of 28.8 GB used)" title="The System view: GPS and SD card">
+
 The view shows:
 
 - **Hotspotter** with the firmware version, uptime, and free internal RAM and PSRAM;
@@ -11,7 +13,7 @@ The view shows:
 - **GPS**: satellites and position, altitude and speed with a fix; **No fix (N)** when the receiver is present without a position; **Absent** when no NMEA arrives. Below it, the clock in UTC and its source (**GPS**, **network**, **manual** or **not set**);
 - **SD card**: **AES-256 encrypted** with used and total space and a bar, or **No card** with the storage state, such as **No card detected**, **Card removed or failed; reinsert and restart**, **Card formatted by newer firmware or unsupported**, **Card header unreadable; retrying** or **Card key record unusable**.
 
-A hint at the bottom recalls the input shortcuts.
+Below the cards, one button per page: **Firmware updates**, **Saved passwords**, **Checking & history**, **Display & lists**, **Calibrate touch** and **Erase SD card**. A hint at the bottom recalls the input shortcuts.
 
 ## Status bar
 
@@ -48,9 +50,13 @@ The hold that locks or unlocks the device is consumed and does not produce anoth
 
 ## Saved passwords
 
-**Saved passwords** lists every saved password (at most 32) by network name, numbered `SSID #2` when several share a name, with its minimum security and the number of access points it has joined. With none it reads **No saved passwords. Open a network in Nearby and tap Add password.**
+<img src="../assets/screens/saved-passwords.png" width="320" align="right" alt="Saved passwords list: maple-net WPA2, 2 APs; willowmesh WPA2, 0 APs; LibraryGuests WPA2, 0 APs" title="Saved passwords">
 
-Selecting one opens its page: **Profile** (`SSID #N`, when numbered), **Security** (**WPA2 or stronger**), **Access points** (`N learned`), **Password** (masked as `*`) and the learned BSSIDs, oldest first. Three buttons:
+**Saved passwords** lists every saved password (at most 32) by network name, numbered `SSID #2` when several share a name, with its minimum security and the number of access points it has joined (`WPA2 • 2 APs`). With none it reads **No saved passwords. Open a network in Nearby and tap Add password.**
+
+<img src="../assets/screens/saved-password.png" width="320" align="right" alt="A saved password's page for maple-net: WPA2 or stronger, 2 learned access points, a masked password, the learned BSSIDs, and Show, Edit and Forget" title="One saved password">
+
+Selecting one opens its page, titled with the network name: **Profile** (`SSID #N`, when numbered), **Security** (**WPA2 or stronger**), **Access points** (`N learned`), **Password** (masked as `*`) and the learned BSSIDs, oldest first. Three buttons:
 
 - **Show** toggles the password between masked and plain text;
 - **Edit** opens the password editor; the learned access points are kept (**Password changed**). An empty password is not saved (**Empty password not saved; use Forget**). Unlike editing from Nearby, no check is started;
@@ -59,6 +65,8 @@ Selecting one opens its page: **Profile** (`SSID #N`, when numbered), **Security
 The list closes itself when the saved passwords change while it is open, for example after **Edit**, or when a check teaches a password a new access point; open it again to see the change. How passwords are chosen and learn access points is described in [Nearby](NEARBY.md#passwords) and [Characterization policy](../CHARACTERIZATION.md#saved-passwords).
 
 ## Checking & history
+
+<img src="../assets/screens/checking.png" width="320" align="right" alt="Checking & history page: Auto check on, Match distance 100 m, and the note on when a saved password is tried" title="Checking & history">
 
 **Checking & history** holds the characterization settings, persisted by the characterization service in the internal store:
 
@@ -69,7 +77,9 @@ The list closes itself when the saved passwords change while it is open, for exa
 
 ## Display & lists
 
-**Display & lists** opens a page of steppers; trackball left/right, the - and + buttons, or Enter change the focused one:
+<img src="../assets/screens/display.png" width="320" align="right" alt="Display & lists page: under DISPLAY, Brightness 40%, Dim after 15s and Screen off 30s steppers with arrow buttons; NEARBY LIST below" title="Display & lists">
+
+**Display & lists** opens a page of steppers in two groups, **DISPLAY** and **NEARBY LIST**; trackball left/right, the `<` and `>` buttons, or Enter (one step up) change the focused one:
 
 - **Brightness**: 10-100% in steps of 10 (default 100%);
 - **Dim after**: Never, 15 s, 30 s, 1, 2 or 5 min (default 1 min);

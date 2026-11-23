@@ -4,7 +4,9 @@
 
 ## Page
 
-The page shows the update state as a pill (**Not checked**, **Finding a network**, **Checking**, **Up to date**, **Update available**, **Downloading**, **Verifying**, **Verified - restarting**, **Restarting**, **Update failed**), a detail line (the running version, the available version, download progress in KB with a bar, the error name, or **Uses the best verified network in range**), and three buttons. The buttons are disabled while an operation runs.
+<img src="../assets/screens/updates.png" width="320" align="right" alt="Firmware updates page: Not checked, Running and the version, then Check for update, Install update (disabled) and Browse builds" title="Firmware updates before a check">
+
+The page shows the update state as a pill (**Not checked**, **Finding a network**, **Checking**, **Up to date**, **Update available**, **Downloading**, **Verifying**, **Verified - restarting**, **Restarting**, **Update failed**), a detail line (**Running** and the running version, the available version, download progress in KB with a bar, the error name, or **Uses the best verified network in range**), and three buttons: **Check for update**, **Install update** and **Browse builds**. The buttons are disabled while an operation runs; **Install update** is enabled only while the state is **Update available**.
 
 ## Stable update check
 

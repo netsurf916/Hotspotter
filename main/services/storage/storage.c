@@ -20,6 +20,7 @@
 #include "driver/sdspi_host.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "ff.h"
@@ -201,7 +202,13 @@ static esp_err_t storage_mount( bool a_log_failure, bool a_force_format )
     if( !storage_io_acquire( STORAGE_WAIT_FOREVER ) )
         return ESP_ERR_TIMEOUT;
     bool formatted = false;
+    /* Formatting a large card takes longer than the main-loop watchdog allows. */
+    const bool watched = ESP_OK == esp_task_wdt_status( NULL );
+    if( watched )
+        (void)esp_task_wdt_delete( NULL );
     const esp_err_t result = mount_encrypted( a_force_format, &formatted );
+    if( watched )
+        (void)esp_task_wdt_add( NULL );
     storage_io_release();
     last_mount_result = result;
     if( ESP_OK != result )

@@ -12,6 +12,8 @@ If the history journal is unavailable, the view reports **History unavailable** 
 
 ## List behavior
 
+<img src="../assets/screens/hotspots.png" width="320" align="right" alt="Hotspots list: filter field, 22 nets and 70 APs, maple-net (a Home, 1 m SW) above two open networks with their distances" title="The Hotspots list">
+
 The top line holds a filter field and the totals (`N nets • M APs`, where M counts identities). **BAD** follows when malformed journal lines were skipped while loading, and **SD!** (orange) while verified results wait in memory because the journal could not be written.
 
 Each row groups durable history by SSID and security mode and shows:
@@ -19,8 +21,8 @@ Each row groups durable history by SSID and security mode and shows:
 - a status dot for the best status in the group;
 - network name, with a `#N` suffix when the SSID/security group is split into several networks;
 - **CAM** when a check of any member found a camera-like gateway, security mode, the number of identities, the number of successful checks, and the age of the newest validation;
-- distance and direction to the nearest located member in that group when current GPS is available; and
-- a purple Home icon when the network is a Home.
+- distance and direction to the nearest located member in that group when current GPS is available, in yellow; and
+- for a Home network, a Home icon, with the distance after it in purple.
 
 A group is split only when BSSIDs that both have gateway/netmask or gateway MAC evidence disagree; missing evidence never splits a group. A BSSID without evidence joins the network whose evidence-bearing members are nearest by location, or the largest network when it has no location. The same rule drives Nearby grouping; see [Architecture](../ARCHITECTURE.md#logical-network).
 
@@ -31,6 +33,8 @@ Groups with known distance are sorted nearest-first; groups without one follow, 
 Typing a printable key in the view, with no page open, focuses the filter and starts it; the list keeps only networks whose name contains the text, ignoring case. Backspace deletes in the filter. With no match, the view reads **No match**. The digits `1`-`5` switch views while the filter is not focused, so a filter cannot start with a digit; once it is focused, digits are text. Tapping the field also focuses it.
 
 ## Network page
+
+<img src="../assets/screens/hotspot-network.png" width="320" align="right" alt="Hotspots network page: Internet verified, 6 access points, 271 successful checks, Nearest AP 1 m SW, and Home: remove" title="A Hotspots network page for a Home">
 
 Selecting a row opens a page for the group rather than synthesizing one representative hotspot. It shows **Internet verified** or **Joined, limited**, the name, security, access-point (identity) count and successful-check count, and the distance to the nearest AP.
 

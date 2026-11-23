@@ -587,6 +587,29 @@ static void checking_command( int a_argc, char *const a_argv[] )
                           characterization_service_busy() ? 1 : 0 );
 }
 
+static void display_command( int a_argc, char *const a_argv[] )
+{
+    display_idle_policy_t policy;
+    display_idle_get_policy( &policy );
+    for( int word = 1; word + 1 < a_argc; word += 2 )
+    {
+        const int value = atoi( a_argv[ word + 1 ] );
+        if( 0 == strcmp( a_argv[ word ], "brightness" ) )
+            policy.brightness_percent = (uint8_t)value;
+        else if( 0 == strcmp( a_argv[ word ], "dim" ) )
+            policy.dim_timeout_seconds = (uint16_t)value;
+        else if( 0 == strcmp( a_argv[ word ], "off" ) )
+            policy.off_timeout_seconds = (uint16_t)value;
+    }
+    if( a_argc > 1 )
+        serial_control_reply( "%s", esp_err_to_name( display_idle_set_policy( &policy ) ) );
+    display_idle_get_policy( &policy );
+    serial_control_reply( "brightness=%u dim_s=%u off_s=%u",
+                          policy.brightness_percent,
+                          policy.dim_timeout_seconds,
+                          policy.off_timeout_seconds );
+}
+
 static void reboot_command( int a_argc, char *const a_argv[] )
 {
     (void)a_argc;
@@ -620,6 +643,8 @@ void serial_commands_register( void )
         "check", "<ssid>: check the strongest AP of a network now", check_command );
     (void)serial_control_register( "reboot", "restart the device", reboot_command );
     (void)serial_control_register( "profiles", "saved passwords (no secrets)", profiles_command );
+    (void)serial_control_register(
+        "display", "[brightness <pct>] [dim <s>] [off <s>]: display timeouts", display_command );
     (void)serial_control_register( "checking",
                                    "[auto on|off] [match <m>]: automatic checks and Match distance",
                                    checking_command );

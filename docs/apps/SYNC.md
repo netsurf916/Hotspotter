@@ -4,8 +4,10 @@ Sync sends what Hotspotter recorded to an RFScoutWeb server and manages Home net
 
 ## Server card
 
+<img src="../assets/screens/sync.png" width="320" align="right" alt="Sync server card: RFScoutWeb Approved, null.link/rfscout/, device ID and token fingerprint, Done: 14 records, 1 capture, and Upload now" title="The Sync view after an upload">
+
 - **RFScoutWeb** with the enrollment state: **Approved** (green), **Pending** or **Busy** (yellow), **Revoked** or **Conflict** (red), **Not enrolled** (grey).
-- The server host.
+- The server address without `https://`, for example `null.link/rfscout/`.
 - The device ID (`hotspotter-` and the 12 hex digits of the base MAC) and **Token** with the token fingerprint `xxxx-xxxx-xxxx-xxxx`. The server shows the same fingerprint for a pending device; compare them before approving.
 - The current message, a progress bar while a run is active (capture progress while captures are sent), the counts (source being sent, records sent, records new to the server, captures sent of found), and **Last sync … ago • N records** or **Never synced**.
 
@@ -35,7 +37,9 @@ Every source resumes where the server last acknowledged it, so an interrupted ru
 
 ## What to send
 
-**What to send** turns sources on or off (all on by default; a source added by a firmware update starts on, even where the others were turned off):
+<img src="../assets/screens/what-to-send.png" width="320" align="right" alt="What to send: switches for Hotspots, Sightings, Track and Captures, each with a one-line description, all on" title="What to send">
+
+**What to send**, below the Home card, turns sources on or off (all on by default; a source added by a firmware update starts on, even where the others were turned off):
 
 | Source | Sends |
 | --- | --- |
@@ -50,7 +54,9 @@ A source turned off keeps its progress; turned on again, it sends everything rec
 
 ## Server address
 
-**Server** edits the RFScoutWeb endpoint, by default `https://null.link/rfscout/`. Only `https://` addresses are accepted; a missing trailing `/` is added. The address cannot change while a run is active. Each server keeps its own enrollment and its own upload progress on the card, so switching back and forth does not resend everything.
+<img src="../assets/screens/server.png" width="320" align="right" alt="RFScoutWeb server page: a one-line field holding https://null.link/rfscout/, a hint, and Clear and Save buttons" title="Editing the server address">
+
+**Server**, beside **What to send**, opens **RFScoutWeb server**, a one-line text page with the keyboard that edits the RFScoutWeb endpoint, by default `https://null.link/rfscout/`. **Clear** empties the field; Enter or **Save** saves it (**Server saved**), and Back leaves it unchanged. Only `https://` addresses are accepted (otherwise **Use an https:// address**); a missing trailing `/` is added. The address cannot change while a run is active. Each server keeps its own enrollment and its own upload progress on the card, so switching back and forth does not resend everything.
 
 ## Home networks
 
@@ -61,7 +67,9 @@ The **Home** card shows the Home state (**None set**, **Away**, **Here**, **Here
 - **Upload at Home** (default on): join and upload when a Home is reached.
 - **Battery floor** (Off, 10-90%, default 20%): an automatic upload waits while the battery is below this, unless the pack reads 4.15 V or more (charging or full).
 
-Selecting a Home shows its security, access points, gateway, gateway MAC and location, and offers **Remove Home**.
+<img src="../assets/screens/home.png" width="320" align="right" alt="Home page for maple-net: its recorded access points, a note that uploads start when one is heard and the gateway matches, and Remove Home" title="A Home's page">
+
+Selecting a Home shows its security, access-point count, gateway, gateway MAC and location, then the BSSIDs of its recorded access points and a note on how uploads start, and offers **Remove Home**.
 
 How a Home is detected:
 
@@ -83,3 +91,4 @@ The status bar shows a purple Home icon while a Home is present, yellow while th
 - An automatic upload that cannot start is retried, and logged, every second until it starts or the Home is left.
 - A manual upload needs a validated green network in range; it does not use a Home that is only yellow.
 - Homes are matched by SSID and security mode; renaming the network or changing its security needs a new Home.
+- Saving the server address while a run is active is refused with the same **Use an https:// address** toast as an invalid address.

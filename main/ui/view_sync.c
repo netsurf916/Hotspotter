@@ -68,8 +68,14 @@ static void endpoint_saved( const char *a_text, void *a_context )
 {
     (void)a_context;
     const esp_err_t result = upload_service_set_endpoint( a_text );
-    ui_toast( ESP_OK == result ? "Server saved" : "Use an https:// address",
-              ESP_OK == result ? UI_COLOR_GREEN : UI_COLOR_RED );
+    const char *message = "Server saved";
+    if( ESP_ERR_INVALID_ARG == result )
+        message = "Use an https:// address";
+    else if( ESP_OK != result && upload_service_active() )
+        message = "Stop the upload before changing the server";
+    else if( ESP_OK != result )
+        message = "Could not save the server";
+    ui_toast( message, ESP_OK == result ? UI_COLOR_GREEN : UI_COLOR_RED );
 }
 
 static void server_clicked( lv_event_t *a_event )
@@ -147,6 +153,7 @@ static void home_clicked( lv_event_t *a_event )
     if( NULL == body )
         return;
     lv_obj_t *card = ui_card( body );
+    ui_focusable( card );
     char text[ 40 ];
     ui_label_set( ui_kv_row( card, "Security" ), ui_auth_label( home->auth_mode ) );
     ui_label_setf( ui_kv_row( card, "Access points" ), "%u", (unsigned)home->bssid_count );

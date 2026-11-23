@@ -128,7 +128,7 @@ The card is encrypted, so these commands are the way to read it from a host. See
 | `upload sources [name on\|off]` | List each source as on or off, or set one: `hotspots` (or `history`), `sightings`, `track`, `captures`, `probes`, `logs` |
 | `upload endpoint [url]` | Show the RFScoutWeb endpoint, or set it (`https://` only; a trailing `/` is added). Refused while a run is active |
 | `upload id` | Device ID and token fingerprint, to compare with the pending entry on the server |
-| `upload preview <source> [count]` | Print the records the first 1-10 lines (default 3) of a record source (`hotspots`, `sightings`, `track`, `probes` or `logs`) would become, without the network and without moving any cursor. For `probes`, the first reports by name. Long records continue on lines that start with `+` |
+| `upload preview <source> [count]` | Print the records the first 1-10 lines (default 3) of a record source (`hotspots`, `sightings`, `track`, `lora`, `probes` or `logs`) would become, without the network and without moving any cursor. For `probes`, the first reports by name. Long records continue on lines that start with `+` |
 
 ```text
 >>> upload status

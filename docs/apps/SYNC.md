@@ -18,7 +18,7 @@ Sync sends what Hotspotter recorded to an RFScoutWeb server and manages Home net
 1. **Joining a network** (or **Joining Home** for an automatic run), then **Joining SSID**. A manual run uses the best validated green network in range; an automatic run joins the Home access point that was heard. Uploads join with the device's own MAC address, so a network that admits only known devices keeps working; checks use a random one (see [Characterization policy](../CHARACTERIZATION.md#characterization-sequence)).
 2. **Setting the clock**, when the device has no valid time: an SNTP request over the joined network.
 3. **Enrolling**: the device knocks on the server with its token.
-4. **Approved; preparing**, then each enabled source in turn: Hotspots, Sightings, Track, Probes, Captures (**Capture 2/5 40%**), Logs.
+4. **Approved; preparing**, then each enabled source in turn: Hotspots, Sightings, Track, LoRa, Probes, Captures (**Capture 2/5 40%**), Logs.
 5. **Up to date**, **Done: N records** or **Done: N records, M captures**.
 
 The first run with a new server ends with **Waiting for approval - fingerprint …**. Approve the device on the server, then run **Upload now** again; the device does not poll for the approval.
@@ -49,6 +49,7 @@ Every source resumes where the server last acknowledged it, so an interrupted ru
 | Captures | PCAPNG segments, sent whole once closed. A run first closes the open segment, so everything recorded so far is sent |
 | Probes | Gateway camera-hint reports (the response headers as received), one record per report |
 | Logs | The device's own JSON logs, sent last because they are the largest |
+| LoRa | Every packet in the [LoRa](LORA.md#journal) journal, as `lora_packet` records for RFScoutWeb's LoRa map layer |
 
 A source turned off keeps its progress; turned on again, it sends everything recorded since. A change applies to the next run. Saved passwords never leave the device. The upload token is sent only to the configured server, as the device's credential.
 

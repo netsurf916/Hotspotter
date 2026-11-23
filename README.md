@@ -75,7 +75,7 @@ See [Characterization policy](docs/CHARACTERIZATION.md) for the domain contract.
 
 - **Packet capture.** Every management, data and control frame the radio hears during passive scans is written to size-capped PCAPNG segments with Radiotap headers and a Kismet GPS option per packet, the layout RFScout Wardriving uses. Capture pauses while the station is joined to a network, and optionally at Home. See [Capture](docs/apps/CAPTURE.md).
 - **Journals.** A GPS breadcrumb track (one file per day, sampled faster as speed rises; the oldest days are deleted while the card has less than 256 MB free) and a sightings journal of eligible access points (a new sample after 50 m of movement).
-- **LoRa journal.** Every LoRa packet heard, with the observer's position, signal and what could be decoded (never text message contents), in `/sdcard/lora`. See [LoRa](docs/apps/LORA.md).
+- **LoRa journal.** Every LoRa packet heard, with the observer's position, signal and what could be decoded (never text message contents), in `/sdcard/lora`, uploaded with the rest. See [LoRa](docs/apps/LORA.md).
 - **RFScoutWeb sync.** A knock-and-approve enrollment identified by a token fingerprint, then schema 3 records from the history, sightings, track, gateway probe reports and logs, and closed capture segments confirmed by SHA-256. Every source resumes from its own cursor on the card. Failed attempts are retried, up to 8 attempts. See [Sync](docs/apps/SYNC.md).
 - **Home networks.** A network marked as Home is detected from its access points (or its name within 300 m by GPS); on each arrival Hotspotter joins it with the device's own MAC address, checks that the gateway matches, and uploads once, unless an upload already succeeded during the visit.
 

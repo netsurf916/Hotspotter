@@ -212,7 +212,7 @@ Two journals record where things were, for RFScoutWeb, besides the Hotspots hist
 - **Radio task.** A task owns the radio (priority 6, 4 KiB stack).
   - It builds the plan's list of targets: Meshtastic preset slots come from the djb2 hash of the preset name, as Meshtastic computes them; LoRaWAN is US915 sub-band 2 at SF7-SF10.
   - It receives continuously, woken by the DIO1 interrupt (RX done, CRC or header error) or every 50 ms. It hops when a target's dwell ends, unless a preamble or header was just detected, for at most 1.5 s.
-  - It samples the noise once a second between packets. The latched detect flags are cleared after 12 s so that a false preamble cannot freeze the reading.
+  - It samples the noise once a second between packets. The preamble and header detect flags latch, and noise raises a false preamble every second or so, so they are cleared as soon as they are seen: sampling and hopping wait only while a detection is less than 1.5 s old.
   - Each packet is copied into PSRAM and queued (16 deep) to the main task. Band scans (104 slots) run in this task on request.
 - **Main task.** `lora_service_poll()` decodes queued packets with `lora_decode.c`, a pure decoder:
   - the Meshtastic header, plus AES-128-CTR with the public default key for packets whose channel hash matches the preset's default channel, then a small protobuf reader for Data, User, Position and Telemetry;
@@ -418,7 +418,7 @@ Visibility is a semantic signal supplied by presentation/navigation state, not a
 1. **Network.** The run requests the upload client from the connectivity service (a named BSSID for a Home run, the best verified network otherwise). It fails the attempt after 3 s without any candidate in range or 45 s without a connection.
 2. **Home check.** An automatic run verifies the joined network against the Home's recorded gateway evidence (see below). A mismatch ends the run as **Not this Home**, with no retry.
 3. **Clock.** With no valid clock, the run starts an SNTP sync against `pool.ntp.org` and waits up to 20 s. Records and receipts need real time.
-4. **Worker.** Enrolls, then sends each enabled source in this order: Hotspots, Sightings, Track, Probes, Captures, Logs. Record batches share one kept TLS connection; each capture goes on a fresh one. The first failure ends the attempt; the next attempt resumes from the cursors.
+4. **Worker.** Enrolls, then sends each enabled source in this order: Hotspots, Sightings, Track, LoRa, Probes, Captures, Logs. Record batches share one kept TLS connection; each capture goes on a fresh one. The first failure ends the attempt; the next attempt resumes from the cursors.
 5. **Outcome.** Done, a retry, or a final failure. A lost connection (8 s without it) abandons the attempt. Failed attempts are retried after 15, 30, 60, then 120 s, up to 8 attempts in all. Revoked and conflict answers end the run without retry.
 
 The source set and endpoint are fixed when a run starts; changes apply to the next run. The source choice persists as `upload/sources` (version 2: a mask plus the set of sources it knew, so a source added by later firmware starts on; a version 1 mask, from before Probes, is converted with Probes on). HTTP requests time out after 15 s idle (180 s while the server parses a capture), the connect and TLS handshake after 8 s, and every blocking read is sliced to 1 s so **Stop** reaches the worker promptly.
@@ -444,9 +444,10 @@ Record sources are JSON Lines files. Each line is translated by `upload_record.c
 | Hotspots | `/sdcard/hotspots/history/hotspots-NNNNNNNN.jsonl` | `hotspot_` plus the line's own type: `hotspot_characterization`, `hotspot_location`, `hotspot_summary` (positioned at the center of its bounds); the line itself is `raw`, in RFScout's record shape |
 | Sightings | `/sdcard/sightings/sightings-NNNNNNNN.jsonl` | `hotspot_observation`; the line itself is `raw` |
 | Track | `/sdcard/breadcrumbs/breadcrumbs-YYYY-MM-DD.jsonl` | `breadcrumb`; lines without a position are skipped |
+| LoRa | `/sdcard/lora/lora-NNNNNNNN.jsonl` | `lora_packet`; lines of any other type are skipped |
 | Logs | `/sdcard/logs/hotspotter-NN.log`, ordered by the sequence on each file's first line | `log` |
 
-`seq` is `epoch << 51 | tag << 48 | (file key & 0xFFFF) << 32 | line`, so the server can discard duplicates. The tags are 1 Hotspots, 2 Sightings, 3 Track, 4 Logs and 5 Probes. Integer fields are written as integer literals. A line longer than the 8 KiB read buffer, or one that is not a JSON object, is skipped; a line that fails to parse is skipped only when internal memory is not low, because cJSON cannot tell a malformed line from a failed allocation. Each stream stops at the size its newest file had when the stream began, so lines appended during the run, including the run's own log lines, wait for the next run.
+`seq` is `epoch << 51 | tag << 48 | (file key & 0xFFFF) << 32 | line`, so the server can discard duplicates. The tags are 1 Hotspots, 2 Sightings, 3 Track, 4 Logs, 5 Probes and 6 LoRa. Integer fields are written as integer literals. A line longer than the 8 KiB read buffer, or one that is not a JSON object, is skipped; a line that fails to parse is skipped only when internal memory is not low, because cJSON cannot tell a malformed line from a failed allocation. Each stream stops at the size its newest file had when the stream began, so lines appended during the run, including the run's own log lines, wait for the next run.
 
 ### Captures
 

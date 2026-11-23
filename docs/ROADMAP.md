@@ -154,7 +154,7 @@ README, Architecture, Characterization, Serial control, and `docs/apps/` describ
 - [x] Node list, node page, recent packets, noise floor, packets-per-minute chart and a 902-928 MHz band scan.
 - [x] Journal of every packet with the observer's position in `/sdcard/lora`.
 - [x] RFScoutWeb accepts `lora_packet` records and shows a LoRa map layer.
-- [ ] Upload the LoRa journal as `lora_packet` records (seq tag 6), with a LoRa source toggle.
+- [x] Upload the LoRa journal as `lora_packet` records (seq tag 6), with a LoRa source toggle.
 - [ ] Validate reception on the air with real Meshtastic and LoRaWAN traffic (so far tested with injected packets and band scans only).
 - [ ] Keep the node list across restarts.
 - [ ] Custom Meshtastic channel names, keys and frequency slots; other regions' bands.

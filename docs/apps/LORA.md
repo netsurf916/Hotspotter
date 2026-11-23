@@ -94,7 +94,7 @@ With **Keep on SD card** on, every packet is appended to `/sdcard/lora/lora-NNNN
 - **LoRaWAN:** the frame fields.
 - **Neither:** the first 64 payload bytes in hex.
 
-RFScoutWeb accepts these lines as `lora_packet` records and shows heard nodes on its LoRa map layer. Uploading them from Hotspotter is not implemented yet (see [Roadmap](../ROADMAP.md)).
+[Sync](SYNC.md) uploads these lines as `lora_packet` records (the **LoRa** source under **What to send**, on by default), and RFScoutWeb shows the heard nodes on its LoRa map layer. Turning **Keep on SD card** off means nothing is uploaded.
 
 ## Limitations
 

@@ -48,7 +48,7 @@
 #define LORA_MAX_SEGMENTS 64U
 #define LORA_NOISE_US 1000000LL
 #define LORA_HOLD_US 1500000LL
-#define LORA_STALE_DETECT_US 12000000LL /* longer than any Meshtastic packet */
+#define LORA_DETECT_US 1500000LL /* a detection this recent may still be a packet arriving */
 #define LORA_RETRY_US 10000000LL
 #define LORA_FIX_FRESH_MS 5000U
 #define LORA_MESH_PREAMBLE 16U
@@ -134,7 +134,7 @@ static int64_t dwell_until_us;
 static int64_t hold_since_us;
 static int64_t noise_at_us;
 static int32_t noise_sum;
-static int64_t detect_since_us;
+static int64_t detected_us; /* when a preamble or header was last seen, or 0 */
 
 /* Sweep: requested by the main task, run and published by the radio task under lock. */
 static bool sweep_requested;
@@ -260,7 +260,7 @@ static esp_err_t tune( size_t a_index )
     hold_since_us = 0;
     noise_at_us = now + LORA_NOISE_US;
     noise_sum = 0;
-    detect_since_us = 0;
+    detected_us = 0;
     portENTER_CRITICAL( &lock );
     status.target = target->name;
     status.frequency_hz = target->frequency_hz;
@@ -339,32 +339,41 @@ static void service_irq( void )
     if( 0U != ( flags & ( SX1262_IRQ_RX_DONE | SX1262_IRQ_CRC_ERROR | SX1262_IRQ_HEADER_ERROR ) ) )
     {
         hold_since_us = 0;
-        detect_since_us = 0;
+        detected_us = 0;
     }
+}
+
+/**
+ * @brief Whether a packet may be arriving: a preamble or header was detected recently.
+ * @details The detect flags latch, and in plain noise the radio raises a false preamble every
+ *          second or so. They are cleared as soon as they are seen and remembered as a time, so
+ *          one false detection holds things up for LORA_DETECT_US rather than until the next
+ *          packet.
+ */
+static bool detecting( int64_t a_now )
+{
+    uint16_t flags = 0U;
+    if( ESP_OK != sx1262_peek_irq( &flags ) )
+        return true;
+    if( 0U != ( flags & ( SX1262_IRQ_PREAMBLE | SX1262_IRQ_HEADER_VALID ) ) )
+    {
+        (void)sx1262_clear_irq( SX1262_IRQ_PREAMBLE | SX1262_IRQ_HEADER_VALID );
+        detected_us = a_now;
+    }
+    return 0 != detected_us && a_now - detected_us < LORA_DETECT_US;
 }
 
 static void sample_noise( int64_t a_now )
 {
     if( a_now < noise_at_us )
         return;
-    noise_at_us = a_now + LORA_NOISE_US;
-    uint16_t flags = 0U;
-    if( ESP_OK != sx1262_peek_irq( &flags ) )
-        return;
-    /* Never sample on top of a packet being received. The detect flags latch, so a false
-       preamble that never became a packet is cleared once no packet could still be running. */
-    if( 0U != ( flags & ( SX1262_IRQ_PREAMBLE | SX1262_IRQ_HEADER_VALID ) ) )
+    /* Never sample on top of a packet being received; try again shortly. */
+    if( detecting( a_now ) )
     {
-        if( 0 == detect_since_us )
-            detect_since_us = a_now;
-        else if( a_now - detect_since_us > LORA_STALE_DETECT_US )
-        {
-            (void)sx1262_clear_irq( SX1262_IRQ_PREAMBLE | SX1262_IRQ_HEADER_VALID );
-            detect_since_us = 0;
-        }
+        noise_at_us = a_now + LORA_NOISE_US / 4;
         return;
     }
-    detect_since_us = 0;
+    noise_at_us = a_now + LORA_NOISE_US;
     int16_t dbm = 0;
     if( ESP_OK != sx1262_instant_rssi( &dbm ) || dbm >= 0 )
         return;
@@ -379,9 +388,7 @@ static void hop( int64_t a_now )
 {
     if( plan_count < 2U || 0 == dwell_until_us || a_now < dwell_until_us )
         return;
-    uint16_t flags = 0U;
-    if( ESP_OK == sx1262_peek_irq( &flags ) &&
-        0U != ( flags & ( SX1262_IRQ_PREAMBLE | SX1262_IRQ_HEADER_VALID ) ) )
+    if( detecting( a_now ) )
     {
         /* A packet is arriving: stay for it, but not forever on a false preamble. */
         if( 0 == hold_since_us )

@@ -33,6 +33,7 @@ typedef enum
     UPLOAD_RECORD_TAG_TRACK = 3,
     UPLOAD_RECORD_TAG_LOGS = 4,
     UPLOAD_RECORD_TAG_PROBES = 5,
+    UPLOAD_RECORD_TAG_LORA = 6,
 } upload_record_tag_t;
 
 /** How a line is translated. */
@@ -42,6 +43,7 @@ typedef enum
     UPLOAD_RECORD_KIND_SIGHTING,    /**< Sightings segment line. */
     UPLOAD_RECORD_KIND_BREADCRUMB,  /**< Daily breadcrumb file line. */
     UPLOAD_RECORD_KIND_LOG,         /**< Device log line. */
+    UPLOAD_RECORD_KIND_LORA,        /**< LoRa journal line: "lora_packet". */
 } upload_record_kind_t;
 
 typedef enum
@@ -92,6 +94,9 @@ bool upload_record_history_key( const char *a_name, uint32_t *a_key );
 
 /** @brief "sightings-NNNNNNNN.jsonl" (8 decimal digits) to its segment number. */
 bool upload_record_sightings_key( const char *a_name, uint32_t *a_key );
+
+/** @brief "lora-NNNNNNNN.jsonl" (8 decimal digits) to its LoRa journal segment number. */
+bool upload_record_lora_key( const char *a_name, uint32_t *a_key );
 
 /** @brief "breadcrumbs-YYYY-MM-DD.jsonl" to days since 1970-01-01. */
 bool upload_record_breadcrumbs_key( const char *a_name, uint32_t *a_key );

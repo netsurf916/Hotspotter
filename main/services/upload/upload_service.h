@@ -29,6 +29,7 @@ typedef enum
     UPLOAD_SOURCE_CAPTURES,    /**< Closed PCAPNG segments. */
     UPLOAD_SOURCE_PROBES,      /**< Gateway probe reports, one file each. */
     UPLOAD_SOURCE_LOGS,        /**< The device's own JSON logs. */
+    UPLOAD_SOURCE_LORA,        /**< LoRa scanner journal segments. */
     UPLOAD_SOURCE_COUNT
 } upload_source_t;
 

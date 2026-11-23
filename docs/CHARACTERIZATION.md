@@ -75,12 +75,14 @@ Each characterization attempt performs:
 
 Each attempt, automatic or manual, is bounded by workflow timeouts rather than by the scheduling budget:
 
-- **15 seconds** for association plus DHCP, measured from the start of the attempt (time spent while another connectivity client such as Updates holds the radio is not counted); reaching it ends the attempt as an association failure; and
+- **15 seconds** for association plus DHCP, measured from the start of the attempt (time spent while another connectivity client, a firmware update or an upload, holds the radio is not counted); reaching it ends the attempt as an association failure; and
 - **10 seconds** for the HTTPS viability request once DHCP has completed.
 
 Each finished attempt writes one diagnostic log line with the BSSID and its outcome (green, yellow with the HTTPS error/status, or the failure reason); SSIDs, credentials, and addresses are not logged.
 
 The sequence is intentionally bounded. Hotspotter does not enumerate LAN hosts, scan subnets, probe arbitrary local devices, or walk unrelated services.
+
+The Wi-Fi sniffer is off while the station associates and stays joined, so background packet capture pauses for the length of every attempt and resumes with the next passive scan (see [Architecture](ARCHITECTURE.md#packet-capture)).
 
 ## Status derivation
 
@@ -114,7 +116,12 @@ This leave/return transition is the current automatic freshness mechanism.
 
 ## Manual recharacterization
 
-**RECHECK** on the BSSID detail screen submits an explicit characterization request for that currently observed eligible BSSID.
+Two controls submit an explicit characterization request:
+
+- **Check** on a Nearby network page targets the network's current representative BSSID; and
+- **Recheck this access point** on an access-point page targets that BSSID, and is offered only while it is currently observed and eligible.
+
+Saving a password also requests a manual check of the network's representative BSSID. The `check` serial command requests one for the strongest currently observed BSSID of an SSID.
 
 A manual request:
 
@@ -154,13 +161,17 @@ A material SSID/security/network-configuration change resets validated status, v
 
 Gateway/netmask and gateway MAC also serve as network-identity evidence. The `characterization_grouping` helper splits one SSID/security group into separate networks only when BSSIDs that both have a piece of evidence disagree on it; absent evidence never splits a group. See [Architecture](ARCHITECTURE.md#logical-network) for placement of BSSIDs without evidence.
 
-Failed-attempt summaries, broad passive first/last-seen statistics, and observation-session diagnostics are not currently persisted.
+Failed-attempt summaries, broad passive first/last-seen statistics, and observation-session diagnostics are not currently persisted in the history journal.
+
+## Sightings
+
+Every observation of an eligible AP with a known SSID is also offered to the sightings journal, whether or not the AP was ever characterized. The journal keeps the first observation of each BSSID and later ones only after the device moved 50 m with a fresh GPS fix. It exists for RFScoutWeb's map, is written separately from the characterization history, and has no effect on eligibility, scheduling, status, or rehydration. See [Architecture](ARCHITECTURE.md#sd-journals).
 
 ## Shared connectivity interaction
 
 Characterization consumes the shared connectivity service rather than owning the Wi-Fi station directly.
 
-The connectivity service arbitrates product consumers. Foreground Updates work can take priority over background characterization without changing characterization truth. While Update is actively connecting or connected, characterization yields new scan/association work; if Update has no usable candidate, passive scanning continues so a future green candidate can still be discovered. Active characterization waits/resumes through the shared ownership path.
+The connectivity service arbitrates product consumers. An RFScoutWeb upload, then a firmware update, take priority over characterization without changing characterization truth. While either is actively connecting or connected, characterization yields new scan/association work; if it has no usable candidate, passive scanning continues so a future green candidate can still be discovered. Active characterization waits/resumes through the shared ownership path. The activity of a preempted attempt shows as **Paused** while an update holds the radio, and as **Joining** while an upload does.
 
 Networks explicitly added by the user are exposed as such so connectivity selection can prefer them where otherwise suitable.
 

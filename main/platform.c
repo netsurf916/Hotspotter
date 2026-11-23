@@ -8,14 +8,18 @@
 #include "bsp/bsp.h"
 #include "bsp/i2c.h"
 #include "bsp/spi.h"
+#include "services/capture/capture_service.h"
 #include "services/characterization/characterization_service.h"
+#include "services/characterization/sightings.h"
 #include "services/connectivity/connectivity_service.h"
 #include "services/display/display.h"
 #include "services/display/display_idle.h"
 #include "services/gps/gps.h"
+#include "services/home/home_service.h"
 #include "services/input/gesture.h"
 #include "services/input/input.h"
 #include "services/input/touch.h"
+#include "services/location/breadcrumbs.h"
 #include "services/memory/memory.h"
 #include "services/power/battery.h"
 #include "services/profile/profile_service.h"
@@ -24,6 +28,7 @@
 #include "services/storage/storage.h"
 #include "services/time/time_service.h"
 #include "services/update/update_service.h"
+#include "services/upload/upload_service.h"
 #include "services/wireless/wifi_service.h"
 #include "core/event.h"
 #include "esp_log.h"
@@ -112,6 +117,12 @@ esp_err_t platform_init( void )
     ESP_ERROR_CHECK( characterization_service_init() );
     ESP_ERROR_CHECK( connectivity_service_init() );
     ESP_ERROR_CHECK( update_service_init() );
+    optional_service( "sightings", sightings_init() );
+    optional_service( "breadcrumbs", breadcrumbs_init() );
+    optional_service( "capture", capture_service_init() );
+    wifi_service_set_frame_sink( capture_service_frame );
+    optional_service( "upload", upload_service_init() );
+    optional_service( "home", home_service_init() );
     return ESP_OK;
 }
 
@@ -129,4 +140,9 @@ void platform_poll( void )
     characterization_service_poll();
     connectivity_service_poll();
     update_service_poll();
+    sightings_poll();
+    breadcrumbs_poll();
+    capture_service_poll();
+    home_service_poll();
+    upload_service_poll();
 }

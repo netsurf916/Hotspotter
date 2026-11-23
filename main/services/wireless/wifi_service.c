@@ -41,6 +41,7 @@ static bool initialized;
 static bool disconnect_requested;
 static bool sniffer_enabled;
 static esp_netif_t *station_netif;
+static volatile wifi_service_frame_sink_t frame_sink;
 
 /*
  * Hidden-SSID identity capture uses promiscuous management-frame reception during passive
@@ -141,7 +142,12 @@ static void record_hidden_identity( const hidden_identity_t *a_identity )
 
 static void promiscuous_rx( void *a_buffer, wifi_promiscuous_pkt_type_t a_type )
 {
-    if( WIFI_PKT_MGMT != a_type || NULL == a_buffer )
+    if( NULL == a_buffer )
+        return;
+    const wifi_service_frame_sink_t sink = frame_sink;
+    if( NULL != sink )
+        sink( a_buffer, (int)a_type );
+    if( WIFI_PKT_MGMT != a_type )
         return;
 
     const wifi_promiscuous_pkt_t *packet = a_buffer;
@@ -369,9 +375,15 @@ esp_err_t wifi_service_init( void )
     }
 
     const wifi_promiscuous_filter_t promiscuous_filter = {
-        .filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT,
+        .filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA |
+                       WIFI_PROMIS_FILTER_MASK_CTRL,
     };
     if( ESP_OK != ( result = esp_wifi_set_promiscuous_filter( &promiscuous_filter ) ) )
+        return result;
+    const wifi_promiscuous_filter_t control_filter = {
+        .filter_mask = WIFI_PROMIS_CTRL_FILTER_MASK_ALL,
+    };
+    if( ESP_OK != ( result = esp_wifi_set_promiscuous_ctrl_filter( &control_filter ) ) )
         return result;
     if( ESP_OK != ( result = esp_wifi_set_promiscuous_rx_cb( promiscuous_rx ) ) )
         return result;
@@ -575,4 +587,9 @@ bool wifi_service_scan_active( void )
     hotspotter_wifi_status_t snapshot;
     wifi_service_status( &snapshot );
     return HOTSPOTTER_WIFI_SCANNING == snapshot.state;
+}
+
+void wifi_service_set_frame_sink( wifi_service_frame_sink_t a_sink )
+{
+    frame_sink = a_sink;
 }

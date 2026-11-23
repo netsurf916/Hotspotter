@@ -4,8 +4,11 @@
     SPDX-License-Identifier: MIT
 */
 
-#include "app/hotspotter_ui.h"
 #include "firmware_identity.h"
+#include "serial_commands.h"
+#include "services/control/serial_control.h"
+#include "ui/lvgl_port.h"
+#include "ui/ui_shell.h"
 #include "ota_boot.h"
 #include "platform.h"
 
@@ -14,6 +17,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "hotspotter";
 
@@ -57,8 +61,14 @@ void app_main( void )
 
     log_running_firmware();
 
+#if CONFIG_HOTSPOTTER_SERIAL_CONTROL
+    /* First, so services can register their commands as they start. */
+    if( ESP_OK == serial_control_init() )
+        serial_commands_register();
+#endif
     ESP_ERROR_CHECK( platform_init() );
-    ESP_ERROR_CHECK( hotspotter_ui_init() );
+    ESP_ERROR_CHECK( lvgl_port_init() );
+    ESP_ERROR_CHECK( ui_shell_init() );
 
     /*
      * The initial platform baseline treats display/input/Wi-Fi bring-up as the
@@ -70,8 +80,12 @@ void app_main( void )
     for( ;; )
     {
         platform_poll();
-        hotspotter_ui_poll();
+#if CONFIG_HOTSPOTTER_SERIAL_CONTROL
+        serial_control_poll();
+#endif
+        ui_shell_poll();
+        lvgl_port_poll();
 
-        vTaskDelay( pdMS_TO_TICKS( 10U ) );
+        vTaskDelay( pdMS_TO_TICKS( 5U ) );
     }
 }

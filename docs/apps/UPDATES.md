@@ -1,18 +1,22 @@
-# Updates
+# Firmware updates
 
-Updates is Hotspotter's firmware-update surface. Shared connectivity, memory, OTA, and rollback contracts are defined in [Architecture](../ARCHITECTURE.md); release publication is documented in [Firmware releases](../operations/RELEASING.md). Future OTA hardening belongs in [Roadmap](../ROADMAP.md).
+**Firmware updates** is Hotspotter's firmware-update page, opened from [System](SYSTEM.md). Shared connectivity, memory, OTA, and rollback contracts are defined in [Architecture](../ARCHITECTURE.md); release publication is documented in [Firmware releases](../operations/RELEASING.md). Future OTA hardening belongs in [Roadmap](../ROADMAP.md).
+
+## Page
+
+The page shows the update state as a pill (**Not checked**, **Finding a network**, **Checking**, **Up to date**, **Update available**, **Downloading**, **Verifying**, **Verified - restarting**, **Restarting**, **Update failed**), a detail line (the running version, the available version, download progress in KB with a bar, the error name, or **Uses the best verified network in range**), and three buttons. The buttons are disabled while an operation runs.
 
 ## Stable update check
 
-**CHECK** requests foreground connectivity through the shared connectivity service, selects the best currently visible validated green network, downloads the Pages OTA catalog over certificate-validated HTTPS, and evaluates compatible published non-prerelease releases using semantic-version ordering.
+**Check for update** requests connectivity through the shared connectivity service, which selects the best currently visible validated green network, downloads the Pages OTA catalog over certificate-validated HTTPS, and evaluates compatible published non-prerelease releases using semantic-version ordering.
 
-While Update is associating or connected, characterization yields new scan/association work so the selected network can hold the station radio. If no suitable validated network is currently available, passive scanning continues so a usable candidate can still be discovered.
+While the update holds the radio, characterization yields new scan/association work and packet capture pauses. An upload has priority over an update. If no suitable validated network is currently available, passive scanning continues so a usable candidate can still be discovered.
 
-The screen reports the current embedded version and update state. When a newer stable release is selected, **INSTALL** installs that exact stable candidate.
+When a newer stable release is selected, the System view shows its version beside **Firmware updates**, and **Install update** installs that exact stable candidate.
 
 ## Build browser
 
-**BUILDS** exposes compatible entries retained in the current device catalog, including:
+**Browse builds** opens the list of compatible entries retained in the device catalog, fetching the catalog first when it has not been fetched yet:
 
 - current main candidate;
 - open pull-request candidates;
@@ -20,7 +24,7 @@ The screen reports the current embedded version and update state. When a newer s
 - prereleases; and
 - published releases.
 
-The list identifies the source and version. Build detail shows source, version, label, and commit before explicit installation.
+Each row shows the version and its source (**main**, **PR #N**, **draft**, **prerelease** or **release**). Selecting one shows source, version, label, and commit, with **Install this build**.
 
 Candidate identifiers are not treated as semantic versions for the normal stable-update decision.
 
@@ -28,11 +32,11 @@ Candidate identifiers are not treated as semantic versions for the normal stable
 
 Firmware acquisition streams the application image into the inactive ESP-IDF OTA slot. Before boot selection, the installer checks expected size, transfer SHA-256, embedded application metadata/project identity, and a SHA-256 readback of the flashed bytes.
 
-After those checks pass and the inactive slot is committed as the next boot target, the Updates screen explicitly shows **UPDATE VALIDATED** with a flash-verification success message before reboot begins. The validated state remains visible briefly, followed by a short **REBOOTING** state, so a successful OTA does not appear to end with an incomplete write or unexpected reset.
+After those checks pass and the inactive slot is committed as the next boot target, the page shows **Verified - restarting** briefly, then **Restarting**, so a successful OTA does not appear to end with an incomplete write or unexpected reset.
 
-The new image remains pending after reboot until mandatory Hotspotter startup initialization and UI initialization complete and the firmware confirms the image. ESP-IDF application rollback is enabled; reset/crash/power loss before confirmation causes rollback to the prior valid slot.
+The new image remains pending after reboot until mandatory Hotspotter startup initialization, the LVGL port and the UI shell complete and the firmware confirms the image. ESP-IDF application rollback is enabled; reset/crash/power loss before confirmation causes rollback to the prior valid slot.
 
-Leaving the Updates tab before commit cancels the active acquisition/install path and releases update connectivity ownership.
+Leaving the page does not cancel a check or an install; it continues in the background, and its state is shown again when the page reopens.
 
 ## Memory behavior
 
@@ -40,6 +44,7 @@ The downloaded catalog acquisition buffer grows in managed PSRAM. The update ser
 
 ## Current limitations
 
+- There is no cancel control; an install can only be interrupted by a reset, which leaves the current slot bootable.
 - Hardware validation remains required for successful OTA, cancellation, interrupted transfer, verification failure, and rollback fault paths.
 - The project baseline does not enable ESP32-S3 Secure Boot or signed-app enforcement. HTTPS plus catalog/image SHA-256 protects transport/image integrity relative to the published catalog, but the device does not independently authenticate firmware against an embedded signing key.
 - Flash encryption is not enabled by the project baseline.

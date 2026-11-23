@@ -30,3 +30,10 @@ void display_idle_get_policy( display_idle_policy_t *a_policy );
 esp_err_t display_idle_set_inhibited( bool a_inhibited );
 bool display_idle_inhibited( void );
 display_idle_state_t display_idle_state( void );
+
+/**
+ * @brief Count of wakes caused by user activity.
+ * @details A touch that wakes the screen must not also act on the UI; the UI compares this
+ *          count across polls and ignores a press that began across a wake.
+ */
+uint32_t display_idle_wake_count( void );

@@ -15,6 +15,9 @@
 
 static connectivity_status_t status;
 static bool update_requested;
+static bool upload_requested;
+static bool upload_target_valid;
+static uint8_t upload_bssid[ 6 ];
 static bool characterization_requested;
 static bool update_visible;
 static bool characterization_visible;
@@ -32,6 +35,10 @@ static int client_priority( connectivity_client_t a_client )
             priority = 20;
             if( update_visible )
                 priority += 100;
+            break;
+        case CONNECTIVITY_CLIENT_UPLOAD:
+            /* An upload is an explicit or Home-triggered action and holds the radio. */
+            priority = 300;
             break;
         case CONNECTIVITY_CLIENT_CHARACTERIZATION:
             priority = 10;
@@ -55,6 +62,9 @@ static connectivity_client_t requested_client( void )
     if( update_requested &&
         client_priority( CONNECTIVITY_CLIENT_UPDATE ) > client_priority( selected ) )
         selected = CONNECTIVITY_CLIENT_UPDATE;
+    if( upload_requested &&
+        client_priority( CONNECTIVITY_CLIENT_UPLOAD ) > client_priority( selected ) )
+        selected = CONNECTIVITY_CLIENT_UPLOAD;
     return selected;
 }
 
@@ -218,6 +228,8 @@ void connectivity_service_poll( void )
         if( characterization_target_valid )
             target = characterization_service_access_point_find( characterization_bssid );
     }
+    else if( CONNECTIVITY_CLIENT_UPLOAD == client && upload_target_valid )
+        target = characterization_service_access_point_find( upload_bssid );
     else
         target = select_internet_candidate();
 
@@ -239,6 +251,11 @@ esp_err_t connectivity_service_request( connectivity_client_t a_client )
         update_requested = true;
     else if( CONNECTIVITY_CLIENT_CHARACTERIZATION == a_client )
         characterization_requested = true;
+    else if( CONNECTIVITY_CLIENT_UPLOAD == a_client )
+    {
+        upload_requested = true;
+        upload_target_valid = false;
+    }
     else
         return ESP_ERR_INVALID_ARG;
 
@@ -250,7 +267,18 @@ esp_err_t connectivity_service_request( connectivity_client_t a_client )
 esp_err_t connectivity_service_request_target( connectivity_client_t a_client,
                                                const uint8_t a_bssid[ 6 ] )
 {
-    if( CONNECTIVITY_CLIENT_CHARACTERIZATION != a_client || NULL == a_bssid )
+    if( NULL == a_bssid )
+        return ESP_ERR_INVALID_ARG;
+    if( CONNECTIVITY_CLIENT_UPLOAD == a_client )
+    {
+        memcpy( upload_bssid, a_bssid, sizeof( upload_bssid ) );
+        upload_target_valid = true;
+        upload_requested = true;
+        reset_association_attempt();
+        connectivity_service_poll();
+        return ESP_OK;
+    }
+    if( CONNECTIVITY_CLIENT_CHARACTERIZATION != a_client )
         return ESP_ERR_INVALID_ARG;
 
     memcpy( characterization_bssid, a_bssid, sizeof( characterization_bssid ) );
@@ -275,6 +303,12 @@ void connectivity_service_release( connectivity_client_t a_client )
 {
     if( CONNECTIVITY_CLIENT_UPDATE == a_client )
         update_requested = false;
+    else if( CONNECTIVITY_CLIENT_UPLOAD == a_client )
+    {
+        upload_requested = false;
+        upload_target_valid = false;
+        memset( upload_bssid, 0, sizeof( upload_bssid ) );
+    }
     else if( CONNECTIVITY_CLIENT_CHARACTERIZATION == a_client )
     {
         characterization_requested = false;

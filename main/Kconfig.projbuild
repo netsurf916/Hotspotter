@@ -1,0 +1,12 @@
+menu "Hotspotter"
+
+config HOTSPOTTER_SERIAL_CONTROL
+    bool "Serial control over USB Serial/JTAG"
+    default y
+    help
+        Accept line commands on the USB Serial/JTAG port to inspect and drive a connected
+        device for testing: switch views, inject touch, trackball and keyboard input, capture
+        the screen and run registered commands. Anyone with the USB cable can already flash
+        the device, so this adds no remote access.
+
+endmenu

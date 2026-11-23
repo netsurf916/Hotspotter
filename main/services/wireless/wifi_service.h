@@ -92,3 +92,13 @@ esp_err_t wifi_service_disconnect( void );
 esp_err_t wifi_service_get_gateway_mac( uint8_t a_mac[ 6 ] );
 void wifi_service_status( hotspotter_wifi_status_t *a_status );
 bool wifi_service_scan_active( void );
+
+/**
+ * @brief Receiver of every promiscuous frame while the sniffer runs.
+ * @details Runs on the Wi-Fi driver task: it must copy what it needs and return without
+ *          blocking. a_packet is a wifi_promiscuous_pkt_t, a_type a wifi_promiscuous_pkt_type_t.
+ */
+typedef void ( *wifi_service_frame_sink_t )( const void *a_packet, int a_type );
+
+/** @brief Install the frame sink (one; NULL removes it). */
+void wifi_service_set_frame_sink( wifi_service_frame_sink_t a_sink );

@@ -1,47 +1,76 @@
 # System
 
-System is Hotspotter's current device-status and settings surface. Shared display, storage, GPS, power, persistence, and input contracts are defined in [Architecture](../ARCHITECTURE.md); future device UX belongs in [Roadmap](../ROADMAP.md).
+System is Hotspotter's device-status and settings view, the last in the dock. Shared display, storage, GPS, power, persistence, and input contracts are defined in [Architecture](../ARCHITECTURE.md); future device UX belongs in [Roadmap](../ROADMAP.md).
 
 ## Status
 
-The System tab currently shows:
+The view shows:
 
-- battery percentage and measured voltage when available;
-- current GPS latitude/longitude or no-current-fix state; and
-- SD mounted/unavailable state.
+- **Hotspotter** with the firmware version, uptime, and free internal RAM and PSRAM;
+- **Battery**: percentage and measured voltage, with a bar (red at 15% or less, yellow at 30% or less);
+- **GPS**: satellites and position, altitude and speed with a fix; **No fix (N)** when the receiver is present without a position; **Absent** when no NMEA arrives. Below it, the clock in UTC and its source (**GPS**, **network**, **manual** or **not set**);
+- **SD card**: **AES-256 encrypted** with used and total space and a bar, or **No card** with the storage state, such as **No card detected**, **Card removed or failed; reinsert and restart**, **Card formatted by newer firmware or unsupported**, **Card header unreadable; retrying** or **Card key record unusable**.
 
-The common header on primary tabs also presents compact GPS, SD, and battery status. When global input lock is active, the header also shows **LOCK**.
+A hint at the bottom recalls the input shortcuts.
 
-## Input lock
+## Status bar
 
-Holding the trackball center button for two seconds toggles the global input lock.
+The status bar above every view and page shows the local time (`--:--` before the clock is set), the title of the open page or view, and icons:
+
+| Icon | Shown |
+| --- | --- |
+| **LOCK** (yellow) | The input lock is on |
+| Home | A Home is present (purple; yellow while an upload waits for the battery) |
+| Upload arrow | An upload run is active (blinking blue; yellow while waiting to retry) |
+| Eye | Capture is on (blinking red while recording; dim while paused or waiting; orange on an error) |
+| GPS | Green with the satellite count when there is a fix; yellow when the receiver has no fix; dim when absent |
+| SD card | Green when an encrypted card is mounted; dim otherwise |
+| Battery | Level and percentage (red at 15% or less, yellow at 30% or less) |
+
+## Navigation and input lock
+
+The input contract is in [Architecture](../ARCHITECTURE.md#ui-shell-and-input). In short: trackball up/down moves the focus, left/right switches views (or adjusts a focused setting; on a page, left goes back), a click activates, and holding the trackball 0.8-2 s goes back. Keys `1`-`5` show a view, Backspace goes back outside text fields, and Enter or Space activates.
+
+Holding the trackball center button for two seconds toggles the global input lock. A toast confirms it (**Input locked - hold trackball to unlock**, **Input unlocked**).
 
 While locked:
 
-- trackball navigation, keyboard input, and touch gestures do not reach the UI;
+- trackball navigation, keyboard input, and touch do not reach the UI;
 - those physical inputs still count as user activity and can wake/reset display idle;
 - waking the display with the center button consumes that press, so the button must be released and held again to unlock; and
 - the lock is intentionally session-only and is not restored after reboot.
 
 The hold that locks or unlocks the device is consumed and does not produce another UI action.
 
-## Settings
+## Firmware updates
 
-The Settings screen currently edits:
+**Firmware updates** opens the update page; an available version is shown beside the button. See [Firmware updates](UPDATES.md).
 
-- active display brightness;
-- dim timeout;
-- screen-off timeout;
-- Live-list retention age;
-- Live-list retention distance; and
-- touch-screen recalibration.
+## Display & lists
 
-Selecting **CALIBRATE TOUCH** reruns the same five-point calibration used when no valid stored calibration is available. The new calibration replaces the persisted touch calibration after it passes geometry validation. The action is temporarily disabled while characterization or shared connectivity work is active so calibration cannot pause an in-flight network operation.
+**Display & lists** opens a page of steppers; trackball left/right, the - and + buttons, or Enter change the focused one:
 
-Display policy is owned and persisted by `display_idle`. Live-list retention policy is UI-owned and persisted separately through the internal persistent store.
+- **Brightness**: 10-100% in steps of 10 (default 100%);
+- **Dim after**: Never, 15 s, 30 s, 1, 2 or 5 min (default 1 min);
+- **Screen off**: Never, 30 s, 1, 2, 5 or 10 min (default 2 min). Dimming must come before screen-off; a step that breaks that order is ignored;
+- **Keep unseen**: how long a network no longer heard stays in the Nearby list: 30 s, 1 min, 90 s (default), 2, 5 or 10 min;
+- **...within**: unless the device moved farther than 50, 100, 150 (default), 250, 500 or 1000 m from where it was last heard.
 
-List-retention settings control how long a recently absent Live network group may remain in presentation. They do not make a BSSID currently observed and do not authorize characterization or connectivity use.
+Display policy is owned and persisted by `display_idle`. Nearby-list retention is UI-owned and persisted separately through the internal persistent store. Retention controls only how long a recently absent network may remain in presentation; it does not make a BSSID currently observed and does not authorize characterization or connectivity use.
+
+## Calibrate touch
+
+**Calibrate touch** reruns the same five-point calibration used when no valid stored calibration is available. The new calibration replaces the persisted touch calibration after it passes geometry validation. While a characterization is in progress the button only shows **Wait for the current check to finish**, so calibration cannot pause an in-flight check.
+
+## Erase SD card
+
+**Erase SD card** opens a confirmation page. **Erase and re-key** destroys everything on the card (verified hotspots, captures, tracks and logs not yet uploaded, and the upload progress), formats it with a new encryption key, and restarts the device. Saved passwords and settings stay on the device. The card's data cannot be recovered afterwards, by this device or any other.
+
+The card is encrypted with keys kept in this device's internal flash, so it cannot be read in a PC. Inserting a card that this device did not format, including another Hotspotter's card or a camera card, erases and formats it without asking; a plaintext Hotspotter card keeps only its characterization history. See [Encrypted SD card](../ARCHITECTURE.md#encrypted-sd-card).
 
 ## Current limitations
 
-System does not currently provide profile management, SD-history maintenance/compaction, or broader diagnostic/event-history presentation.
+- System does not provide profile management, SD-history maintenance/compaction, or diagnostic/event-history presentation.
+- After the card is removed or fails, it is not mounted again until the device restarts.
+- **Keep unseen** shows the 90 s option as **1m**.
+- **Calibrate touch** is not blocked while an upload or firmware update holds the radio.

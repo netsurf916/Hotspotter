@@ -21,4 +21,10 @@ void display_fill_rect( int x, int y, int width, int height, uint16_t rgb565 );
 esp_err_t display_write_rect(
     int x, int y, int width, int height, const uint16_t *pixels, size_t pixel_count );
 esp_err_t display_present( void );
+/**
+ * @brief Send one framebuffer rectangle to the panel.
+ * @details Applies the current burn-in shift; falls back to a full present when the shift
+ *          has moved since the last full frame.
+ */
+esp_err_t display_present_area( int a_x, int a_y, int a_width, int a_height );
 void display_poll( void );

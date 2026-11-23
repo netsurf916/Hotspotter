@@ -11,6 +11,7 @@
 
 #include "services/connectivity/connectivity_probe.h"
 #include "services/connectivity/connectivity_service.h"
+#include "sightings.h"
 #include "services/memory/memory.h"
 #include "services/gps/gps.h"
 #include "services/profile/profile_service.h"
@@ -418,6 +419,9 @@ static void update_observation( characterization_entry_t *a_entry,
     view->currently_observed = true;
     a_entry->occupied = true;
     a_entry->present = true;
+    if( view->eligible && '\0' != view->ssid[ 0 ] )
+        sightings_observe(
+            view->bssid, view->ssid, view->auth_mode, view->rssi_dbm, view->channel );
 }
 
 static void refresh_observations( void )

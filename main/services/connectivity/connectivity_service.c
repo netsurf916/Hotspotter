@@ -188,8 +188,11 @@ static void drive_target_connection( connectivity_client_t a_client,
 
     association_started = true;
     status.state = CONNECTIVITY_CONNECTING;
-    status.error =
-        wifi_service_connect( a_target->ssid, a_target->bssid, password, a_target->auth_mode );
+    status.error = wifi_service_connect( a_target->ssid,
+                                         a_target->bssid,
+                                         password,
+                                         a_target->auth_mode,
+                                         CONNECTIVITY_CLIENT_CHARACTERIZATION == a_client );
     if( ESP_OK != status.error )
         status.state = CONNECTIVITY_FAILED;
 }

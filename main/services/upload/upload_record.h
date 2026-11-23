@@ -1,8 +1,8 @@
 /**
     upload_record.h : SD line to RFScoutWeb record translation for the upload service
-    Description: Pure functions that turn one JSONL line from the SD card into a schema 3
-                 RFScoutWeb record, build record sequence numbers, and recognize the names of
-                 the files each upload source reads. Nothing here touches files, the network
+    Description: Pure functions that turn one JSONL line or gateway probe report from the SD
+                 card into a schema 3 RFScoutWeb record, build record sequence numbers, and
+                 recognize the names of the files each upload source reads. Nothing here touches files, the network
                  or shared state, so every rule can be exercised off-target.
     Copyright 2026 Daniel Wilson
     SPDX-License-Identifier: MIT
@@ -20,6 +20,8 @@
 #define UPLOAD_RECORD_SCHEMA 3
 /** "aa:bb:cc:dd:ee:ff" plus the terminator. */
 #define UPLOAD_RECORD_MAC_TEXT 18U
+/** Longest gateway probe report name, "gw-<stamp>-<BSSID>-<uptime>.http". */
+#define UPLOAD_RECORD_PROBE_NAME_MAX 63U
 /** Largest seq epoch; epochs run 1..UPLOAD_RECORD_EPOCH_MAX, 0 is never produced. */
 #define UPLOAD_RECORD_EPOCH_MAX 4095U
 
@@ -30,12 +32,13 @@ typedef enum
     UPLOAD_RECORD_TAG_SIGHTINGS = 2,
     UPLOAD_RECORD_TAG_TRACK = 3,
     UPLOAD_RECORD_TAG_LOGS = 4,
+    UPLOAD_RECORD_TAG_PROBES = 5,
 } upload_record_tag_t;
 
 /** How a line is translated. */
 typedef enum
 {
-    UPLOAD_RECORD_KIND_HISTORY = 0, /**< Hotspotter history format 1 line. */
+    UPLOAD_RECORD_KIND_HISTORY = 0, /**< Hotspots history segment line: "hotspot_" + its type. */
     UPLOAD_RECORD_KIND_SIGHTING,    /**< Sightings segment line. */
     UPLOAD_RECORD_KIND_BREADCRUMB,  /**< Daily breadcrumb file line. */
     UPLOAD_RECORD_KIND_LOG,         /**< Device log line. */
@@ -84,6 +87,9 @@ bool upload_record_days_from_civil( int a_year, unsigned a_month, unsigned a_day
 /** @brief Parse "YYYY-MM-DDTHH:MM:SSZ" to seconds since 1970; false when malformed. */
 bool upload_record_parse_iso8601( const char *a_text, int64_t *a_utc );
 
+/** @brief "hotspots-NNNNNNNN.jsonl" (8 decimal digits, not 0) to its history segment number. */
+bool upload_record_history_key( const char *a_name, uint32_t *a_key );
+
 /** @brief "sightings-NNNNNNNN.jsonl" (8 decimal digits) to its segment number. */
 bool upload_record_sightings_key( const char *a_name, uint32_t *a_key );
 
@@ -98,3 +104,28 @@ bool upload_record_log_sequence( const char *a_first_line, uint32_t *a_sequence 
 
 /** @brief "drive-NNNNNNNN.pcapng" (canonical, 8 digits) to its segment number. */
 bool upload_record_capture_number( const char *a_name, uint32_t *a_number );
+
+/** @brief True for a gateway probe report name "gw-....http" of at most
+ *         UPLOAD_RECORD_PROBE_NAME_MAX characters. */
+bool upload_record_probe_name( const char *a_name );
+
+/** @brief 64-bit FNV-1a of a report name; probe receipts and seqs are keyed by it. */
+uint64_t upload_record_name_hash( const char *a_name );
+
+/**
+ * @brief Seq of a gateway probe report: epoch << 51 | UPLOAD_RECORD_TAG_PROBES << 48 | the low
+ *        48 bits of its name hash.
+ */
+uint64_t upload_record_probe_seq( uint32_t a_epoch, uint64_t a_name_hash );
+
+/**
+ * @brief Build the "hotspot_gateway_probe" record of one report, sent whole.
+ * @details "gw-<YYYYMMDDTHHMMSSZ|u<uptime s>>-<BSSID 12 hex>-<uptime us>.http": utc comes from
+ *          the stamp unless the time was untrusted ("u..."), bssid from the name; raw is
+ *          {"name": a_name, "text": a_text}.
+ * @return UPLOAD_RECORD_BUILT, or UPLOAD_RECORD_NO_MEMORY.
+ */
+upload_record_result_t upload_record_build_probe( const char *a_name,
+                                                  const char *a_text,
+                                                  uint64_t a_seq,
+                                                  cJSON **a_record );

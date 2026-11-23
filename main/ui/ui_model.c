@@ -400,6 +400,9 @@ static unsigned activity_priority( characterization_activity_t a_activity )
     {
         case CHARACTERIZATION_ACTIVITY_HTTPS:
             return 5U;
+        case CHARACTERIZATION_ACTIVITY_TIME:
+        case CHARACTERIZATION_ACTIVITY_CAMERA:
+            return 5U;
         case CHARACTERIZATION_ACTIVITY_PREEMPTED:
             return 4U;
         case CHARACTERIZATION_ACTIVITY_JOIN:
@@ -637,6 +640,7 @@ static void rebuild_hotspot_groups( void )
                 group->representative_index = row;
             ++group->bssid_count;
             group->success_count += entry->success_count;
+            group->camera_evidence |= entry->camera_evidence;
             if( entry->status > group->best_status )
                 group->best_status = entry->status;
             if( entry->validated_at > group->last_validated )
@@ -850,6 +854,8 @@ const char *ui_ap_status_text( const characterization_ap_view_t *a_ap )
             case CHARACTERIZATION_STATUS_GREEN:
                 return "Internet";
             case CHARACTERIZATION_STATUS_YELLOW:
+                if( 0U != a_ap->camera_evidence )
+                    return "Limited, camera hint";
                 return a_ap->captive_portal ? "Captive portal" : "Limited";
             case CHARACTERIZATION_STATUS_RED:
             default:
@@ -859,7 +865,9 @@ const char *ui_ap_status_text( const characterization_ap_view_t *a_ap )
     if( a_ap->characterization_queued )
         return "Queued";
     if( !a_ap->eligible )
-        return WIFI_AUTH_OPEN == a_ap->auth_mode ? "Not eligible" : "Needs password";
+        return characterization_credential_label( a_ap->credential );
+    if( ATTEMPT_JOIN_FAILED == a_ap->last_attempt || ATTEMPT_TIMED_OUT == a_ap->last_attempt )
+        return characterization_attempt_label( a_ap->last_attempt );
     return "Unchecked";
 }
 
@@ -897,6 +905,15 @@ void ui_activity_text( const characterization_ap_view_t *a_ap, char *a_out, size
             break;
         case CHARACTERIZATION_ACTIVITY_PREEMPTED:
             snprintf( a_out, a_capacity, "Paused" );
+            break;
+        case CHARACTERIZATION_ACTIVITY_TIME:
+            snprintf( a_out, a_capacity, "Network time" );
+            break;
+        case CHARACTERIZATION_ACTIVITY_CAMERA:
+            snprintf( a_out, a_capacity, "Gateway hint" );
+            break;
+        case CHARACTERIZATION_ACTIVITY_WAITING_HISTORY:
+            snprintf( a_out, a_capacity, "History loading" );
             break;
         case CHARACTERIZATION_ACTIVITY_NONE:
         default:

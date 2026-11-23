@@ -57,6 +57,7 @@ static int last_left_index = -1;
 static int64_t left_at_us;
 static bool visit_uploaded;
 static bool visit_started;
+static int64_t visit_synced_utc;
 static bool waiting_battery;
 static int64_t away_until_us;
 static uint8_t seen_bssid[ 6 ];
@@ -227,8 +228,11 @@ void home_service_poll( void )
                 sighted == last_left_index && now - left_at_us < HOME_SAME_VISIT_US;
             if( !same_visit )
             {
+                upload_status_t previous;
+                upload_service_status( &previous );
                 visit_uploaded = false;
                 visit_started = false;
+                visit_synced_utc = previous.last_success_utc;
             }
             present_index = sighted;
             ESP_LOGI( TAG,
@@ -257,21 +261,77 @@ void home_service_poll( void )
 
     upload_status_t upload;
     upload_service_status( &upload );
-    if( visit_started && upload.automatic && !upload_service_active() )
+    /* Any run that finished while here counts, including Upload now. */
+    if( !upload_service_active() && UPLOAD_STATE_DONE == upload.state &&
+        UPLOAD_ENROLLMENT_APPROVED == upload.enrollment &&
+        upload.last_success_utc > visit_synced_utc )
     {
-        if( UPLOAD_STATE_DONE == upload.state || UPLOAD_STATE_FAILED == upload.state )
-            visit_uploaded = UPLOAD_STATE_DONE == upload.state &&
-                             UPLOAD_ENROLLMENT_APPROVED == upload.enrollment;
+        visit_synced_utc = upload.last_success_utc;
+        visit_uploaded = true;
+        visit_started = true;
     }
+    if( visit_started && upload.automatic && !upload_service_active() &&
+        UPLOAD_STATE_FAILED == upload.state )
+        visit_uploaded = false;
     if( !settings.auto_upload || visit_started || upload_service_active() )
         return;
     waiting_battery = !battery_allows();
     if( waiting_battery )
         return;
+    static int64_t last_start_us;
+    if( 0 != last_start_us && now - last_start_us < 30000000LL )
+        return;
+    last_start_us = now;
     const esp_err_t result = upload_service_start( true, seen_bssid );
     /* A start that could not begin (no card, worker still stopping) is tried again. */
     visit_started = ESP_OK == result;
     ESP_LOGI( TAG, "Home arrival: automatic upload %s", esp_err_to_name( result ) );
+}
+
+esp_err_t home_service_add_known( const char *a_ssid,
+                                  wifi_auth_mode_t a_auth_mode,
+                                  const uint8_t ( *a_bssids )[ 6 ],
+                                  size_t a_bssid_count,
+                                  const characterization_network_evidence_t *a_evidence,
+                                  bool a_location_valid,
+                                  double a_latitude_deg,
+                                  double a_longitude_deg )
+{
+    if( NULL == a_ssid || '\0' == a_ssid[ 0 ] )
+        return ESP_ERR_INVALID_ARG;
+    int index = home_service_find( a_ssid, a_auth_mode );
+    if( index < 0 )
+    {
+        if( home_count >= HOME_MAX_NETWORKS )
+            return ESP_ERR_NO_MEM;
+        index = (int)home_count++;
+        memset( &homes[ index ], 0, sizeof( homes[ index ] ) );
+        snprintf( homes[ index ].ssid, sizeof( homes[ index ].ssid ), "%s", a_ssid );
+        homes[ index ].auth_mode = a_auth_mode;
+    }
+    home_network_t *home = &homes[ index ];
+    for( size_t bssid = 0U; NULL != a_bssids && bssid < a_bssid_count; ++bssid )
+        (void)learn_bssid( home, a_bssids[ bssid ] );
+    if( NULL != a_evidence && a_evidence->subnet_valid && !home->subnet_valid )
+    {
+        home->subnet_valid = true;
+        home->gateway = a_evidence->gateway;
+        home->netmask = a_evidence->netmask;
+    }
+    if( NULL != a_evidence && a_evidence->gateway_mac_valid && !home->gateway_mac_valid )
+    {
+        home->gateway_mac_valid = true;
+        memcpy( home->gateway_mac, a_evidence->gateway_mac, 6U );
+    }
+    if( a_location_valid )
+    {
+        home->location_valid = true;
+        home->latitude_deg = a_latitude_deg;
+        home->longitude_deg = a_longitude_deg;
+    }
+    save_homes();
+    last_poll_us = 0;
+    return ESP_OK;
 }
 
 esp_err_t home_service_add( const char *a_ssid, wifi_auth_mode_t a_auth_mode )

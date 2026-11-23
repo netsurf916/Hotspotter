@@ -295,72 +295,227 @@ static const live_network_t *current_network( const characterization_ap_view_t *
     return network;
 }
 
-static void credential_saved( const char *a_text, void *a_context );
+/* ---------- passwords ---------- */
 
-static void password_clicked( lv_event_t *a_event )
+#define PASSWORD_ROW_MAX 8U
+
+typedef enum
 {
-    (void)a_event;
+    PASSWORD_EDIT_NEW = 0, /**< Create a new profile, then check this network with it. */
+    PASSWORD_EDIT_EXISTING,
+} password_edit_mode_t;
+
+typedef struct
+{
+    password_edit_mode_t mode;
+    char profile_id[ HOTSPOTTER_PROFILE_ID_MAX_LENGTH + 1U ];
+} password_edit_t;
+
+static password_edit_t password_edit;
+static char password_row_ids[ PASSWORD_ROW_MAX ][ HOTSPOTTER_PROFILE_ID_MAX_LENGTH + 1U ];
+
+static void check_with_profile( const char *a_profile_id )
+{
     const characterization_ap_view_t *ap = NULL;
     (void)current_network( &ap );
     if( NULL == ap )
         return;
-    const hotspotter_network_profile_t *profile =
-        '\0' != ap->profile_id[ 0 ] ? profile_service_get( ap->profile_id ) : NULL;
-    char title[ 48 ];
-    snprintf( title, sizeof( title ), "%s", ap->ssid );
-    ui_open_text_page( title,
-                       NULL != profile
-                           ? "Edit the saved password. Clear it and save to forget this network."
-                           : "Type the password on the keyboard, then Save. Hotspotter joins "
-                             "this network only to check it.",
-                       NULL != profile ? profile->password : "",
-                       true,
-                       HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH,
-                       credential_saved,
-                       NULL );
+    const esp_err_t result =
+        characterization_service_request_with_profile( ap->bssid, a_profile_id );
+    ui_toast( ESP_OK == result ? "Checking with this password" : "Check not possible now",
+              ESP_OK == result ? UI_COLOR_BLUE : UI_COLOR_YELLOW );
 }
 
-static void credential_saved( const char *a_text, void *a_context )
+static void password_saved( const char *a_text, void *a_context )
 {
-    (void)a_context;
-    const size_t length = strnlen( a_text, HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH + 1U );
+    const password_edit_t *edit = a_context;
     esp_err_t result = ESP_OK;
-    if( 0U == length )
+    if( '\0' == a_text[ 0 ] )
     {
-        const hotspotter_network_profile_t *profile =
-            profile_service_find( network_identity.ssid, network_identity.auth_mode );
-        if( NULL != profile )
-            result = profile_service_remove( profile->id );
-        if( NULL == profile )
-            ui_toast( "No password saved", UI_COLOR_MUTED );
-        else if( ESP_OK == result )
+        ui_toast( "Empty password not saved", UI_COLOR_MUTED );
+        return;
+    }
+    if( PASSWORD_EDIT_EXISTING == edit->mode )
+    {
+        result = profile_service_set_password( edit->profile_id, a_text );
+        if( ESP_OK == result )
         {
             characterization_service_profiles_changed();
-            ui_toast( "Password forgotten", UI_COLOR_MUTED );
+            check_with_profile( edit->profile_id );
         }
     }
     else
     {
-        result =
-            profile_service_save( network_identity.ssid, network_identity.auth_mode, a_text, NULL );
+        const hotspotter_network_profile_t *created = NULL;
+        result = profile_service_create(
+            network_identity.ssid, network_identity.auth_mode, a_text, &created );
         if( ESP_OK == result )
         {
             characterization_service_profiles_changed();
             live_model_refresh( true );
-            const characterization_ap_view_t *ap = NULL;
-            (void)current_network( &ap );
-            if( NULL != ap )
-                (void)characterization_service_request( ap->bssid );
-            ui_toast( "Password saved - checking network", UI_COLOR_GREEN );
+            check_with_profile( created->id );
         }
     }
     if( ESP_OK != result )
     {
         char message[ 64 ];
-        snprintf( message, sizeof( message ), "Could not save: %s", esp_err_to_name( result ) );
+        snprintf( message,
+                  sizeof( message ),
+                  "Could not save: %s",
+                  ESP_ERR_NO_MEM == result ? "32 passwords saved already"
+                                           : esp_err_to_name( result ) );
         ui_toast( message, UI_COLOR_RED );
     }
-    live_model_refresh( true );
+}
+
+static void open_password_editor( password_edit_mode_t a_mode, const char *a_profile_id )
+{
+    memset( &password_edit, 0, sizeof( password_edit ) );
+    password_edit.mode = a_mode;
+    const hotspotter_network_profile_t *profile = NULL;
+    if( PASSWORD_EDIT_EXISTING == a_mode )
+    {
+        profile = profile_service_get( a_profile_id );
+        if( NULL == profile )
+            return;
+        snprintf( password_edit.profile_id, sizeof( password_edit.profile_id ), "%s", profile->id );
+    }
+    ui_open_text_page( network_identity.ssid,
+                       NULL != profile
+                           ? "Edit this password; the access points it has joined are kept. Save "
+                             "checks the network with it."
+                           : "Type the password on the keyboard, then Save. Hotspotter joins this "
+                             "network only to check it.",
+                       NULL != profile ? profile->password : "",
+                       true,
+                       HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH,
+                       password_saved,
+                       &password_edit );
+}
+
+static void password_try_clicked( lv_event_t *a_event )
+{
+    const size_t index = (size_t)(uintptr_t)lv_event_get_user_data( a_event );
+    if( index < PASSWORD_ROW_MAX )
+    {
+        check_with_profile( password_row_ids[ index ] );
+        ui_page_pop();
+    }
+}
+
+static void password_edit_clicked( lv_event_t *a_event )
+{
+    const size_t index = (size_t)(uintptr_t)lv_event_get_user_data( a_event );
+    if( index < PASSWORD_ROW_MAX )
+        open_password_editor( PASSWORD_EDIT_EXISTING, password_row_ids[ index ] );
+}
+
+static void password_forget_clicked( lv_event_t *a_event )
+{
+    const size_t index = (size_t)(uintptr_t)lv_event_get_user_data( a_event );
+    if( index >= PASSWORD_ROW_MAX )
+        return;
+    const esp_err_t result = profile_service_remove( password_row_ids[ index ] );
+    if( ESP_OK == result )
+        characterization_service_profiles_changed();
+    ui_toast( ESP_OK == result ? "Password forgotten" : "Could not forget the password",
+              ESP_OK == result ? UI_COLOR_MUTED : UI_COLOR_RED );
+    ui_page_pop();
+}
+
+static void password_add_clicked( lv_event_t *a_event )
+{
+    (void)a_event;
+    open_password_editor( PASSWORD_EDIT_NEW, NULL );
+}
+
+static void open_passwords_page( void )
+{
+    const characterization_ap_view_t *ap = NULL;
+    (void)current_network( &ap );
+    if( NULL == ap )
+        return;
+    if( 0U == profile_service_count_for( ap->ssid, ap->auth_mode ) )
+    {
+        open_password_editor( PASSWORD_EDIT_NEW, NULL );
+        return;
+    }
+    lv_obj_t *body = ui_page_push( "Passwords", NULL, NULL );
+    if( NULL == body )
+        return;
+    lv_obj_t *intro = ui_label( body, UI_FONT_SMALL, UI_COLOR_MUTED, "" );
+    lv_label_set_long_mode( intro, LV_LABEL_LONG_WRAP );
+    lv_obj_set_width( intro, LV_PCT( 100 ) );
+    ui_label_setf( intro,
+                   "%s for %s here. Each password learns the access points it joins, so "
+                   "networks sharing a name stay apart.",
+                   characterization_credential_label( ap->credential ),
+                   ap->ssid );
+
+    size_t row = 0U;
+    size_t number = 0U;
+    for( size_t index = 0U; index < profile_service_count() && row < PASSWORD_ROW_MAX; ++index )
+    {
+        const hotspotter_network_profile_t *profile = profile_service_at( index );
+        if( !profile_service_compatible( profile, ap->ssid, ap->auth_mode ) )
+            continue;
+        ++number;
+        snprintf( password_row_ids[ row ], sizeof( password_row_ids[ row ] ), "%s", profile->id );
+        const bool used_here = 0 == strcmp( profile->id, ap->profile_id );
+        lv_obj_t *card = ui_card( body );
+        lv_obj_t *title =
+            ui_label( card, UI_FONT_BODY, used_here ? UI_COLOR_GREEN : UI_COLOR_TEXT, "" );
+        ui_label_setf(
+            title, "%sPassword %u", used_here ? LV_SYMBOL_OK " " : "", (unsigned)number );
+        lv_obj_t *detail = ui_label( card, UI_FONT_SMALL, UI_COLOR_MUTED, "" );
+        ui_label_setf( detail,
+                       "%s%s \xE2\x80\xA2 joined %u access point%s",
+                       profile_service_security_label( profile->min_security ),
+                       PROFILE_SECURITY_WEP == profile->min_security ? " only" : " or stronger",
+                       (unsigned)profile->bssid_count,
+                       1U == profile->bssid_count ? "" : "s" );
+        lv_obj_t *actions = lv_obj_create( card );
+        lv_obj_remove_style_all( actions );
+        lv_obj_set_size( actions, LV_PCT( 100 ), LV_SIZE_CONTENT );
+        lv_obj_set_flex_flow( actions, LV_FLEX_FLOW_ROW );
+        lv_obj_set_style_pad_column( actions, 6, 0 );
+        lv_obj_remove_flag( actions, LV_OBJ_FLAG_SCROLLABLE );
+        lv_obj_t *try_button = ui_button( actions,
+                                          LV_SYMBOL_REFRESH,
+                                          "Try",
+                                          UI_BUTTON_PRIMARY,
+                                          password_try_clicked,
+                                          (void *)(uintptr_t)row );
+        lv_obj_set_flex_grow( try_button, 1 );
+        lv_obj_t *edit = ui_button( actions,
+                                    LV_SYMBOL_EDIT,
+                                    "Edit",
+                                    UI_BUTTON_SECONDARY,
+                                    password_edit_clicked,
+                                    (void *)(uintptr_t)row );
+        lv_obj_set_flex_grow( edit, 1 );
+        lv_obj_t *forget = ui_button( actions,
+                                      LV_SYMBOL_TRASH,
+                                      NULL,
+                                      UI_BUTTON_DANGER,
+                                      password_forget_clicked,
+                                      (void *)(uintptr_t)row );
+        lv_obj_set_width( forget, 44 );
+        ++row;
+    }
+    lv_obj_t *add = ui_button( body,
+                               LV_SYMBOL_PLUS,
+                               "Add another password",
+                               UI_BUTTON_SECONDARY,
+                               password_add_clicked,
+                               NULL );
+    lv_obj_set_width( add, LV_PCT( 100 ) );
+}
+
+static void password_clicked( lv_event_t *a_event )
+{
+    (void)a_event;
+    open_passwords_page();
 }
 
 static void recheck_clicked( lv_event_t *a_event )
@@ -475,12 +630,19 @@ static void network_refresh( void *a_context )
     ui_signal_bars_set( network_bars, ap->rssi_dbm, ap->currently_observed, UI_COLOR_TEXT );
     ui_label_setf( network_rssi, "%d dBm", ap->rssi_dbm );
 
-    const bool secured = WIFI_AUTH_OPEN != ap->auth_mode && WIFI_AUTH_OWE != ap->auth_mode;
+    const bool secured =
+        CREDENTIAL_NOT_NEEDED != ap->credential && CREDENTIAL_UNSUPPORTED != ap->credential;
     const bool saved = '\0' != ap->profile_id[ 0 ];
     if( NULL != network_password_button )
     {
-        ui_button_set_text(
-            network_password_button, LV_SYMBOL_EDIT, saved ? "Password" : "Add password" );
+        const char *label = "Add password";
+        if( CREDENTIAL_AMBIGUOUS == ap->credential || CREDENTIAL_UNMATCHED == ap->credential )
+            label = "Pick password";
+        else if( ap->profile_candidates > 1U )
+            label = "Passwords";
+        else if( saved )
+            label = "Password";
+        ui_button_set_text( network_password_button, LV_SYMBOL_EDIT, label );
         ui_set_enabled( network_password_button, secured );
     }
     ui_set_enabled( network_recheck_button, ap->eligible && !busy );
@@ -490,7 +652,8 @@ static void network_refresh( void *a_context )
         network_home_button, is_home ? UI_COLOR_PURPLE : UI_COLOR_SURFACE_HI, 0 );
     lv_obj_set_style_text_color(
         network_home_button, is_home ? lv_color_hex( 0x1A1030 ) : UI_COLOR_TEXT, 0 );
-    ui_set_enabled( network_home_button, !secured || saved || is_home );
+    ui_set_enabled( network_home_button,
+                    CREDENTIAL_NOT_NEEDED == ap->credential || saved || is_home );
 
     const size_t count = live_model_members( network, member_views, NETWORK_MEMBER_MAX );
     while( member_row_count < count )

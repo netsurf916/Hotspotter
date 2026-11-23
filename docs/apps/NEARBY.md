@@ -8,7 +8,7 @@ The top line shows the number of listed networks, how many are green (check mark
 
 ## List behavior
 
-The list is a presentation projection over retained BSSID-specific characterization state. It shows at most 64 networks.
+The list is a presentation projection over retained BSSID-specific characterization state. It shows at most 64 networks. The characterization service itself keeps at most 192 access points; past that, the access point least worth keeping that is not currently heard is forgotten (see [Characterization policy](../CHARACTERIZATION.md#live-table-capacity)).
 
 - Named APs with the same SSID and advertised security mode are grouped into one row, unless characterization evidence shows they are different networks: BSSIDs that both have gateway/netmask or gateway MAC evidence and disagree are split into separate rows labelled `SSID  #1`, `SSID  #2`, … (numbered by size). Missing evidence never splits a row; an unevidenced BSSID joins the network whose evidence-bearing members it was last observed nearest to, or the largest network when no location is available. See [Architecture](../ARCHITECTURE.md#logical-network).
 - The group representative prefers a currently observed BSSID, then stronger characterization status, then stronger RSSI.
@@ -23,8 +23,8 @@ Each row shows:
 
 - a colored stripe: green, yellow, or red for the representative's status, blue while a member is being checked, faint when not yet characterized;
 - the network name;
-- security, the AP count when more than one, and a state: the check in progress, the status (**Internet**, **Limited**, **No Internet**), a gate or queue state for an uncharacterized network, **Needs password**, **Not eligible** or **Unchecked**;
-- a Home icon (purple) for a Home network, or a check mark for a secured network with a saved password;
+- security, the AP count when more than one, and a state: the check in progress, the status (**Internet**, **Limited**, or **Limited, camera hint** when this session's check found a camera-like gateway), a gate or queue state for an uncharacterized network, a password state (**Needs password**, **Pick password**, **Unsupported**), the outcome of a failed last attempt (**Join failed**, **Timed out**) or **Unchecked**;
+- a Home icon (purple) for a Home network, or a check mark for a secured network whose access point has a saved password to use (known or inferred, see [Passwords](#passwords));
 - signal bars and the RSSI.
 
 ## Characterization activity
@@ -32,12 +32,15 @@ Each row shows:
 Activity comes from the characterization engine. A row shows the most advanced activity among its members.
 
 - **Waits for -80 dBm** (or another threshold such as **Waits for -74 dBm**): automatic characterization is signal-gated until RSSI reaches that threshold.
+- **History loading**: automatic checks wait until the Hotspots history on the SD card has been read (see [Hotspots](HOTSPOTS.md#data-source)).
 - **Queued**: eligible characterization is queued.
 - **Joining**: association and DHCP/connectivity establishment.
+- **Network time**: the observational NTP query after DHCP.
 - **HTTPS check**: the certificate-validated outbound Cloudflare probe is running.
-- **Paused**: characterization is preempted while a firmware update holds the radio. While an upload holds it, the activity reads **Joining**.
+- **Gateway hint**: after a failed HTTPS check, the short request to the gateway that looks for a camera.
+- **Paused**: characterization is preempted while an upload or a firmware update holds the radio.
 
-TLS is not shown as a separate state because it is internal to the HTTPS probe rather than an independently tracked engine stage.
+TLS is not shown as a separate state because it is internal to the HTTPS probe rather than an independently tracked engine stage. With **Auto check** off (System → Checking & history), no network waits or queues by itself; only **Check**, **Recheck this access point** and **Try** start a check.
 
 ## Network page
 
@@ -46,8 +49,10 @@ Selecting a row opens the network page:
 - a status pill (**Checking** while a member is checked), signal bars and RSSI of the representative;
 - the name (with `#N` when split), security, AP count and channel;
 - an activity line: the current activity, or **Verified HTTPS reachability** (green) or **Joined, HTTPS check failed** (yellow);
-- three actions: **Add password** / **Password**, **Check**, and **Set Home** / **Home**;
+- three actions: the password button, **Check**, and **Set Home** / **Home**;
 - **ACCESS POINTS**: up to 24 retained BSSIDs, observed and strongest first. Each row has a status dot, the BSSID, RSSI, channel and IEEE manufacturer (with local/randomized and unknown fallbacks), or **not heard**, and the AP's activity or status.
+
+The password button reads **Add password** when no saved password has this name and security, **Pick password** when saved passwords exist but none (or more than one) can be chosen for the representative access point, **Passwords** when several are saved, and **Password** when one is used. It is enabled for secured networks Hotspotter can join (not open, OWE, 802.1X enterprise or WAPI).
 
 **Check** submits an explicit characterization request for the network's current representative BSSID. It is enabled while that AP is eligible and no member is being checked; the toast says **Recheck queued** or **Recheck not possible now**.
 
@@ -59,29 +64,42 @@ Grouping remains presentation-only: the characterization service continues to ow
 
 Selecting a BSSID opens its page, titled with the BSSID:
 
-- the AP's status, SSID, manufacturer, RSSI and channel (or the last RSSI when not currently heard), and its activity, **Idle** or **Not eligible**;
+- the AP's status, SSID, manufacturer, RSSI and channel (or the last RSSI when not currently heard);
+- its activity, or its password state (**Known**, **Inferred**, **Pick password**, **Needs password**, **No password**, **Unsupported**) followed by the last attempt this power cycle and its age, for example **Known • last: Join failed (reason 15), 3m ago**. The reason is the Wi-Fi disconnect reason of a failed join;
 - **Recheck this access point**, which requests a manual check of exactly this BSSID. It is enabled while the AP is currently observed, eligible and not already being checked;
-- **LAST VERIFIED NETWORK**: the durable SD history of this BSSID: security, client IP, netmask, gateway, gateway MAC (when recorded), DNS servers, public IP, Cloudflare colo, validation time, successful checks and the location centroid. Without a durable record it reads **No verified characterization on the SD card yet**.
+- **LAST VERIFIED NETWORK**: the durable SD history of this BSSID: security, netmask, gateway, gateway MAC (when recorded), DNS servers, public IP, Cloudflare colo, validation time, successful checks, the location (center of its location bounds) with the number of points, the network time difference when the NTP query answered (**+2 s from local**, or **answered (unscored)** when the device had no trusted clock), **Gateway hint: camera-like banner (tentative)** when the gateway looked like a camera, and the history identity number. Without a durable record it reads **No verified characterization on the SD card yet**.
 
 The same page, read-only and without **Recheck**, is used by [Hotspots](HOTSPOTS.md).
 
 ## Passwords
 
-**Add password** is enabled for secured networks (not open or OWE). It opens a one-line text page with the keyboard: the password is masked, with an eye button to show it and **Clear** to empty the field. Enter or **Save** saves. When a profile already exists, the button reads **Password** and the page opens with the stored password so it can be corrected or replaced.
+Hotspotter can keep several saved passwords for one network name, because unrelated networks often share a name (a café chain, a default router name). Each saved password learns the access points it has joined, so the right one is tried. How one is chosen for an access point is defined in [Characterization policy](../CHARACTERIZATION.md#saved-passwords).
 
-Saving a password updates the SSID/security profile, re-evaluates eligibility and requests a manual check of the network's representative AP; the toast reads **Password saved - checking network**. If that BSSID is already being checked, the request is retained for one manual rerun after the in-flight attempt finishes.
+The password button opens a password editor straight away when no password is saved for this name and security. Otherwise it opens **Passwords**, which names the representative's password state and lists up to 8 compatible saved passwords. Each card shows **Password N** (green with a check mark when it is the one used here), its minimum security (**WPA2 or stronger**) and how many access points it has joined, with three buttons:
 
-Saving an empty password removes the SSID/security profile (**Password forgotten**). Without a profile, secured APs in that group are no longer eligible: any queued or pending manual recheck is dropped, an attempt already in flight ends without recording a result, and no recheck is requested. Previously validated green/yellow results and SD history are kept. Split `#N` networks with the same SSID/security share one profile.
+- **Try** checks the representative access point now with this password, whatever its evidence, and closes the page (**Checking with this password** or **Check not possible now**);
+- **Edit** opens the editor with the stored password; the access points it learned are kept;
+- the trash button forgets this password at once (**Password forgotten**) and closes the page.
 
-Profiles are stored in internal LittleFS through `profile_service` and currently contain a stable ID, SSID, security mode, password, and user-added flag. The current profile service is bounded to 32 profiles. Profile passwords are serialized as plaintext JSON inside the internal LittleFS record (flash encryption is not enabled by this project baseline), and the password page can display the stored password. Credentials are not written to the SD card or normal logs.
+**Add another password** opens an empty editor and saves a new, separate password for the name.
+
+The editor is a one-line text page with the keyboard: the password is masked, with an eye button to show it and **Clear** to empty the field. Enter or **Save** saves the password and checks the representative access point with it. An empty password is not saved (**Empty password not saved**); forget a password with its trash button, or in System → [Saved passwords](SYSTEM.md#saved-passwords). When 32 passwords are saved already, saving shows **Could not save: 32 passwords saved already**.
+
+A green or yellow check of a secured access point teaches the password that was used this BSSID (and removes it from any other password), so the access point is **Known** from then on. A check that fails teaches nothing.
+
+Forgetting a password re-evaluates eligibility: secured APs that have no other usable password leave the queue, a pending manual recheck is dropped, and an attempt already in flight ends without recording a result. Previously validated green/yellow results and SD history are kept.
+
+Profiles are stored in internal LittleFS through `profile_service`: a stable ID, the SSID, the security it was first saved for and the minimum security it accepts, the password, a user-added flag, and up to 32 learned BSSIDs (learning another forgets the oldest). The service keeps at most 32 profiles. Profile passwords are serialized as plaintext JSON inside the internal LittleFS record (flash encryption is not enabled by this project baseline), and the password pages can display the stored password. Credentials are not written to the SD card or normal logs.
 
 ## Home
 
-**Set Home** marks the network as a Home for automatic upload. It is enabled for open networks and for secured networks with a saved password. The toast reads **Home saved - uploads start when you are here**; marking the network you are at counts as this visit's arrival, so with **Upload at Home** on an upload starts right away. Tapping **Home** on a Home network removes it. At most 4 Homes can be kept. See [Sync](SYNC.md#home-networks).
+**Set Home** marks the network as a Home for automatic upload. It is enabled for open networks and for secured networks with a password to use. The toast reads **Home saved - uploads start when you are here**; marking the network you are at counts as this visit's arrival, so with **Upload at Home** on an upload starts right away. Tapping **Home** on a Home network removes it. At most 4 Homes can be kept. A network found in Hotspots can also be made a Home there. See [Sync](SYNC.md#home-networks).
 
 ## Current limitations
 
-- Dedicated captive-portal classification and richer probe evidence are not implemented; yellow always reads **Limited**.
-- There is no profile management list; a profile can be forgotten only from its network's password page while that network is listed in Nearby, or with the `cred` serial command.
+- Dedicated captive-portal classification is not implemented; yellow reads **Limited** (or **Limited, camera hint**).
+- **Limited, camera hint** reflects only a check made since the last restart; after a restart the hint is shown in [Hotspots](HOTSPOTS.md) only.
 - The access-point page shows evidence from the SD history only; without a card it shows none, even for an AP characterized in this session.
-- Saving an empty password on a network with no profile still shows **Password forgotten**.
+- The last-attempt outcome is kept in memory only and is lost on restart.
+- **Set Home** is also enabled for 802.1X enterprise and WAPI networks, which Hotspotter cannot join.
+- A password card's minimum security reads **WEP or stronger** for a WEP password, which is used on WEP networks only.

@@ -103,7 +103,7 @@ Rules:
 
 - Services own their persistent schemas and serialization; do not introduce a generic database/serialization layer without a demonstrated shared contract.
 - Internal device configuration uses the atomic `persistent_store` abstraction on LittleFS.
-- Durable characterization history uses the characterization-owned append-only JSONL journal on removable SD.
+- Durable characterization history uses the characterization-owned segmented JSONL journal (RFScout's Hotspots history format) on removable SD.
 - SD data goes through the storage service's mounted, encrypted volume. Do not mount the card another way or write its sectors directly; only the storage service and `sd_crypt` touch the card header and raw sectors.
 - A service that writes an SD journal owns its directory, file naming, line format and retention; the upload service reads those files but never writes them.
 - Persistent formats carry explicit format/schema versions where replay or compatibility depends on structure.

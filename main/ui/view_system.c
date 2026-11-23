@@ -23,6 +23,8 @@
 #include "services/storage/storage.h"
 #include "services/time/time_service.h"
 #include "services/update/update_service.h"
+#include "services/characterization/characterization_history.h"
+#include "services/profile/profile_service.h"
 
 #include "services/storage/log_writer.h"
 
@@ -49,6 +51,8 @@ static int64_t storage_checked_us;
 
 static void open_updates( lv_event_t *a_event );
 static void open_display( lv_event_t *a_event );
+static void open_saved( lv_event_t *a_event );
+static void open_checking( lv_event_t *a_event );
 static void open_erase( lv_event_t *a_event );
 
 static void calibrate_clicked( lv_event_t *a_event )
@@ -127,6 +131,12 @@ static void system_create( lv_obj_t *a_parent )
     lv_obj_set_width( updates, LV_PCT( 100 ) );
     update_value = ui_label( updates, UI_FONT_SMALL, UI_COLOR_YELLOW, "" );
     lv_obj_align( update_value, LV_ALIGN_RIGHT_MID, 0, 0 );
+    lv_obj_t *saved = ui_button(
+        column, LV_SYMBOL_EDIT, "Saved passwords", UI_BUTTON_SECONDARY, open_saved, NULL );
+    lv_obj_set_width( saved, LV_PCT( 100 ) );
+    lv_obj_t *checking = ui_button(
+        column, LV_SYMBOL_REFRESH, "Checking & history", UI_BUTTON_SECONDARY, open_checking, NULL );
+    lv_obj_set_width( checking, LV_PCT( 100 ) );
     lv_obj_t *display = ui_button(
         column, LV_SYMBOL_IMAGE, "Display & lists", UI_BUTTON_SECONDARY, open_display, NULL );
     lv_obj_set_width( display, LV_PCT( 100 ) );
@@ -469,6 +479,17 @@ static void builds_clicked( lv_event_t *a_event )
     }
 }
 
+/* Leaving the page abandons a check still looking for a network; downloads keep going. */
+static void updates_closed( void *a_context )
+{
+    (void)a_context;
+    builds_after_check = false;
+    update_status_t update;
+    update_service_status( &update );
+    if( UPDATE_STATE_WAITING_FOR_NETWORK == update.state || UPDATE_STATE_CHECKING == update.state )
+        (void)update_service_cancel();
+}
+
 static void open_updates( lv_event_t *a_event )
 {
     (void)a_event;
@@ -476,6 +497,7 @@ static void open_updates( lv_event_t *a_event )
     lv_obj_t *body = ui_page_push( "Firmware updates", updates_refresh, NULL );
     if( NULL == body )
         return;
+    ui_page_on_close( updates_closed );
     lv_obj_t *card = ui_card( body );
     update_state = ui_pill( card, "", UI_COLOR_MUTED );
     update_detail = ui_label( card, UI_FONT_BODY, UI_COLOR_TEXT, "" );
@@ -674,4 +696,321 @@ static void open_erase( lv_event_t *a_event )
     lv_obj_t *button = ui_button(
         body, LV_SYMBOL_TRASH, "Erase and re-key", UI_BUTTON_DANGER, erase_confirmed, NULL );
     lv_obj_set_width( button, LV_PCT( 100 ) );
+}
+
+/* ---------- saved passwords ---------- */
+
+#define SAVED_ROW_MAX 32U
+
+static char saved_ids[ SAVED_ROW_MAX ][ HOTSPOTTER_PROFILE_ID_MAX_LENGTH + 1U ];
+static char saved_profile_id[ HOTSPOTTER_PROFILE_ID_MAX_LENGTH + 1U ];
+static lv_obj_t *saved_password_label;
+static bool saved_password_shown;
+
+/* Number among profiles that share the SSID ("#2"), or 0 when it is the only one. */
+static unsigned saved_number( const hotspotter_network_profile_t *a_profile, unsigned *a_total )
+{
+    unsigned number = 0U;
+    unsigned total = 0U;
+    for( size_t index = 0U; index < profile_service_count(); ++index )
+    {
+        const hotspotter_network_profile_t *other = profile_service_at( index );
+        if( 0 != strcmp( other->ssid, a_profile->ssid ) )
+            continue;
+        ++total;
+        if( other == a_profile )
+            number = total;
+    }
+    if( NULL != a_total )
+        *a_total = total;
+    return total > 1U ? number : 0U;
+}
+
+static void saved_show_password( void )
+{
+    const hotspotter_network_profile_t *profile = profile_service_get( saved_profile_id );
+    if( NULL == profile || NULL == saved_password_label )
+        return;
+    if( saved_password_shown )
+        ui_label_set( saved_password_label, profile->password );
+    else
+    {
+        char masked[ HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH + 1U ];
+        const size_t length = strnlen( profile->password, sizeof( masked ) - 1U );
+        memset( masked, '*', length );
+        masked[ length ] = '\0';
+        ui_label_set( saved_password_label, masked );
+    }
+}
+
+static void saved_toggle_clicked( lv_event_t *a_event )
+{
+    saved_password_shown = !saved_password_shown;
+    ui_button_set_text( lv_event_get_target_obj( a_event ),
+                        saved_password_shown ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN,
+                        saved_password_shown ? "Hide" : "Show" );
+    saved_show_password();
+}
+
+static void saved_password_edited( const char *a_text, void *a_context )
+{
+    (void)a_context;
+    if( '\0' == a_text[ 0 ] )
+    {
+        ui_toast( "Empty password not saved; use Forget", UI_COLOR_MUTED );
+        return;
+    }
+    const esp_err_t result = profile_service_set_password( saved_profile_id, a_text );
+    if( ESP_OK == result )
+        characterization_service_profiles_changed();
+    ui_toast( ESP_OK == result ? "Password changed" : "Could not save the password",
+              ESP_OK == result ? UI_COLOR_GREEN : UI_COLOR_RED );
+    saved_show_password();
+}
+
+static void saved_edit_clicked( lv_event_t *a_event )
+{
+    (void)a_event;
+    const hotspotter_network_profile_t *profile = profile_service_get( saved_profile_id );
+    if( NULL == profile )
+        return;
+    ui_open_text_page( profile->ssid,
+                       "Edit the password. The access points it has joined are kept.",
+                       profile->password,
+                       true,
+                       HOTSPOTTER_PROFILE_PASSWORD_MAX_LENGTH,
+                       saved_password_edited,
+                       NULL );
+}
+
+static void open_saved( lv_event_t *a_event );
+
+static void saved_forget_clicked( lv_event_t *a_event )
+{
+    (void)a_event;
+    const esp_err_t result = profile_service_remove( saved_profile_id );
+    if( ESP_OK == result )
+        characterization_service_profiles_changed();
+    ui_toast( ESP_OK == result ? "Password forgotten" : "Could not forget the password",
+              ESP_OK == result ? UI_COLOR_MUTED : UI_COLOR_RED );
+    /* Close the profile; the list behind it redraws on its next refresh. */
+    ui_page_pop();
+}
+
+static void saved_profile_clicked( lv_event_t *a_event )
+{
+    const size_t index = (size_t)(uintptr_t)lv_event_get_user_data( a_event );
+    const hotspotter_network_profile_t *profile =
+        index < SAVED_ROW_MAX ? profile_service_get( saved_ids[ index ] ) : NULL;
+    if( NULL == profile )
+        return;
+    snprintf( saved_profile_id, sizeof( saved_profile_id ), "%s", profile->id );
+    saved_password_shown = false;
+    lv_obj_t *body = ui_page_push( profile->ssid, NULL, NULL );
+    if( NULL == body )
+        return;
+    lv_obj_t *card = ui_card( body );
+    const unsigned number = saved_number( profile, NULL );
+    if( 0U != number )
+        ui_label_setf( ui_kv_row( card, "Profile" ), "%s #%u", profile->ssid, number );
+    ui_label_setf( ui_kv_row( card, "Security" ),
+                   "%s%s",
+                   profile_service_security_label( profile->min_security ),
+                   PROFILE_SECURITY_WEP == profile->min_security ? " only" : " or stronger" );
+    ui_label_setf(
+        ui_kv_row( card, "Access points" ), "%u learned", (unsigned)profile->bssid_count );
+    saved_password_label = ui_kv_row( card, "Password" );
+    saved_show_password();
+    for( size_t bssid = 0U; bssid < profile->bssid_count; ++bssid )
+    {
+        char text[ 20 ];
+        ui_format_mac( profile->bssids[ bssid ], text, sizeof( text ) );
+        ui_label( card, UI_FONT_SMALL, UI_COLOR_MUTED, text );
+    }
+    lv_obj_t *actions = lv_obj_create( body );
+    lv_obj_remove_style_all( actions );
+    lv_obj_set_size( actions, LV_PCT( 100 ), LV_SIZE_CONTENT );
+    lv_obj_set_flex_flow( actions, LV_FLEX_FLOW_ROW );
+    lv_obj_set_style_pad_column( actions, 6, 0 );
+    lv_obj_remove_flag( actions, LV_OBJ_FLAG_SCROLLABLE );
+    lv_obj_t *show = ui_button(
+        actions, LV_SYMBOL_EYE_OPEN, "Show", UI_BUTTON_SECONDARY, saved_toggle_clicked, NULL );
+    lv_obj_set_flex_grow( show, 1 );
+    lv_obj_t *edit =
+        ui_button( actions, LV_SYMBOL_EDIT, "Edit", UI_BUTTON_SECONDARY, saved_edit_clicked, NULL );
+    lv_obj_set_flex_grow( edit, 1 );
+    lv_obj_t *forget = ui_button(
+        actions, LV_SYMBOL_TRASH, "Forget", UI_BUTTON_DANGER, saved_forget_clicked, NULL );
+    lv_obj_set_flex_grow( forget, 1 );
+}
+
+static lv_obj_t *saved_body;
+static uint32_t saved_generation;
+
+static void fill_saved( lv_obj_t *a_body )
+{
+    lv_obj_clean( a_body );
+    saved_generation = profile_service_generation();
+    const size_t count = profile_service_count();
+    for( size_t index = 0U; index < count && index < SAVED_ROW_MAX; ++index )
+    {
+        const hotspotter_network_profile_t *profile = profile_service_at( index );
+        snprintf( saved_ids[ index ], sizeof( saved_ids[ index ] ), "%s", profile->id );
+        char title[ 48 ];
+        const unsigned number = saved_number( profile, NULL );
+        if( 0U != number )
+            snprintf( title, sizeof( title ), "%.32s #%u", profile->ssid, number );
+        else
+            snprintf( title, sizeof( title ), "%.32s", profile->ssid );
+        lv_obj_t *row = ui_button( a_body,
+                                   NULL,
+                                   title,
+                                   UI_BUTTON_SECONDARY,
+                                   saved_profile_clicked,
+                                   (void *)(uintptr_t)index );
+        lv_obj_set_width( row, LV_PCT( 100 ) );
+        lv_obj_align( lv_obj_get_child( row, 0 ), LV_ALIGN_LEFT_MID, 0, 0 );
+        lv_obj_t *tag = ui_label( row, UI_FONT_SMALL, UI_COLOR_MUTED, "" );
+        ui_label_setf( tag,
+                       "%s \xE2\x80\xA2 %u AP%s",
+                       profile_service_security_label( profile->min_security ),
+                       (unsigned)profile->bssid_count,
+                       1U == profile->bssid_count ? "" : "s" );
+        lv_obj_align( tag, LV_ALIGN_RIGHT_MID, 0, 0 );
+    }
+    if( 0U == count )
+    {
+        lv_obj_t *empty =
+            ui_label( a_body,
+                      UI_FONT_BODY,
+                      UI_COLOR_MUTED,
+                      "No saved passwords. Open a network in Nearby and tap Add password." );
+        lv_label_set_long_mode( empty, LV_LABEL_LONG_WRAP );
+        lv_obj_set_width( empty, LV_PCT( 100 ) );
+    }
+}
+
+/* The list redraws itself when a profile changed (forgotten, edited, or learned an AP). */
+static void saved_refresh( void *a_context )
+{
+    (void)a_context;
+    if( NULL != saved_body && saved_generation != profile_service_generation() )
+        fill_saved( saved_body );
+}
+
+static void saved_closed( void *a_context )
+{
+    (void)a_context;
+    saved_body = NULL;
+}
+
+static void open_saved( lv_event_t *a_event )
+{
+    (void)a_event;
+    lv_obj_t *body = ui_page_push( "Saved passwords", saved_refresh, NULL );
+    if( NULL == body )
+        return;
+    ui_page_on_close( saved_closed );
+    saved_body = body;
+    fill_saved( body );
+}
+
+/* ---------- checking & history ---------- */
+
+static lv_obj_t *auto_check_switch;
+static lv_obj_t *match_stepper;
+static lv_obj_t *history_status;
+static lv_obj_t *compact_button;
+
+static void checking_refresh( void *a_context )
+{
+    (void)a_context;
+    characterization_settings_t settings;
+    characterization_service_settings( &settings );
+    ui_switch_set( auto_check_switch, settings.auto_check );
+    char text[ 16 ];
+    if( 0U == settings.match_distance_m )
+        snprintf( text, sizeof( text ), "Off" );
+    else
+        snprintf( text, sizeof( text ), "%u m", settings.match_distance_m );
+    ui_stepper_set_value( match_stepper, text );
+
+    char bytes[ 16 ];
+    ui_format_bytes( characterization_history_bytes(), bytes, sizeof( bytes ) );
+    if( !characterization_history_is_available() )
+        ui_label_set( history_status, "History unavailable: no SD card" );
+    else if( !characterization_history_ready() )
+        ui_label_setf( history_status,
+                       "Loading history %u%%",
+                       (unsigned)characterization_history_replay_percent() );
+    else
+        ui_label_setf(
+            history_status,
+            "%u identities \xE2\x80\xA2 %s journal%s%s",
+            (unsigned)hotspot_model_bssid_total(),
+            bytes,
+            0U != characterization_history_bad_lines() ? " \xE2\x80\xA2 bad lines skipped" : "",
+            characterization_history_write_pending() ? " \xE2\x80\xA2 writes pending" : "" );
+    ui_set_enabled( compact_button, characterization_history_ready() );
+}
+
+static void auto_check_changed( lv_event_t *a_event )
+{
+    characterization_settings_t settings;
+    characterization_service_settings( &settings );
+    settings.auto_check = lv_obj_has_state( lv_event_get_target_obj( a_event ), LV_STATE_CHECKED );
+    (void)characterization_service_set_settings( &settings );
+}
+
+static void match_step( lv_obj_t *a_stepper, int a_direction, void *a_context )
+{
+    (void)a_stepper;
+    (void)a_context;
+    static const uint16_t options[] = { 0U, 50U, 100U, 200U, 500U };
+    characterization_settings_t settings;
+    characterization_service_settings( &settings );
+    settings.match_distance_m = step_option( settings.match_distance_m, options, 5U, a_direction );
+    (void)characterization_service_set_settings( &settings );
+    checking_refresh( NULL );
+}
+
+static void compact_clicked( lv_event_t *a_event )
+{
+    (void)a_event;
+    const esp_err_t result = characterization_history_compact();
+    ui_toast( ESP_OK == result ? "Compacting history" : "History cannot be compacted now",
+              ESP_OK == result ? UI_COLOR_BLUE : UI_COLOR_YELLOW );
+}
+
+static void open_checking( lv_event_t *a_event )
+{
+    (void)a_event;
+    lv_obj_t *body = ui_page_push( "Checking & history", checking_refresh, NULL );
+    if( NULL == body )
+        return;
+    lv_obj_t *card = ui_card( body );
+    auto_check_switch = ui_switch_row( card,
+                                       "Auto check",
+                                       "Join eligible networks by themselves at -80 dBm or better",
+                                       auto_check_changed,
+                                       NULL );
+    match_stepper = ui_stepper( card, "Match distance", match_step, NULL );
+    ui_focusable( match_stepper );
+    lv_obj_t *note = ui_label( card,
+                               UI_FONT_SMALL,
+                               UI_COLOR_MUTED,
+                               "A saved password is tried on a new access point with its name when "
+                               "one it already joined is in range, or you are this close to one." );
+    lv_label_set_long_mode( note, LV_LABEL_LONG_WRAP );
+    lv_obj_set_width( note, LV_PCT( 100 ) );
+
+    lv_obj_t *history = ui_card( body );
+    ui_section( history, "HOTSPOTS HISTORY" );
+    history_status = ui_label( history, UI_FONT_SMALL, UI_COLOR_TEXT, "" );
+    lv_label_set_long_mode( history_status, LV_LABEL_LONG_WRAP );
+    lv_obj_set_width( history_status, LV_PCT( 100 ) );
+    compact_button = ui_button(
+        body, LV_SYMBOL_SHUFFLE, "Compact history", UI_BUTTON_SECONDARY, compact_clicked, NULL );
+    lv_obj_set_width( compact_button, LV_PCT( 100 ) );
+    checking_refresh( NULL );
 }

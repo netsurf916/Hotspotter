@@ -1,9 +1,10 @@
 /**
     upload_record.c : SD line to RFScoutWeb record translation for the upload service
-    Description: Maps Hotspotter's history, sightings, breadcrumb and log lines onto the schema 3
-                 record shape RFScoutWeb stores (seq, type, utc, lat, lon, bssid, ssid, rssi,
-                 raw). The server decodes utc, rssi and seq as integers, so those are written
-                 as integer literals rather than through cJSON's double formatting.
+    Description: Maps Hotspotter's history, sightings, breadcrumb and log lines and gateway probe
+                 reports onto the schema 3 record shape RFScoutWeb stores (seq, type, utc, lat,
+                 lon, bssid, ssid, rssi, raw), as RFScout's uploader does. The server decodes
+                 utc, rssi and seq as integers, so those are written as integer literals rather
+                 than through cJSON's double formatting.
     Copyright 2026 Daniel Wilson
     SPDX-License-Identifier: MIT
 */
@@ -16,12 +17,9 @@
 #include <stdio.h>
 #include <string.h>
 
-/** Hotspotter characterization history line format this translation understands. */
-#define UPLOAD_RECORD_HISTORY_FORMAT 1
-/** Characterization status codes as written by the history journal. */
-#define UPLOAD_RECORD_STATUS_RED 0
-#define UPLOAD_RECORD_STATUS_YELLOW 1
-#define UPLOAD_RECORD_STATUS_GREEN 2
+/** Record types of Hotspots history lines are this prefix plus the line's own "type". */
+#define UPLOAD_RECORD_HISTORY_TYPE_PREFIX "hotspot_"
+#define UPLOAD_RECORD_TYPE_MAX 40U
 /** Prefix of the first line of every log ring file. */
 #define UPLOAD_RECORD_LOG_SEQUENCE_PREFIX "{\"type\":\"sequence\",\"sequence\":"
 /** Longest file name the name rules compare against. */
@@ -74,18 +72,6 @@ static bool add_seq( cJSON *a_object, uint64_t a_seq )
     char text[ 24 ];
     (void)snprintf( text, sizeof( text ), "%" PRIu64, a_seq );
     return NULL != cJSON_AddRawToObject( a_object, "seq", text );
-}
-
-/** @brief Read an IPv4 address stored as an lwIP u32; false when absent or out of range. */
-static bool json_ipv4( const cJSON *a_object, const char *a_key, int64_t *a_value )
-{
-    double value = 0.0;
-    if( !json_number( a_object, a_key, &value ) || value < 0.0 || value > (double)UINT32_MAX )
-    {
-        return false;
-    }
-    *a_value = whole_number( value );
-    return true;
 }
 
 static bool position_valid( double a_latitude_deg, double a_longitude_deg )
@@ -166,214 +152,14 @@ static upload_record_result_t record_finish( cJSON *a_record, cJSON *a_raw, cJSO
     return UPLOAD_RECORD_BUILT;
 }
 
-/* --- Hotspots history ------------------------------------------------------------------------- */
-
-static const char *status_name( double a_status )
-{
-    switch( (int)a_status )
-    {
-        case UPLOAD_RECORD_STATUS_GREEN:
-            return "green";
-        case UPLOAD_RECORD_STATUS_YELLOW:
-            return "yellow";
-        case UPLOAD_RECORD_STATUS_RED:
-            return "red";
-        default:
-            return NULL;
-    }
-}
-
-/**
- * @brief Add the network evidence of a characterization in the shape RFScoutWeb's identity
- *        reader expects: gateway, netmask, dns [main, backup], gateway_mac, public_ip, colo.
- * @details Older lines may lack any of these; whatever is missing is simply left out.
- */
-static bool add_network( cJSON *a_raw, const cJSON *a_network )
-{
-    if( !cJSON_IsObject( a_network ) )
-    {
-        return true;
-    }
-    int64_t address = 0;
-    bool ok = true;
-    if( ok && json_ipv4( a_network, "client_ip", &address ) )
-    {
-        ok = add_integer( a_raw, "client_ip", address );
-    }
-    if( ok && json_ipv4( a_network, "gateway", &address ) )
-    {
-        ok = add_integer( a_raw, "gateway", address );
-    }
-    if( ok && json_ipv4( a_network, "netmask", &address ) )
-    {
-        ok = add_integer( a_raw, "netmask", address );
-    }
-
-    int64_t dns_main = 0;
-    int64_t dns_backup = 0;
-    const bool main_valid = json_ipv4( a_network, "dns_main", &dns_main );
-    const bool backup_valid = json_ipv4( a_network, "dns_backup", &dns_backup );
-    if( ok && ( main_valid || backup_valid ) )
-    {
-        cJSON *dns = cJSON_AddArrayToObject( a_raw, "dns" );
-        ok = NULL != dns;
-        const int64_t servers[ 2 ] = { main_valid ? dns_main : 0, backup_valid ? dns_backup : 0 };
-        for( size_t index = 0U; ok && index < 2U; ++index )
-        {
-            char text[ 24 ];
-            (void)snprintf( text, sizeof( text ), "%" PRId64, servers[ index ] );
-            cJSON *server = cJSON_CreateRaw( text );
-            ok = NULL != server && cJSON_AddItemToArray( dns, server );
-            if( !ok )
-            {
-                cJSON_Delete( server );
-            }
-        }
-    }
-    if( ok && json_ipv4( a_network, "dns_fallback", &address ) && 0 != address )
-    {
-        ok = add_integer( a_raw, "dns_fallback", address );
-    }
-
-    char gateway_mac[ UPLOAD_RECORD_MAC_TEXT ];
-    if( ok && upload_record_format_mac( json_string( a_network, "gateway_mac" ), gateway_mac ) )
-    {
-        ok = NULL != cJSON_AddStringToObject( a_raw, "gateway_mac", gateway_mac );
-    }
-    const char *public_ip = json_string( a_network, "public_ip" );
-    if( ok && NULL != public_ip && '\0' != public_ip[ 0 ] )
-    {
-        ok = NULL != cJSON_AddStringToObject( a_raw, "public_ip", public_ip );
-    }
-    const char *colo = json_string( a_network, "cloudflare_colo" );
-    if( ok && NULL != colo && '\0' != colo[ 0 ] )
-    {
-        ok = NULL != cJSON_AddStringToObject( a_raw, "colo", colo );
-    }
-    return ok;
-}
-
-/** @brief Start the normalized raw object every history record carries. */
-static cJSON *history_raw_begin( const cJSON *a_line )
-{
-    cJSON *raw = cJSON_CreateObject();
-    if( NULL == raw )
-    {
-        return NULL;
-    }
-    bool ok = NULL != cJSON_AddStringToObject( raw, "source", "hotspotter" ) &&
-              add_integer( raw, "format", UPLOAD_RECORD_HISTORY_FORMAT );
-    double auth_mode = 0.0;
-    if( ok && json_number( a_line, "auth_mode", &auth_mode ) )
-    {
-        ok = add_integer( raw, "auth_mode", whole_number( auth_mode ) );
-    }
-    if( !ok )
-    {
-        cJSON_Delete( raw );
-        return NULL;
-    }
-    return raw;
-}
-
-static bool line_location( const cJSON *a_line, double *a_latitude_deg, double *a_longitude_deg )
-{
-    const cJSON *location = cJSON_GetObjectItemCaseSensitive( a_line, "location" );
-    return cJSON_IsObject( location ) && json_number( location, "latitude_deg", a_latitude_deg ) &&
-           json_number( location, "longitude_deg", a_longitude_deg ) &&
-           position_valid( *a_latitude_deg, *a_longitude_deg );
-}
-
-static upload_record_result_t
-build_characterization( const cJSON *a_line, const char *a_bssid, uint64_t a_seq, cJSON **a_out )
-{
-    upload_record_fields_t fields = { .bssid = a_bssid, .ssid = json_string( a_line, "ssid" ) };
-    double validated_at = 0.0;
-    fields.utc_valid = json_number( a_line, "validated_at", &validated_at ) && validated_at > 0.0;
-    fields.utc = fields.utc_valid ? whole_number( validated_at ) : 0;
-    double rssi = 0.0;
-    fields.rssi_valid = json_number( a_line, "rssi_dbm", &rssi );
-    fields.rssi = fields.rssi_valid ? (int64_t)lround( rssi ) : 0;
-    fields.position_valid = line_location( a_line, &fields.latitude_deg, &fields.longitude_deg );
-
-    cJSON *raw = history_raw_begin( a_line );
-    if( NULL == raw )
-    {
-        return UPLOAD_RECORD_NO_MEMORY;
-    }
-    bool ok = true;
-    double status = 0.0;
-    const char *status_text =
-        json_number( a_line, "status", &status ) ? status_name( status ) : NULL;
-    if( NULL != status_text )
-    {
-        ok = NULL != cJSON_AddStringToObject( raw, "status", status_text );
-    }
-    if( ok && fields.rssi_valid )
-    {
-        ok = add_integer( raw, "rssi", fields.rssi );
-    }
-    if( ok && fields.utc_valid )
-    {
-        ok = add_integer( raw, "validated_at", fields.utc );
-    }
-    if( ok )
-    {
-        ok = add_network( raw, cJSON_GetObjectItemCaseSensitive( a_line, "network" ) );
-    }
-    if( !ok )
-    {
-        cJSON_Delete( raw );
-        return UPLOAD_RECORD_NO_MEMORY;
-    }
-    return record_finish( record_begin( a_seq, "hotspot_characterization", &fields ), raw, a_out );
-}
-
-static upload_record_result_t
-build_history_location( const cJSON *a_line, const char *a_bssid, uint64_t a_seq, cJSON **a_out )
-{
-    upload_record_fields_t fields = { .bssid = a_bssid, .ssid = json_string( a_line, "ssid" ) };
-    fields.position_valid = line_location( a_line, &fields.latitude_deg, &fields.longitude_deg );
-    if( !fields.position_valid )
-    {
-        return UPLOAD_RECORD_SKIPPED; /* A location backfill without a position says nothing. */
-    }
-    cJSON *raw = history_raw_begin( a_line );
-    if( NULL == raw )
-    {
-        return UPLOAD_RECORD_NO_MEMORY;
-    }
-    return record_finish( record_begin( a_seq, "hotspot_location", &fields ), raw, a_out );
-}
-
-static upload_record_result_t build_history( const cJSON *a_line, uint64_t a_seq, cJSON **a_out )
-{
-    double format = 0.0;
-    const char *type = json_string( a_line, "type" );
-    char bssid[ UPLOAD_RECORD_MAC_TEXT ];
-    if( !json_number( a_line, "format", &format ) || UPLOAD_RECORD_HISTORY_FORMAT != (int)format ||
-        NULL == type || !upload_record_format_mac( json_string( a_line, "bssid" ), bssid ) )
-    {
-        return UPLOAD_RECORD_SKIPPED;
-    }
-    if( 0 == strcmp( type, "characterization" ) )
-    {
-        return build_characterization( a_line, bssid, a_seq, a_out );
-    }
-    if( 0 == strcmp( type, "location" ) )
-    {
-        return build_history_location( a_line, bssid, a_seq, a_out );
-    }
-    return UPLOAD_RECORD_SKIPPED;
-}
-
-/* --- Sightings, breadcrumbs and logs: the parsed line itself is "raw" ------------------------- */
+/* --- History, sightings, breadcrumbs and logs: the parsed line itself is "raw" ---------------- */
 
 static upload_record_result_t
 build_line_record( upload_record_kind_t a_kind, cJSON *a_parsed, uint64_t a_seq, cJSON **a_out )
 {
     upload_record_fields_t fields = { 0 };
     const char *type = "log";
+    char type_text[ UPLOAD_RECORD_TYPE_MAX ];
     char bssid[ UPLOAD_RECORD_MAC_TEXT ];
     double value = 0.0;
 
@@ -391,7 +177,45 @@ build_line_record( upload_record_kind_t a_kind, cJSON *a_parsed, uint64_t a_seq,
                                 position_valid( fields.latitude_deg, fields.longitude_deg );
     }
 
-    if( UPLOAD_RECORD_KIND_SIGHTING == a_kind )
+    if( UPLOAD_RECORD_KIND_HISTORY == a_kind )
+    {
+        /* characterization, location or summary; the server reads the rest from raw. */
+        const char *line_type = json_string( a_parsed, "type" );
+        const int length = NULL == line_type || '\0' == line_type[ 0 ]
+                               ? -1
+                               : snprintf( type_text,
+                                           sizeof( type_text ),
+                                           UPLOAD_RECORD_HISTORY_TYPE_PREFIX "%s",
+                                           line_type );
+        if( length < 0 || (size_t)length >= sizeof( type_text ) )
+        {
+            cJSON_Delete( a_parsed );
+            return UPLOAD_RECORD_SKIPPED;
+        }
+        type = type_text;
+        double min_latitude = 0.0;
+        double max_latitude = 0.0;
+        double min_longitude = 0.0;
+        double max_longitude = 0.0;
+        if( !fields.position_valid && json_number( a_parsed, "min_lat", &min_latitude ) &&
+            json_number( a_parsed, "max_lat", &max_latitude ) &&
+            json_number( a_parsed, "min_lon", &min_longitude ) &&
+            json_number( a_parsed, "max_lon", &max_longitude ) )
+        {
+            /* A compacted summary keeps its location as bounds; their center is the location. */
+            fields.latitude_deg = ( min_latitude + max_latitude ) / 2.0;
+            fields.longitude_deg = ( min_longitude + max_longitude ) / 2.0;
+            fields.position_valid = position_valid( fields.latitude_deg, fields.longitude_deg );
+        }
+        if( upload_record_format_mac( json_string( a_parsed, "bssid" ), bssid ) )
+        {
+            fields.bssid = bssid;
+        }
+        fields.ssid = json_string( a_parsed, "ssid" );
+        fields.rssi_valid = json_number( a_parsed, "rssi", &value );
+        fields.rssi = fields.rssi_valid ? (int64_t)lround( value ) : 0;
+    }
+    else if( UPLOAD_RECORD_KIND_SIGHTING == a_kind )
     {
         type = "hotspot_observation";
         if( upload_record_format_mac( json_string( a_parsed, "address" ), bssid ) )
@@ -467,12 +291,6 @@ upload_record_result_t upload_record_build( upload_record_kind_t a_kind,
         return UPLOAD_RECORD_SKIPPED;
     }
 
-    if( UPLOAD_RECORD_KIND_HISTORY == a_kind )
-    {
-        const upload_record_result_t result = build_history( parsed, a_seq, a_record );
-        cJSON_Delete( parsed );
-        return result;
-    }
     return build_line_record( a_kind, parsed, a_seq, a_record );
 }
 
@@ -575,6 +393,25 @@ bool upload_record_parse_iso8601( const char *a_text, int64_t *a_utc )
     return true;
 }
 
+bool upload_record_history_key( const char *a_name, uint32_t *a_key )
+{
+    unsigned long number = 0UL;
+    char trailing = '\0';
+    char canonical[ UPLOAD_RECORD_NAME_MAX ];
+    if( NULL == a_name || NULL == a_key ||
+        1 != sscanf( a_name, "hotspots-%8lu.jsonl%c", &number, &trailing ) || 0UL == number )
+    {
+        return false;
+    }
+    (void)snprintf( canonical, sizeof( canonical ), "hotspots-%08lu.jsonl", number );
+    if( 0 != strcmp( canonical, a_name ) )
+    {
+        return false;
+    }
+    *a_key = (uint32_t)number;
+    return true;
+}
+
 bool upload_record_sightings_key( const char *a_name, uint32_t *a_key )
 {
     unsigned long number = 0UL;
@@ -673,4 +510,103 @@ bool upload_record_capture_number( const char *a_name, uint32_t *a_number )
     }
     *a_number = (uint32_t)number;
     return true;
+}
+
+/* --- Gateway probe reports -------------------------------------------------------------------- */
+
+bool upload_record_probe_name( const char *a_name )
+{
+    if( NULL == a_name )
+    {
+        return false;
+    }
+    const size_t length = strnlen( a_name, UPLOAD_RECORD_PROBE_NAME_MAX + 1U );
+    return length > 8U && length <= UPLOAD_RECORD_PROBE_NAME_MAX &&
+           0 == strncmp( a_name, "gw-", 3U ) && 0 == strcmp( a_name + length - 5U, ".http" );
+}
+
+uint64_t upload_record_name_hash( const char *a_name )
+{
+    uint64_t hash = UINT64_C( 14695981039346656037 );
+    if( NULL == a_name )
+    {
+        return hash;
+    }
+    for( const unsigned char *cursor = (const unsigned char *)a_name; '\0' != *cursor; ++cursor )
+    {
+        hash = ( hash ^ *cursor ) * UINT64_C( 1099511628211 );
+    }
+    return hash;
+}
+
+uint64_t upload_record_probe_seq( uint32_t a_epoch, uint64_t a_name_hash )
+{
+    return ( (uint64_t)( a_epoch & 0xFFFU ) << 51 ) | ( (uint64_t)UPLOAD_RECORD_TAG_PROBES << 48 ) |
+           ( a_name_hash & UINT64_C( 0xFFFFFFFFFFFF ) );
+}
+
+/** @brief "YYYYMMDDTHHMMSSZ" to seconds since 1970; false for "u<uptime>" or anything else. */
+static bool probe_stamp_utc( const char *a_stamp, int64_t *a_utc )
+{
+    int year = 0;
+    unsigned month = 0U;
+    unsigned day = 0U;
+    unsigned hour = 0U;
+    unsigned minute = 0U;
+    unsigned second = 0U;
+    char zone = '\0';
+    int32_t days = 0;
+    if( 16U != strlen( a_stamp ) ||
+        7 != sscanf( a_stamp,
+                     "%4d%2u%2uT%2u%2u%2u%c",
+                     &year,
+                     &month,
+                     &day,
+                     &hour,
+                     &minute,
+                     &second,
+                     &zone ) ||
+        'Z' != zone || hour > 23U || minute > 59U || second > 60U ||
+        !upload_record_days_from_civil( year, month, day, &days ) )
+    {
+        return false;
+    }
+    *a_utc = (int64_t)days * 86400 + (int64_t)hour * 3600 + (int64_t)minute * 60 + second;
+    return true;
+}
+
+upload_record_result_t upload_record_build_probe( const char *a_name,
+                                                  const char *a_text,
+                                                  uint64_t a_seq,
+                                                  cJSON **a_record )
+{
+    if( NULL == a_record )
+    {
+        return UPLOAD_RECORD_SKIPPED;
+    }
+    *a_record = NULL;
+    if( NULL == a_name || NULL == a_text )
+    {
+        return UPLOAD_RECORD_SKIPPED;
+    }
+    upload_record_fields_t fields = { 0 };
+    char stamp[ 20 ] = { 0 };
+    char address[ 13 ] = { 0 };
+    char bssid[ UPLOAD_RECORD_MAC_TEXT ];
+    if( 2 == sscanf( a_name, "gw-%19[^-]-%12[0-9A-Fa-f]-", stamp, address ) )
+    {
+        fields.utc_valid = probe_stamp_utc( stamp, &fields.utc );
+        if( upload_record_format_mac( address, bssid ) )
+        {
+            fields.bssid = bssid;
+        }
+    }
+    cJSON *raw = cJSON_CreateObject();
+    if( NULL == raw || NULL == cJSON_AddStringToObject( raw, "name", a_name ) ||
+        NULL == cJSON_AddStringToObject( raw, "text", a_text ) )
+    {
+        cJSON_Delete( raw );
+        return UPLOAD_RECORD_NO_MEMORY;
+    }
+    return record_finish( record_begin( a_seq, "hotspot_gateway_probe", &fields ), raw, a_record );
 }

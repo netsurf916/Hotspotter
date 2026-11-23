@@ -6,9 +6,9 @@
                  source over one kept TLS connection, and finally decides between done, a timed
                  retry and a final failure. The worker owns every SD read, every HTTP request
                  and its PSRAM buffers; it reports through a portMUX-protected status copy.
-                 All bookkeeping (source identities, dataset descriptors, checkpoints and
-                 capture receipts) lives in /sdcard/upload, so a formatted or replaced card
-                 starts every source again under a new seq epoch.
+                 All bookkeeping (source identities, dataset descriptors, checkpoints, capture
+                 and gateway probe receipts) lives in /sdcard/upload, so a formatted or replaced
+                 card starts every source again under a new seq epoch.
     Copyright 2026 Daniel Wilson
     SPDX-License-Identifier: MIT
 */
@@ -21,6 +21,7 @@
 #include "sdkconfig.h"
 #include "services/capture/capture_service.h"
 #include "services/connectivity/connectivity_service.h"
+#include "services/connectivity/gateway_probe.h"
 #include "services/home/home_service.h"
 #include "services/storage/persistent_store.h"
 #include "services/storage/storage.h"
@@ -61,7 +62,9 @@
 #define UPLOAD_ENDPOINT_KEY "upload/endpoint"
 #define UPLOAD_SOURCES_KEY "upload/sources"
 #define UPLOAD_LAST_KEY "upload/last"
-#define UPLOAD_SOURCES_MAGIC 0x55535231U
+/* Version 1 of the stored source mask predates Probes: bit 4 was Logs. */
+#define UPLOAD_SOURCES_V1_MAGIC 0x55535231U
+#define UPLOAD_SOURCES_MAGIC 0x55535232U
 #define UPLOAD_LAST_MAGIC 0x554C5331U
 #define UPLOAD_SOURCES_ALL ( ( 1U << UPLOAD_SOURCE_COUNT ) - 1U )
 #define UPLOAD_TOKEN_BYTES 32U
@@ -120,9 +123,7 @@
 /* --- SD bookkeeping --------------------------------------------------------------------------- */
 
 #define UPLOAD_DIRECTORY STORAGE_MOUNT_POINT "/upload"
-#define UPLOAD_HISTORY_DIRECTORY STORAGE_MOUNT_POINT "/history"
-#define UPLOAD_HISTORY_NAME "hotspotter.jsonl"
-#define UPLOAD_HISTORY_KEY 1U
+#define UPLOAD_HISTORY_DIRECTORY STORAGE_MOUNT_POINT "/hotspots/history"
 #define UPLOAD_SIGHTINGS_DIRECTORY STORAGE_MOUNT_POINT "/sightings"
 #define UPLOAD_TRACK_DIRECTORY STORAGE_MOUNT_POINT "/breadcrumbs"
 #define UPLOAD_NAME_MAX 47U
@@ -138,6 +139,11 @@
 #define UPLOAD_DATASET_VERSION 1U
 #define UPLOAD_CURSOR_MAGIC 0x55435231U
 #define UPLOAD_RECEIPTS_MAGIC 0x55525031U
+#define UPLOAD_PROBE_RECEIPTS_MAGIC 0x55505231U
+/* Gateway probe reports listed (and receipts kept) per run, per POST, and their largest size. */
+#define UPLOAD_PROBE_MAX 1024U
+#define UPLOAD_PROBE_BATCH 32U
+#define UPLOAD_PROBE_TEXT_MAX 4096U
 #define UPLOAD_FNV32_SEED 2166136261U
 #define UPLOAD_FNV32_PRIME 16777619U
 #define UPLOAD_FNV64_SEED UINT64_C( 14695981039346656037 )
@@ -145,11 +151,20 @@
 
 /* --- Types ------------------------------------------------------------------------------------ */
 
+/** Sources to send. Bits outside known were added after the choice was saved and start on. */
 typedef struct
 {
     uint32_t magic;
     uint32_t mask;
+    uint32_t known;
 } upload_sources_record_t;
+
+/** Version 1: magic and mask only, Logs at bit 4. */
+typedef struct
+{
+    uint32_t magic;
+    uint32_t mask;
+} upload_sources_record_v1_t;
 
 /** Outcome of the last runs, kept across reboots for the Sync view. */
 typedef struct
@@ -255,7 +270,7 @@ typedef struct
     uint32_t tag;
     uint64_t dataset_key;
     uint8_t source_id[ 16 ];
-    uint32_t segment;       /**< File key: 1 for history, segment, day or log sequence. */
+    uint32_t segment;       /**< File key: segment number, day or log sequence. */
     uint32_t line;          /**< Lines of that file already sent. */
     uint32_t offset;        /**< Byte offset just past them. */
     uint32_t anchor_length; /**< Leading bytes of that file covered by anchor_hash. */
@@ -278,6 +293,30 @@ typedef struct
     uint64_t dataset_key;
     upload_receipt_t entries[ UPLOAD_RECEIPT_MAX ];
 } upload_receipts_t;
+
+/** Gateway probe reports the server acknowledged for one dataset, by name hash. */
+typedef struct
+{
+    uint32_t magic;
+    uint32_t count;
+    uint64_t dataset_key;
+    uint64_t hashes[ UPLOAD_PROBE_MAX ];
+} upload_probe_receipts_t;
+
+typedef struct
+{
+    uint64_t hash;
+    bool sent;
+    char name[ UPLOAD_RECORD_PROBE_NAME_MAX + 1U ];
+} upload_probe_entry_t;
+
+/** Probe scratch in PSRAM, allocated for one pass over the reports. */
+typedef struct
+{
+    upload_probe_receipts_t receipts;
+    upload_probe_entry_t entries[ UPLOAD_PROBE_MAX ];
+    char text[ UPLOAD_PROBE_TEXT_MAX + 1U ];
+} upload_probe_work_t;
 
 /** "ds-<key>.set": names one backend so the card can enumerate and prune datasets. The token
     is a secret and is never written to the card. */
@@ -384,6 +423,7 @@ static const char *const source_names[ UPLOAD_SOURCE_COUNT ] = {
     [UPLOAD_SOURCE_SIGHTINGS] = "Sightings",
     [UPLOAD_SOURCE_TRACK] = "Track",
     [UPLOAD_SOURCE_CAPTURES] = "Captures",
+    [UPLOAD_SOURCE_PROBES] = "Probes",
     [UPLOAD_SOURCE_LOGS] = "Logs",
 };
 
@@ -809,11 +849,23 @@ static uint32_t load_sources( void )
 {
     upload_sources_record_t stored = { 0 };
     size_t length = 0U;
-    if( ESP_OK == system_store_read( UPLOAD_SOURCES_KEY, &stored, sizeof( stored ), &length ) &&
-        sizeof( stored ) == length && UPLOAD_SOURCES_MAGIC == stored.magic &&
-        0U == ( stored.mask & ~UPLOAD_SOURCES_ALL ) )
+    if( ESP_OK != system_store_read( UPLOAD_SOURCES_KEY, &stored, sizeof( stored ), &length ) )
     {
-        return stored.mask;
+        return UPLOAD_SOURCES_ALL;
+    }
+    if( sizeof( stored ) == length && UPLOAD_SOURCES_MAGIC == stored.magic )
+    {
+        /* A source the saved choice did not know yet starts on. */
+        return ( stored.mask & stored.known & UPLOAD_SOURCES_ALL ) |
+               ( UPLOAD_SOURCES_ALL & ~stored.known );
+    }
+    if( sizeof( upload_sources_record_v1_t ) == length && UPLOAD_SOURCES_V1_MAGIC == stored.magic )
+    {
+        /* Bits 0..3 are unchanged; Logs moved from bit 4 to make room for Probes, which is on. */
+        const uint32_t kept = stored.mask & ( ( 1U << UPLOAD_SOURCE_PROBES ) - 1U );
+        const uint32_t logs =
+            0U != ( stored.mask & ( 1U << UPLOAD_SOURCE_PROBES ) ) ? 1U << UPLOAD_SOURCE_LOGS : 0U;
+        return kept | logs | ( 1U << UPLOAD_SOURCE_PROBES );
     }
     return UPLOAD_SOURCES_ALL;
 }
@@ -1802,12 +1854,7 @@ static esp_err_t post_batch( const char *a_label, uint32_t *a_accepted )
 static bool history_file_key( const char *a_directory, const char *a_name, uint32_t *a_key )
 {
     (void)a_directory;
-    if( 0 != strcmp( a_name, UPLOAD_HISTORY_NAME ) )
-    {
-        return false;
-    }
-    *a_key = UPLOAD_HISTORY_KEY;
-    return true;
+    return upload_record_history_key( a_name, a_key );
 }
 
 static bool sightings_file_key( const char *a_directory, const char *a_name, uint32_t *a_key )
@@ -2861,6 +2908,267 @@ static esp_err_t captures_run( void )
     return result;
 }
 
+/* --- Gateway probe reports ---------------------------------------------------------------------
+
+   Each report is one small file, sent whole as a hotspot_gateway_probe record. Reports never
+   change once written, so a receipt file per dataset lists the name hashes the server has
+   acknowledged; with a complete listing it keeps only reports still on the card. */
+
+static int probe_entry_compare( const void *a_left, const void *a_right )
+{
+    return strcmp( ( (const upload_probe_entry_t *)a_left )->name,
+                   ( (const upload_probe_entry_t *)a_right )->name );
+}
+
+/** @brief List reports, oldest name first; a_complete is false when some were left out. */
+static esp_err_t probes_list( upload_probe_work_t *a_probe, size_t *a_count, bool *a_complete )
+{
+    *a_count = 0U;
+    *a_complete = true;
+    DIR *directory = opendir( GATEWAY_PROBE_DIRECTORY );
+    if( NULL == directory )
+    {
+        return ENOENT == errno ? ESP_OK : ESP_FAIL; /* No probe ran on this card. */
+    }
+    char path[ UPLOAD_PATH_MAX ];
+    for( struct dirent *entry = readdir( directory ); NULL != entry; entry = readdir( directory ) )
+    {
+        if( !upload_record_probe_name( entry->d_name ) )
+        {
+            continue;
+        }
+        struct stat info;
+        (void)snprintf( path, sizeof( path ), GATEWAY_PROBE_DIRECTORY "/%.63s", entry->d_name );
+        if( 0 != stat( path, &info ) || info.st_size <= 0 ||
+            (uint64_t)info.st_size > UPLOAD_PROBE_TEXT_MAX )
+        {
+            continue;
+        }
+        if( *a_count >= UPLOAD_PROBE_MAX )
+        {
+            *a_complete = false; /* Later reports wait for a run after these are pruned. */
+            break;
+        }
+        upload_probe_entry_t *listed = &a_probe->entries[ ( *a_count )++ ];
+        copy_text( listed->name, sizeof( listed->name ), entry->d_name );
+        listed->hash = upload_record_name_hash( listed->name );
+        listed->sent = false;
+    }
+    (void)closedir( directory );
+    qsort( a_probe->entries, *a_count, sizeof( a_probe->entries[ 0 ] ), probe_entry_compare );
+    return ESP_OK;
+}
+
+static bool probe_receipted( const upload_probe_receipts_t *a_receipts, uint64_t a_hash )
+{
+    for( uint32_t index = 0U; index < a_receipts->count; ++index )
+    {
+        if( a_receipts->hashes[ index ] == a_hash )
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Save the receipts of every sent report. A complete listing keeps only reports still on
+ *        the card; otherwise new receipts join the old ones, the oldest dropped when full.
+ */
+static esp_err_t probe_receipts_save( const char *a_stem,
+                                      upload_slots_t *a_slots,
+                                      upload_probe_work_t *a_probe,
+                                      size_t a_count,
+                                      bool a_complete )
+{
+    upload_probe_receipts_t *receipts = &a_probe->receipts;
+    if( a_complete )
+    {
+        receipts->count = 0U;
+    }
+    for( size_t index = 0U; index < a_count; ++index )
+    {
+        const upload_probe_entry_t *entry = &a_probe->entries[ index ];
+        if( !entry->sent || ( !a_complete && probe_receipted( receipts, entry->hash ) ) )
+        {
+            continue;
+        }
+        if( receipts->count >= UPLOAD_PROBE_MAX )
+        {
+            memmove( &receipts->hashes[ 0 ],
+                     &receipts->hashes[ 1 ],
+                     ( UPLOAD_PROBE_MAX - 1U ) * sizeof( receipts->hashes[ 0 ] ) );
+            receipts->count = UPLOAD_PROBE_MAX - 1U;
+        }
+        receipts->hashes[ receipts->count++ ] = entry->hash;
+    }
+    return slots_save( a_stem, receipts, sizeof( *receipts ), a_slots );
+}
+
+/** @brief Read one report, NUL-terminated; a NUL inside it only ends the text early. */
+static esp_err_t probe_read( const char *a_name, char *a_text )
+{
+    char path[ UPLOAD_PATH_MAX ];
+    (void)snprintf( path, sizeof( path ), GATEWAY_PROBE_DIRECTORY "/%s", a_name );
+    FILE *file = fopen( path, "rb" );
+    if( NULL == file )
+    {
+        return ENOENT == errno ? ESP_ERR_NOT_FOUND : ESP_FAIL;
+    }
+    const size_t length = fread( a_text, 1U, UPLOAD_PROBE_TEXT_MAX, file );
+    const bool failed = 0 != ferror( file );
+    (void)fclose( file );
+    a_text[ failed ? 0U : length ] = '\0';
+    return failed ? ESP_FAIL : ESP_OK;
+}
+
+/** @brief Send every report without a receipt, saving the receipts after each acknowledgment. */
+static esp_err_t probes_run( void )
+{
+    const char *label = source_names[ UPLOAD_SOURCE_PROBES ];
+    stream_sent = 0U;
+    worker_state( UPLOAD_STATE_SENDING, label );
+    worker_message( "Sending %s", label );
+    upload_probe_work_t *probe =
+        heap_caps_calloc( 1U, sizeof( *probe ), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT );
+    if( NULL == probe )
+    {
+        worker_fail( ESP_ERR_NO_MEM, 0, "Out of memory" );
+        return ESP_ERR_NO_MEM;
+    }
+
+    /* Report names stamped with uptime ("gw-u...") can recur on a new card: a card-local
+       identity gives every card its own seq epoch. */
+    size_t count = 0U;
+    bool complete = true;
+    esp_err_t result = identity_load( UPLOAD_RECORD_TAG_PROBES, false, &stream_identity );
+    if( ESP_OK == result )
+    {
+        result = probes_list( probe, &count, &complete );
+    }
+    if( ESP_OK != result )
+    {
+        worker_fail( result, 0, "SD read failed" );
+        heap_caps_free( probe );
+        return result;
+    }
+    stream_epoch = identity_epoch( &stream_identity );
+
+    char stem[ 40 ];
+    (void)snprintf( stem, sizeof( stem ), "ds-%016" PRIx64 "-probes", task_args.dataset_key );
+    upload_slots_t slots;
+    upload_probe_receipts_t *receipts = &probe->receipts;
+    slots_load( stem, receipts, sizeof( *receipts ), &slots );
+    if( !slots.loaded || UPLOAD_PROBE_RECEIPTS_MAGIC != receipts->magic ||
+        task_args.dataset_key != receipts->dataset_key || receipts->count > UPLOAD_PROBE_MAX )
+    {
+        memset( receipts, 0, sizeof( *receipts ) );
+        receipts->magic = UPLOAD_PROBE_RECEIPTS_MAGIC;
+        receipts->dataset_key = task_args.dataset_key;
+    }
+    size_t pending = 0U;
+    for( size_t index = 0U; index < count; ++index )
+    {
+        probe->entries[ index ].sent = probe_receipted( receipts, probe->entries[ index ].hash );
+        if( !probe->entries[ index ].sent )
+        {
+            ++pending;
+        }
+    }
+    if( complete && slots.loaded && receipts->count > count - pending )
+    {
+        /* Forget receipts of reports no longer on the card. Best effort. */
+        (void)probe_receipts_save( stem, &slots, probe, count, complete );
+    }
+
+    size_t next = 0U;
+    while( ESP_OK == result && 0U < pending && !worker_aborted() )
+    {
+        if( !batch_open() )
+        {
+            result = ESP_ERR_NO_MEM;
+            worker_fail( result, 0, "Out of memory" );
+            break;
+        }
+        size_t batch[ UPLOAD_PROBE_BATCH ];
+        size_t batch_count = 0U;
+        for( ; next < count && batch_count < UPLOAD_PROBE_BATCH &&
+               UPLOAD_BODY_MAX - batch_length > UPLOAD_RECORD_ROOM;
+             ++next )
+        {
+            const upload_probe_entry_t *entry = &probe->entries[ next ];
+            if( entry->sent )
+            {
+                continue;
+            }
+            if( ESP_OK != probe_read( entry->name, probe->text ) )
+            {
+                --pending; /* Removed since the listing; it never gets a receipt. */
+                continue;
+            }
+            cJSON *record = NULL;
+            const uint64_t seq = upload_record_probe_seq( stream_epoch, entry->hash );
+            if( UPLOAD_RECORD_BUILT !=
+                upload_record_build_probe( entry->name, probe->text, seq, &record ) )
+            {
+                result = ESP_ERR_NO_MEM;
+                worker_fail( result, 0, "Out of memory" );
+                break;
+            }
+            if( !batch_add( record, 0U == batch_count ) )
+            {
+                --pending; /* Waits for the next run. */
+                ESP_LOGW( TAG, "%s: %s does not fit a batch; skipped", label, entry->name );
+                continue;
+            }
+            batch[ batch_count++ ] = next;
+        }
+        if( ESP_OK != result || 0U == batch_count )
+        {
+            break;
+        }
+        if( !batch_append( "]}" ) )
+        {
+            result = ESP_ERR_NO_MEM;
+            worker_fail( result, 0, "Out of memory" );
+            break;
+        }
+        uint32_t accepted = 0U;
+        result = post_batch( label, &accepted );
+        if( ESP_OK != result )
+        {
+            break;
+        }
+        for( size_t index = 0U; index < batch_count; ++index )
+        {
+            probe->entries[ batch[ index ] ].sent = true;
+        }
+        pending -= batch_count;
+        result = probe_receipts_save( stem, &slots, probe, count, complete );
+        if( ESP_OK != result )
+        {
+            worker_fail( result, 0, "SD write failed" );
+            break;
+        }
+        stream_sent += (uint32_t)batch_count;
+        outcome.sent += (uint32_t)batch_count;
+        outcome.accepted += accepted;
+        worker_counts();
+        worker_message( "Sending %s %" PRIu32, label, stream_sent );
+        vTaskDelay( 1U );
+    }
+    heap_caps_free( probe );
+    if( worker_aborted() )
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if( ESP_OK == result )
+    {
+        ESP_LOGI( TAG, "%s: %" PRIu32 " reports sent", label, stream_sent );
+    }
+    return result;
+}
+
 /* --- Worker ----------------------------------------------------------------------------------- */
 
 static esp_err_t worker_buffers_acquire( void )
@@ -2929,6 +3237,10 @@ static void worker_run( void )
         {
             result = stream_run( early_streams[ index ] );
         }
+    }
+    if( ESP_OK == result && run_includes( UPLOAD_SOURCE_PROBES ) )
+    {
+        result = probes_run();
     }
     if( ESP_OK == result && run_includes( UPLOAD_SOURCE_CAPTURES ) )
     {
@@ -3505,6 +3817,87 @@ static void reply_chunked( const char *a_text )
     } while( start < length );
 }
 
+/** @brief Seq epoch of a source's identity without creating one; 0 when it has none yet. */
+static uint32_t preview_epoch( uint8_t a_tag )
+{
+    upload_identity_t identity;
+    char path[ UPLOAD_PATH_MAX ];
+    (void)snprintf( path, sizeof( path ), UPLOAD_DIRECTORY "/source-%u.id", (unsigned)a_tag );
+    if( ESP_OK == meta_read( path, &identity, sizeof( identity ) ) &&
+        UPLOAD_IDENTITY_MAGIC == identity.magic &&
+        identity_checksum( &identity ) == identity.checksum )
+    {
+        return identity_epoch( &identity );
+    }
+    return 0U;
+}
+
+/** @brief Print the records the first gateway probe reports would become. */
+static void preview_probes( uint32_t a_count )
+{
+    const char *label = source_names[ UPLOAD_SOURCE_PROBES ];
+    DIR *directory = opendir( GATEWAY_PROBE_DIRECTORY );
+    if( NULL == directory )
+    {
+        serial_control_reply( "upload preview %s: no files", label );
+        return;
+    }
+    char *text =
+        heap_caps_malloc( UPLOAD_PROBE_TEXT_MAX + 1U, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT );
+    char *printed =
+        heap_caps_malloc( UPLOAD_PREVIEW_PRINT_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT );
+    if( NULL == text || NULL == printed )
+    {
+        serial_control_reply( "upload preview %s: out of memory", label );
+        (void)closedir( directory );
+        heap_caps_free( text );
+        heap_caps_free( printed );
+        return;
+    }
+    const uint32_t epoch = preview_epoch( UPLOAD_RECORD_TAG_PROBES );
+    serial_control_reply(
+        "upload preview %s dir=%s epoch=%" PRIu32, label, GATEWAY_PROBE_DIRECTORY, epoch );
+    uint32_t shown = 0U;
+    for( struct dirent *entry = readdir( directory ); NULL != entry && shown < a_count;
+         entry = readdir( directory ) )
+    {
+        if( !upload_record_probe_name( entry->d_name ) )
+        {
+            continue;
+        }
+        char name[ UPLOAD_RECORD_PROBE_NAME_MAX + 1U ];
+        copy_text( name, sizeof( name ), entry->d_name );
+        ++shown;
+        if( ESP_OK != probe_read( name, text ) )
+        {
+            serial_control_reply( "upload preview %s: cannot read %s", label, name );
+            continue;
+        }
+        cJSON *record = NULL;
+        const uint64_t seq = upload_record_probe_seq( epoch, upload_record_name_hash( name ) );
+        if( UPLOAD_RECORD_BUILT != upload_record_build_probe( name, text, seq, &record ) )
+        {
+            serial_control_reply( "upload preview %s: out of memory", label );
+            continue;
+        }
+        const bool ok =
+            cJSON_PrintPreallocated( record, printed, (int)UPLOAD_PREVIEW_PRINT_BYTES - 8, false );
+        cJSON_Delete( record );
+        if( ok )
+        {
+            reply_chunked( printed );
+        }
+        else
+        {
+            serial_control_reply( "upload preview %s: %s too large", label, name );
+        }
+    }
+    (void)closedir( directory );
+    heap_caps_free( text );
+    heap_caps_free( printed );
+    serial_control_reply( "upload preview %s done: %" PRIu32 " report(s)", label, shown );
+}
+
 /**
  * @brief Print the records the first lines of a source would become, without the network.
  * @details Reads the oldest file from its start, ignores every cursor and changes nothing; a
@@ -3541,17 +3934,8 @@ static void preview_source( const upload_stream_t *a_stream, uint32_t a_count )
         return;
     }
 
-    uint32_t epoch = 0U;
-    upload_identity_t identity;
+    const uint32_t epoch = preview_epoch( a_stream->tag );
     char path[ UPLOAD_PATH_MAX ];
-    (void)snprintf(
-        path, sizeof( path ), UPLOAD_DIRECTORY "/source-%u.id", (unsigned)a_stream->tag );
-    if( ESP_OK == meta_read( path, &identity, sizeof( identity ) ) &&
-        UPLOAD_IDENTITY_MAGIC == identity.magic &&
-        identity_checksum( &identity ) == identity.checksum )
-    {
-        epoch = identity_epoch( &identity );
-    }
 
     char *line =
         heap_caps_malloc( UPLOAD_FILE_BUFFER_BYTES + 1U, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT );
@@ -3623,7 +4007,7 @@ static void preview_command( int a_argc, char *const a_argv[] )
     if( a_argc < 3 || !find_source( a_argv[ 2 ], &source ) )
     {
         serial_control_reply(
-            "upload preview: usage upload preview <hotspots|sightings|track|logs> "
+            "upload preview: usage upload preview <hotspots|sightings|track|probes|logs> "
             "[count]" );
         return;
     }
@@ -3642,6 +4026,11 @@ static void preview_command( int a_argc, char *const a_argv[] )
     if( !storage_is_available() )
     {
         serial_control_reply( "upload preview: no SD card" );
+        return;
+    }
+    if( UPLOAD_SOURCE_PROBES == source )
+    {
+        preview_probes( count );
         return;
     }
     for( size_t index = 0U; index < sizeof( streams ) / sizeof( streams[ 0 ] ); ++index )
@@ -4048,7 +4437,8 @@ esp_err_t upload_service_set_source_enabled( upload_source_t a_source, bool a_en
         return ESP_ERR_INVALID_STATE;
     }
     portENTER_CRITICAL( &state_lock );
-    upload_sources_record_t next = { .magic = UPLOAD_SOURCES_MAGIC, .mask = sources_mask };
+    upload_sources_record_t next = {
+        .magic = UPLOAD_SOURCES_MAGIC, .mask = sources_mask, .known = UPLOAD_SOURCES_ALL };
     portEXIT_CRITICAL( &state_lock );
     if( a_enabled )
     {

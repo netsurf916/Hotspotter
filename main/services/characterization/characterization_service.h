@@ -32,8 +32,40 @@ typedef enum
     CHARACTERIZATION_ACTIVITY_QUEUED,
     CHARACTERIZATION_ACTIVITY_JOIN,
     CHARACTERIZATION_ACTIVITY_HTTPS,
-    CHARACTERIZATION_ACTIVITY_PREEMPTED
+    CHARACTERIZATION_ACTIVITY_PREEMPTED,
+    CHARACTERIZATION_ACTIVITY_TIME,            /**< Observational NTP query. */
+    CHARACTERIZATION_ACTIVITY_CAMERA,          /**< Gateway camera hint. */
+    CHARACTERIZATION_ACTIVITY_WAITING_HISTORY, /**< Checks wait for history to load. */
 } characterization_activity_t;
+
+/** Which saved password, if any, applies to an access point. */
+typedef enum
+{
+    CREDENTIAL_NOT_NEEDED = 0, /**< Open or OWE. */
+    CREDENTIAL_KNOWN,          /**< A profile has joined this exact access point. */
+    CREDENTIAL_INFERRED,       /**< Exactly one same-SSID profile has evidence here. */
+    CREDENTIAL_AMBIGUOUS,      /**< Several profiles have evidence: the user picks one. */
+    CREDENTIAL_UNMATCHED,      /**< Same-SSID profiles exist, none with evidence here. */
+    CREDENTIAL_NONE,           /**< No saved password for this SSID. */
+    CREDENTIAL_UNSUPPORTED,    /**< 802.1X enterprise or another mode the station cannot join. */
+} characterization_credential_t;
+
+/** How the latest attempt on an access point ended. */
+typedef enum
+{
+    ATTEMPT_NONE = 0,
+    ATTEMPT_GREEN,
+    ATTEMPT_YELLOW,
+    ATTEMPT_JOIN_FAILED, /**< Association, authentication or DHCP failed. */
+    ATTEMPT_TIMED_OUT,   /**< Association/DHCP did not finish in time. */
+    ATTEMPT_ABORTED,     /**< Out of range, credentials removed, or the probe failed to start. */
+} characterization_attempt_t;
+
+typedef struct
+{
+    bool auto_check;           /**< Check eligible access points by themselves. */
+    uint16_t match_distance_m; /**< GPS evidence radius for inferring a profile; 0 = off. */
+} characterization_settings_t;
 
 typedef struct
 {
@@ -61,10 +93,36 @@ typedef struct
     double last_observed_longitude_deg;
     /** Network-identity evidence from this BSSID's latest successful characterization. */
     characterization_network_evidence_t network_evidence;
+    characterization_credential_t credential;
+    uint8_t profile_candidates; /**< Compatible same-SSID profiles. */
+    characterization_attempt_t last_attempt;
+    int32_t last_attempt_reason; /**< Wi-Fi disconnect reason for a failed join, else 0. */
+    int64_t last_attempt_us;
+    uint32_t attempts;        /**< Attempts this power cycle. */
+    uint32_t camera_evidence; /**< Gateway camera-hint flags of the latest check. */
 } characterization_ap_view_t;
 
 /** @brief Initialize the characterization service and its observation state. */
 esp_err_t characterization_service_init( void );
+
+/** @brief Current settings. */
+void characterization_service_settings( characterization_settings_t *a_settings );
+
+/** @brief Validate, persist and apply settings. */
+esp_err_t characterization_service_set_settings( const characterization_settings_t *a_settings );
+
+/**
+ * @brief Check one access point now with a chosen profile (Join with profile).
+ * @details Bypasses the signal gates, not eligibility of the profile's security.
+ */
+esp_err_t characterization_service_request_with_profile( const uint8_t a_bssid[ 6 ],
+                                                         const char *a_profile_id );
+
+/** @brief Short label of a credential state ("Known", "Pick password", ...). */
+const char *characterization_credential_label( characterization_credential_t a_credential );
+
+/** @brief Short description of an attempt outcome ("Join failed", ...). */
+const char *characterization_attempt_label( characterization_attempt_t a_attempt );
 
 /** @brief Advance passive observation/model work owned by the service. */
 void characterization_service_poll( void );

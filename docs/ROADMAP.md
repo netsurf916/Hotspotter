@@ -47,7 +47,12 @@ README, Architecture, Characterization, Serial control, and `docs/apps/` describ
 - [x] Replace the fixed 5-second scan cadence with 200 ms/channel passive sweeps followed by a 2.8-second nominal characterization phase.
 - [x] Route manual check requests through the characterization service API.
 - [x] Preserve prior in-memory green/yellow after transient recharacterization failure.
-- [ ] Show a preempted attempt as **Paused** for every connectivity client, not only firmware updates.
+- [x] Show a preempted attempt as **Paused** for every connectivity client.
+- [x] RFScout Hotspots check pipeline: random locally administered station MAC per characterization join (factory MAC for uploads and updates), observational NTP query after DHCP, and an experimental gateway camera hint after a limited result, with reports on the card.
+- [x] Bound the live AP table at 192 entries with RFScout's four-tier eviction.
+- [x] Settings for automatic checks (**Auto check**) and the password-inference radius (**Match distance**); automatic checks wait for the history replay.
+- [x] Keep the latest attempt outcome and Wi-Fi disconnect reason per BSSID in memory and show it on the access-point page.
+- [ ] Turn the gateway camera hint from experimental into a reviewed feature, or drop it, once field reports have been looked at.
 
 ## Phase 3 - profiles and identity
 
@@ -57,24 +62,31 @@ README, Architecture, Characterization, Serial control, and `docs/apps/` describ
 - [x] Add explicit compatible build browsing/install for main, open PR candidates, drafts, prereleases, and releases.
 - [x] Stream OTA firmware into the inactive slot with SHA-256/image/readback validation, commit, and reboot.
 - [x] Confirm pending OTA images after mandatory startup checks so ESP-IDF rollback remains meaningful.
-- [ ] Add a cancel control for a firmware check or install, or decide that none is wanted.
+- [x] Cancel a firmware check, or an install still finding a network, when the **Firmware updates** page is left.
+- [ ] Decide whether a download or verification in progress needs a cancel control.
 - [ ] Move the update service's 32 KiB catalog working copy and materialized build table out of fixed internal RAM or otherwise reduce/justify the retained internal-RAM footprint; review cJSON allocation behavior at the same time.
 - [ ] Decide and document the pre-1.0 firmware-authenticity/storage threat model, including whether to enable Secure Boot/signed-app enforcement and flash encryption. Flash encryption would also protect the SD card keys, the upload token and saved passwords in LittleFS.
 - [ ] Hardware-validate OTA success, cancellation, interrupted transfer, verification failure, and rollback behavior.
 
 - [x] Network profile service with stable profile IDs and service-owned JSON schema.
 - [x] Credential storage in internal LittleFS.
-- [ ] Add stable profile references to SD-side network/history schema if the product needs that relationship.
+- [x] Several profiles per SSID, each learning the BSSIDs it joined (32, oldest forgotten), with a minimum security rank; Known/Inferred/ambiguous/unmatched credential states from learned BSSIDs, nearby sightings and history location; schema 2 with migration from schema 1.
+- [x] Join with profile (**Try**) and a Passwords page per network; Saved passwords list in System.
+- [ ] Add stable profile references to SD-side network/history schema if the product needs that relationship beyond learned BSSIDs.
 - [x] Credential entry UI for observed secured APs, masked with a show toggle.
 - [x] Saved-password and Home markers in the Nearby list.
+- [ ] Optional 802.1X enterprise (WPA2/WPA3-Enterprise) support, opt-in per network: it needs an identity, an EAP method and CA certificate validation in the profile, a UI to enter them, and `CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT` enabled again in `sdkconfig.defaults` (with its memory cost reviewed). Until then such networks read **Unsupported**.
+- [ ] Make profile BSSID learning transactional like save/remove, so a LittleFS write failure cannot leave the learned list in RAM diverged from storage.
 - [ ] TLS expectation model, preferably SPKI/public-key identity where appropriate.
 - [x] GPS UTC bootstrap/reference through the shared time service.
 - [x] Use SNTP when an upload needs a valid clock and has none.
-- [ ] Define policy for comparing network/SNTP time with GPS time, and for SNTP outside uploads.
+- [x] Observational NTP during every check: recorded with its difference from trusted local time, adopted only by a clockless device.
+- [ ] Define policy for acting on a network's NTP difference and for comparing network time with GPS time.
 
 ## Phase 4 - persistent history
 
 - [x] SD-hosted append-only JSON Lines characterization journal with explicit format versioning.
+- [x] Replace it with RFScout's Hotspots history format: segmented journal (256 KiB, 32 segments), characterization/location/summary records, persistent identities per (network identity, BSSID), background replay with progress, and a one-time migration of the single-file journal.
 - [x] Replay durable JSONL history into a growable PSRAM-backed runtime index.
 - [x] Characterization-owned persistence adapter keeping filesystem/journal details below domain logic.
 - [x] Deferred ordered dirty-state flush: failed/unavailable history writes are queued in growable PSRAM and retried when the history journal becomes available.
@@ -82,13 +94,13 @@ README, Architecture, Characterization, Serial control, and `docs/apps/` describ
 - [x] Persist only meaningful green/yellow BSSID history; keep passive-only/red noise transient.
 - [ ] AP/network relationship schema.
 - [ ] Attempt summary schema, including durable failed-attempt outcome/counts without overwriting last validated green/yellow.
-- [x] Network-configuration epoch schema for SSID/security/netmask/gateway/DNS, excluding assigned-client-IP churn from material revisions.
-- [x] BSSID-level centroid-sum aggregation for successful characterization samples.
-- [x] Reset/isolate geographic aggregation when SSID/security or material network configuration starts a new history epoch.
-- [ ] Add geographic bounds/accuracy-aware aggregation if needed.
+- [x] Separate identities when SSID/security or the network configuration (gateway, netmask, DNS, gateway MAC) conflicts, so status, counts and locations of a replaced network are not inherited; the client IP is no longer stored.
+- [x] Location bounds per identity, with a location record for every located check and whenever the receiver moved 50 m, so RFScoutWeb can place every hotspot.
+- [ ] Add accuracy-aware location aggregation if needed.
 - [x] Encrypt the SD card (AES-256-CBC-ESSIV below FatFs, keys in internal flash, MAC-sealed header and backup), carrying a plaintext card's history across the conversion.
 - [ ] SD loss/reinsert recovery: remount a reinserted card without a restart, and resume capture, journals and logs on it.
-- [ ] JSONL journal compaction/retention policy.
+- [x] Journal compaction to one summary per identity, automatic after a replay of more than 1 MiB or at 32 segments, and manual from System → Checking & history.
+- [ ] History aging: whether very old identities should ever be dropped.
 - [ ] Show live access-point evidence from the in-memory characterization when the SD history has no record (for example without a card).
 
 ## Phase 5 - travel UX
@@ -102,14 +114,15 @@ README, Architecture, Characterization, Serial control, and `docs/apps/` describ
 - [x] Session-only global input lock with wake-only behavior while locked and a visible LOCK indicator.
 - [x] Per-BSSID live and historical pages with retained network configuration, validation metadata, public egress/colo, location centroid, and explicit recheck on live eligible BSSIDs.
 - [x] Type-to-filter in Hotspots.
-- [ ] Extend AP pages with richer freshness/recent-attempt context beyond the currently retained successful evidence.
+- [x] Last attempt outcome and reason on the access-point page.
+- [ ] Extend AP pages with durable recent-attempt context (attempts are kept in memory only).
 - [ ] Show historical result while new-session characterization is pending.
-- [ ] Recent-attempt failure indicator that does not overwrite historical green/yellow.
-- [ ] Profile management list (per-network forget via an empty password is implemented).
+- [ ] Recent-attempt failure indicator for a characterized network in the Nearby list that does not overwrite historical green/yellow (only uncharacterized rows show **Join failed**/**Timed out**).
+- [x] Profile management list (System → Saved passwords).
 - [x] Make profile save/remove transactional in memory so a persistent-store write failure cannot leave RAM diverged from LittleFS.
 - [ ] Propagate/present persistence failures for UI-owned Nearby retention settings instead of silently keeping session-only changes when the LittleFS write fails.
 - [ ] Decide whether automatic internal-LittleFS format-on-mount-failure is the desired long-term recovery policy. It now also deletes the SD card keys, the upload token and Homes, so the encrypted card is formatted on the next mount; if retained, provide clear user-visible data-loss/recovery semantics.
-- [x] Hotspots view for durable yellow/green BSSID history with validation and aggregate location detail.
+- [x] Hotspots view for durable yellow/green BSSID history with validation and aggregate location detail, loading progress, and **Set as Home** from history.
 - [ ] Optional broader/coarse location-history visualization beyond the hotspot list.
 
 ## Phase 6 - field capture and sync
@@ -118,11 +131,16 @@ README, Architecture, Characterization, Serial control, and `docs/apps/` describ
 - [x] Sightings journal of eligible APs with a 50 m movement gate.
 - [x] Daily GPS breadcrumb track with speed-adaptive sampling.
 - [x] RFScoutWeb upload: knock-and-approve enrollment with token fingerprint, schema 3 records from history, sightings, track and logs, captures confirmed by SHA-256, per-source cursors on the card, retries, source toggles and endpoint editing.
+- [x] Upload the RFScout-format history and the gateway probe reports (Probes source with receipts); source choice v2 so new sources start on.
 - [x] Home networks with presence detection, gateway verification, BSSID learning, battery floor, and one automatic upload per visit.
+- [x] Retry an automatic Home upload that could not start; let a successful manual upload at Home count as the visit's sync.
 - [ ] Poll the enrollment state on the device while approval is pending, so an approved device uploads without a second manual run.
-- [ ] Retry an automatic Home upload within the same visit when it could not start, gave up, or waited for approval.
+- [ ] Retry an automatic Home upload within the same visit when it gave up or waited for approval.
+- [ ] Rate-limit the retry of an automatic Home upload that cannot start (it is tried, and logged, every second).
 - [ ] Upload-aware capture retention: prefer deleting segments that were already delivered.
-- [ ] Breadcrumb retention, and settings to turn the track off or pause it at Home.
+- [x] Breadcrumb retention: delete the oldest daily track while the card has less than 256 MB free.
+- [ ] Coordinate the free-space reserves: capture retention keeps only its segment size plus 64 MiB free, below the breadcrumbs' 256 MB, so a card filled by captures keeps little more than today's track.
+- [ ] Settings to turn the track off or pause it at Home.
 - [ ] Keep sightings that arrive while no card is mounted instead of dropping them.
 - [ ] Capture modes beyond riding the scan, such as staying on one channel.
 - [ ] Hardware-validate capture drop rates, encrypted SD throughput during capture and upload, and long-run card behavior.
@@ -135,14 +153,22 @@ README, Architecture, Characterization, Serial control, and `docs/apps/` describ
 - After hardware testing, should the -80 dBm first-attempt floor or +4 dB failed-retry improvement gate be adjusted?
 - After hardware testing, should the 200 ms/channel dwell or 2.8-second characterization window be adjusted, now that capture also depends on the dwell?
 - How much attempt history should be retained versus aggregated?
-- Should GPS bounds be literal observation bounds, accuracy-expanded bounds, or both?
-- What retention/aging rules should bound long-term history growth?
+- Should location bounds stay literal observation bounds, or also be expanded by reported accuracy?
+- What aging rules, beyond compaction, should bound long-term history growth?
 - Should Hotspotter supplement the Cloudflare HTTPS viability check with a plain-HTTP known-response probe for deterministic captive-portal detection?
 - How should rotating infrastructure BSSIDs be grouped without over-merging unrelated networks?
 - Should a card without this device's header be formatted only after confirmation, rather than at once?
 - Should Hotspotter capture BLE advertisements alongside Wi-Fi frames, or stay Wi-Fi only?
 - Should a manual upload be allowed over a yellow network or a Home that is not green?
 - What later role, if any, should Meshtastic play?
+
+## Recorded decisions
+
+- **WEP and WPA (WPA1) stay supported.** RFScout's Hotspots does not join them; Hotspotter keeps joining them, ranked below WPA2. A WEP password is never tried on a WPA network or the reverse.
+- **802.1X enterprise is deliberately not supported yet.** It needs an identity, an EAP method and CA validation per profile, and `CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT`, which the baseline disables (see [Architecture](ARCHITECTURE.md#memory-policy)). It is listed above as a future opt-in; until then enterprise and WAPI networks read **Unsupported**.
+- **A lone saved password with no learned access points is inferred.** RFScout requires evidence; Hotspotter tries such a password so passwords saved before learning existed, or just typed in, keep working.
+- **An NTP failure does not make a check yellow.** RFScout scores it; Hotspotter records the NTP evidence but derives status from the HTTPS check only.
+- **The client IP address is not stored in history**, as in RFScout.
 
 ## Non-goals for the baseline
 

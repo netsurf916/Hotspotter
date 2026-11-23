@@ -14,7 +14,10 @@
 #include "services/characterization/characterization_history.h"
 #include "services/characterization/characterization_service.h"
 #include "services/home/home_service.h"
+#include "services/profile/profile_service.h"
 #include "services/time/time_service.h"
+
+#include "esp_timer.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -155,6 +158,9 @@ static void hotspots_refresh( void )
 {
     hotspot_model_refresh( false );
     const char *filter = lv_textarea_get_text( search );
+    /* Keep the loading percentage moving while history replays. */
+    if( characterization_history_is_available() && !characterization_history_ready() )
+        hotspot_model_refresh( true );
     const bool changed = shown_generation != hotspot_model_generation() ||
                          0 != strncmp( shown_filter, filter, sizeof( shown_filter ) );
     if( !changed && 0U != row_count )
@@ -179,7 +185,8 @@ static void hotspots_refresh( void )
         if( time_service_get( &now ) && group->last_validated > 0 && now >= group->last_validated )
             ui_format_age( (int64_t)( now - group->last_validated ), age, sizeof( age ) );
         ui_label_setf( row->subtitle,
-                       "%s \xE2\x80\xA2 %u AP%s \xE2\x80\xA2 %u check%s%s%s",
+                       "%s%s \xE2\x80\xA2 %u AP%s \xE2\x80\xA2 %u check%s%s%s",
+                       0U != group->camera_evidence ? "CAM \xE2\x80\xA2 " : "",
                        ui_auth_label( group->auth_mode ),
                        (unsigned)group->bssid_count,
                        1U == group->bssid_count ? "" : "s",
@@ -212,15 +219,28 @@ static void hotspots_refresh( void )
         lv_obj_delete( rows[ row_count ].root );
         memset( &rows[ row_count ], 0, sizeof( rows[ row_count ] ) );
     }
-    ui_label_setf( summary,
-                   "%u networks \xE2\x80\xA2 %u APs",
-                   (unsigned)hotspot_model_count(),
-                   (unsigned)hotspot_model_bssid_total() );
+    if( characterization_history_is_available() && !characterization_history_ready() )
+        ui_label_setf(
+            summary, "Loading %u%%", (unsigned)characterization_history_replay_percent() );
+    else
+        ui_label_setf( summary,
+                       "%u nets \xE2\x80\xA2 %u APs%s%s",
+                       (unsigned)hotspot_model_count(),
+                       (unsigned)hotspot_model_bssid_total(),
+                       0U != characterization_history_bad_lines() ? " \xE2\x80\xA2 BAD" : "",
+                       characterization_history_write_pending() ? " \xE2\x80\xA2 SD!" : "" );
+    ui_label_color( summary,
+                    characterization_history_write_pending() ? UI_COLOR_ORANGE : UI_COLOR_MUTED );
 
     if( 0U == shown )
     {
         lv_obj_remove_flag( empty_state, LV_OBJ_FLAG_HIDDEN );
-        if( !characterization_history_is_available() )
+        if( characterization_history_is_available() && !characterization_history_ready() )
+        {
+            ui_label_set( empty_title, "Loading history" );
+            ui_label_set( empty_detail, "Verified hotspots appear in a moment" );
+        }
+        else if( !characterization_history_is_available() )
         {
             ui_label_set( empty_title, "History unavailable" );
             ui_label_set( empty_detail, "Insert an SD card to keep verified hotspots" );
@@ -272,6 +292,57 @@ static const characterization_history_entry_t *group_members[ HOTSPOT_MEMBER_MAX
 static size_t group_member_count;
 static uint8_t group_member_bssids[ HOTSPOT_MEMBER_MAX ][ 6 ];
 
+static lv_obj_t *group_home_button;
+
+static void group_home_clicked( lv_event_t *a_event )
+{
+    (void)a_event;
+    const int existing = home_service_find( group_identity.ssid, group_identity.auth_mode );
+    if( existing >= 0 )
+    {
+        (void)home_service_remove( (size_t)existing );
+        ui_toast( "No longer a Home network", UI_COLOR_MUTED );
+        ui_page_pop();
+        return;
+    }
+    characterization_network_evidence_t evidence = { 0 };
+    bool location_valid = false;
+    double latitude = 0.0;
+    double longitude = 0.0;
+    for( size_t index = 0U; index < group_member_count; ++index )
+    {
+        const characterization_history_entry_t *entry = group_members[ index ];
+        if( !evidence.subnet_valid && entry->evidence.subnet_valid )
+        {
+            evidence.subnet_valid = true;
+            evidence.gateway = entry->evidence.gateway;
+            evidence.netmask = entry->evidence.netmask;
+        }
+        if( !evidence.gateway_mac_valid && entry->evidence.gateway_mac_valid )
+        {
+            evidence.gateway_mac_valid = true;
+            memcpy( evidence.gateway_mac, entry->evidence.gateway_mac, 6U );
+        }
+        if( !location_valid && entry->location_valid )
+        {
+            location_valid = true;
+            latitude = entry->centroid_latitude_deg;
+            longitude = entry->centroid_longitude_deg;
+        }
+    }
+    const esp_err_t result = home_service_add_known( group_identity.ssid,
+                                                     group_identity.auth_mode,
+                                                     (const uint8_t( * )[ 6 ])group_member_bssids,
+                                                     group_member_count,
+                                                     &evidence,
+                                                     location_valid,
+                                                     latitude,
+                                                     longitude );
+    ui_toast( ESP_OK == result ? LV_SYMBOL_HOME " Home saved" : "Up to 4 Home networks",
+              ESP_OK == result ? UI_COLOR_PURPLE : UI_COLOR_YELLOW );
+    ui_page_pop();
+}
+
 static void group_member_clicked( lv_event_t *a_event )
 {
     const size_t index = (size_t)(uintptr_t)lv_event_get_user_data( a_event );
@@ -318,8 +389,25 @@ static void open_group_page( size_t a_group_index )
                        distance );
     }
 
-    ui_section( body, "ACCESS POINTS" );
     group_member_count = hotspot_model_members( group, group_members, HOTSPOT_MEMBER_MAX );
+    bool joined_by_profile = false;
+    for( size_t index = 0U; index < group_member_count; ++index )
+        if( NULL != profile_service_for_bssid(
+                        group_members[ index ]->bssid, group->ssid, group->auth_mode ) )
+            joined_by_profile = true;
+    const bool is_home = home_service_find( group->ssid, group->auth_mode ) >= 0;
+    group_home_button =
+        ui_button( body,
+                   LV_SYMBOL_HOME,
+                   is_home ? "Home: remove"
+                           : ( joined_by_profile ? "Set as Home" : "Home needs a saved password" ),
+                   is_home ? UI_BUTTON_DANGER : UI_BUTTON_SECONDARY,
+                   group_home_clicked,
+                   NULL );
+    lv_obj_set_width( group_home_button, LV_PCT( 100 ) );
+    ui_set_enabled( group_home_button, is_home || joined_by_profile );
+
+    ui_section( body, "ACCESS POINTS" );
     gps_snapshot_t gps = { 0 };
     const bool have_fix = gps_snapshot_get( &gps ) && gps.location_valid;
     for( size_t index = 0U; index < group_member_count; ++index )
@@ -417,8 +505,29 @@ static void bssid_refresh( void *a_context )
             bssid_signal, "last %d dBm \xE2\x80\xA2 channel %u", ap->rssi_dbm, ap->channel );
     char activity[ 24 ];
     ui_activity_text( ap, activity, sizeof( activity ) );
-    ui_label_set( bssid_state,
-                  '\0' != activity[ 0 ] ? activity : ( ap->eligible ? "Idle" : "Not eligible" ) );
+    if( '\0' != activity[ 0 ] )
+        ui_label_set( bssid_state, activity );
+    else if( ATTEMPT_NONE != ap->last_attempt )
+    {
+        char age[ 12 ];
+        ui_format_age(
+            ( esp_timer_get_time() - ap->last_attempt_us ) / 1000000LL, age, sizeof( age ) );
+        if( 0 != ap->last_attempt_reason )
+            ui_label_setf( bssid_state,
+                           "%s \xE2\x80\xA2 last: %s (reason %ld), %s ago",
+                           characterization_credential_label( ap->credential ),
+                           characterization_attempt_label( ap->last_attempt ),
+                           (long)ap->last_attempt_reason,
+                           age );
+        else
+            ui_label_setf( bssid_state,
+                           "%s \xE2\x80\xA2 last: %s, %s ago",
+                           characterization_credential_label( ap->credential ),
+                           characterization_attempt_label( ap->last_attempt ),
+                           age );
+    }
+    else
+        ui_label_set( bssid_state, characterization_credential_label( ap->credential ) );
     ui_set_enabled( bssid_recheck,
                     ap->eligible && ap->currently_observed && !ap->characterization_pending );
 }
@@ -478,8 +587,12 @@ void ui_open_bssid_page( const uint8_t a_bssid[ 6 ],
     {
         char text[ 48 ];
         ui_label_set( ui_kv_row( card, "Security" ), ui_auth_label( a_auth_mode ) );
-        ui_format_ipv4( network.client_ip, text, sizeof( text ) );
-        ui_label_set( ui_kv_row( card, "Client IP" ), text );
+        /* Client addresses are not kept in history (as in RFScout); older records may have one. */
+        if( 0U != network.client_ip )
+        {
+            ui_format_ipv4( network.client_ip, text, sizeof( text ) );
+            ui_label_set( ui_kv_row( card, "Client IP" ), text );
+        }
         ui_format_ipv4( network.netmask, text, sizeof( text ) );
         ui_label_set( ui_kv_row( card, "Netmask" ), text );
         ui_format_ipv4( network.gateway, text, sizeof( text ) );
@@ -507,9 +620,18 @@ void ui_open_bssid_page( const uint8_t a_bssid[ 6 ],
             ui_kv_row( card, "Successful checks" ), "%lu", (unsigned long)history.success_count );
         if( history.location_valid )
             ui_label_setf( ui_kv_row( card, "Location" ),
-                           "%.5f, %.5f",
+                           "%.5f, %.5f (%lu pts)",
                            history.centroid_latitude_deg,
-                           history.centroid_longitude_deg );
+                           history.centroid_longitude_deg,
+                           (unsigned long)history.location_samples );
+        if( network.ntp_valid && network.ntp_delta_valid )
+            ui_label_setf(
+                ui_kv_row( card, "Network time" ), "%+ld s from local", (long)network.ntp_delta_s );
+        else if( network.ntp_valid )
+            ui_label_set( ui_kv_row( card, "Network time" ), "answered (unscored)" );
+        if( 0U != history.camera_evidence )
+            ui_label_set( ui_kv_row( card, "Gateway hint" ), "camera-like banner (tentative)" );
+        ui_label_setf( ui_kv_row( card, "Identity" ), "#%lu", (unsigned long)history.identity_id );
     }
     else
         ui_label( card,

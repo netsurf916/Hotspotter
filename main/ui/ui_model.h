@@ -85,6 +85,7 @@ typedef struct
     uint16_t cluster_count;
     uint8_t best_status;
     int64_t last_validated;
+    uint32_t camera_evidence; /**< Any member's gateway camera hint. */
     bool distance_valid;
     double distance_m;
     const char *direction;

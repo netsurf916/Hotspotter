@@ -13,6 +13,7 @@
 
 #include "esp_err.h"
 #include "esp_wifi_types_generic.h"
+#include "services/characterization/characterization_grouping.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -71,6 +72,19 @@ const home_network_t *home_service_at( size_t a_index );
  *          gateway evidence of the latest characterization and the current GPS fix.
  */
 esp_err_t home_service_add( const char *a_ssid, wifi_auth_mode_t a_auth_mode );
+
+/**
+ * @brief Make a network a Home from recorded evidence (the Hotspots history), wherever the
+ *        device is now: its access points, gateway evidence and location are copied.
+ */
+esp_err_t home_service_add_known( const char *a_ssid,
+                                  wifi_auth_mode_t a_auth_mode,
+                                  const uint8_t ( *a_bssids )[ 6 ],
+                                  size_t a_bssid_count,
+                                  const characterization_network_evidence_t *a_evidence,
+                                  bool a_location_valid,
+                                  double a_latitude_deg,
+                                  double a_longitude_deg );
 
 /** @brief Remove a Home by index. */
 esp_err_t home_service_remove( size_t a_index );

@@ -1,6 +1,6 @@
 # Serial control
 
-Serial control lets a host inspect and drive a connected Hotspotter over USB: switch views, tap the screen, press trackball and keyboard keys, capture the screen, save a password, check a network, run an upload, and set up or simulate a Home. It is how the device is tested without touching it, and how a field problem is checked once the device is back on the desk.
+Serial control lets a host inspect and drive a connected Hotspotter over USB: switch views, tap the screen, press trackball and keyboard keys, capture the screen, save a password, check a network, change the checking settings, inspect or compact the history, run an upload, and set up or simulate a Home. It is how the device is tested without touching it, and how a field problem is checked once the device is back on the desk.
 
 Firmware built with `CONFIG_HOTSPOTTER_SERIAL_CONTROL` (menu **Hotspotter**, on by default) accepts line commands on the same USB Serial/JTAG port that `idf.py monitor` uses. Anyone with the USB cable can already flash the device, so it adds no remote access. How it is built is in [Architecture](ARCHITECTURE.md#serial-control).
 
@@ -41,10 +41,10 @@ A command line is at most 159 characters; a longer line is discarded whole rathe
 | `heap` | Free and largest blocks of internal, DMA-capable and PSRAM memory, and the lowest internal free since boot |
 | `view [name\|1-5]` | Without an argument, list the views with their numbers (`*` marks the visible one). With one, show that view (`view sync`, `view 4`) and close any open pages |
 | `back` | Close the top page; replies with the new page depth. Unlike the Back key it does not leave a view for Nearby |
-| `tap <x> <y> [ms]` | Touch the screen at a point for `ms` (default 80, at least 40). Replies `busy` while an earlier tap or swipe still runs |
+| `tap <x> <y> [ms]` | Touch the screen at a point for `ms` (default 80, at least 40). Replies `busy` while an earlier tap or swipe still runs, or while the input lock is on |
 | `swipe <x0> <y0> <x1> <y1> [ms]` | Drag from one point to another over `ms` (default 300) |
-| `key <name> [count]` | Inject a trackball or special key, as if pressed: `up`, `down`, `left`, `right`, `select`, `long`, `back`, `enter`, `backspace`, `space`. At most 16 repeats per command; the input queue holds 15. Replies with the number queued |
-| `type <text>` | Type characters as if from the keyboard; words are joined with one space. At most 15 characters are queued per command; replies `typed=N`. Split longer text over several commands |
+| `key <name> [count]` | Inject a trackball or special key, as if pressed: `up`, `down`, `left`, `right`, `select`, `long`, `back`, `enter`, `backspace`, `space`. At most 16 repeats per command; the input queue holds 63 events. Replies `sent=N`, the number queued |
+| `type <text>` | Type characters as if from the keyboard; words are joined with one space. Up to 63 characters fit the input queue; replies `typed=N`, the number queued. Split longer text over several commands |
 | `screen` | Dump the display framebuffer (see [Screen capture](#screen-capture)) |
 | `reboot` | Restart the device |
 
@@ -81,15 +81,16 @@ The card is encrypted, so these commands are the way to read it from a host. See
 | `sd cat <path> [offset] [bytes]` | Up to 1024 bytes of a file as text lines, unprintable bytes escaped as `\xNN`. A negative offset counts from the end (`sd cat logs/hotspotter-03.log -1024`) |
 | `sd hex <path> [offset] [bytes]` | Up to 4096 bytes (default 256) as `hs> x <offset> <hex>` lines of 32 bytes, for `tools/pcapng_check.py` |
 
-`sd hex` is not listed in the `sd` usage text that `help` prints.
-
 ### Networks
 
 | Command | Does |
 | --- | --- |
-| `aps` | Up to 40 retained access points: BSSID, RSSI, channel, security, `st` (0 red, 1 yellow, 2 green), `ch` (1 when characterized; not the channel), `el` (eligible), `act` (0 none, 1 signal gate, 2 queued, 3 joining, 4 HTTPS check, 5 paused) and SSID; then the count |
-| `cred <password\|-> <ssid>` | Save a password for that SSID, or forget it with `-`. The security mode is taken from the first retained AP with that SSID. Unlike **Save** in the password page it requests no manual check; automatic characterization may still pick the AP up |
+| `aps` | Up to 40 currently observed access points, best status and then strongest first: BSSID, RSSI, channel (`ch6`), security, `status` (0 red, 1 yellow, 2 green), `checked` (1 when characterized), `eligible`, `activity` (0 none, 1 signal gate, 2 queued, 3 joining, 4 HTTPS check, 5 paused, 6 network time, 7 gateway hint, 8 history loading) and SSID; then the count |
+| `cred <password\|-> <ssid>` | Save a password for that SSID, or forget one with `-`. The security mode is taken from the first retained AP with that SSID. Saving updates the only compatible saved password, or adds a new one when there are none or several; `-` forgets the first compatible one. After saving, a manual check of that AP is requested |
 | `check <ssid>` | Ask for a manual check of the strongest currently observed AP of that SSID; replies with the request result or `not in range` |
+| `profiles` | One `profile id=… ssid=… min=… bssids=N` line per saved password (minimum security and learned BSSID count; never the password), then one `ap … cred=… profile=… last=…` line per currently observed secured AP: its credential state, the profile it would use (`-` for none) and its last attempt |
+| `checking [auto on\|off] [match <m>]` | Show or set **Auto check** and **Match distance** in metres (0 is off; any value up to 2000, while the System page steps through 50, 100, 200 and 500). Replies with the result of a change, then `auto=`, `match_m=` and `busy=` (a check in flight) |
+| `history [compact]` | One line: journal `state` (`closed`, `replaying`, `ready`, `compacting`), `ready`, replay `percent`, malformed lines `bad` and `legacy_bad`, interrupted lines `torn`, `identities`, journal `bytes` and `segments`, records `pending`, `write_failed` and `migrating` (the single-file journal awaits migration). `history compact` starts a compaction, or names why it cannot (`ESP_ERR_INVALID_STATE` while loading or after malformed lines) |
 
 ### Capture
 
@@ -106,10 +107,10 @@ The card is encrypted, so these commands are the way to read it from a host. See
 | `upload` or `upload status` | One line: state, enrollment, last HTTP status, the source being sent, records sent and new to the server, captures sent of found, attempt of 8, and the message the Sync view shows |
 | `upload start` | **Upload now**: a manual run over the best verified network in range |
 | `upload stop` | Stop the run, including one waiting to retry |
-| `upload sources [name on\|off]` | List each source as on or off, or set one: `hotspots` (or `history`), `sightings`, `track`, `captures`, `logs` |
+| `upload sources [name on\|off]` | List each source as on or off, or set one: `hotspots` (or `history`), `sightings`, `track`, `captures`, `probes`, `logs` |
 | `upload endpoint [url]` | Show the RFScoutWeb endpoint, or set it (`https://` only; a trailing `/` is added). Refused while a run is active |
 | `upload id` | Device ID and token fingerprint, to compare with the pending entry on the server |
-| `upload preview <source> [count]` | Print the records the first 1-10 lines (default 3) of a record source would become, without the network and without moving any cursor. Long records continue on lines that start with `+` |
+| `upload preview <source> [count]` | Print the records the first 1-10 lines (default 3) of a record source (`hotspots`, `sightings`, `track`, `probes` or `logs`) would become, without the network and without moving any cursor. For `probes`, the first reports by name. Long records continue on lines that start with `+` |
 
 ```text
 >>> upload status
@@ -152,10 +153,16 @@ This writes `tour.png` and `tour-1.png` to `tour-4.png`. Open a page first with 
 
 ```sh
 python tools/serial_control.py --port COM5 --grep "hs>|characterization" \
-    "cred correct-horse HomeNet" "check HomeNet" sleep:30 aps
+    "cred correct-horse HomeNet" sleep:30 aps profiles
 ```
 
-The network must already be in the retained list (`aps`). The check joins, waits for DHCP and runs the HTTPS request; the AP's line then shows `st=2` (green) or `st=1` (yellow), and the attempt's outcome is logged. `cred - HomeNet` forgets the password again.
+The network must already be in the retained list. `cred` saves the password and requests a check of the first retained AP of that name; `check HomeNet` checks the strongest one instead. The check joins, waits for DHCP, queries NTP and runs the HTTPS request; the AP's line then shows `status=2` (green) or `status=1` (yellow), and the attempt's outcome is logged. `profiles` shows that the password learned the AP (`cred=Known`). `cred - HomeNet` forgets the password again.
+
+**Turn automatic checks off and see the history:**
+
+```sh
+python tools/serial_control.py --port COM5 "checking auto off match 200" history "history compact"
+```
 
 **Mark the network you are at as Home:**
 
@@ -181,7 +188,7 @@ python tools/serial_control.py --port COM5 --grep "hs>|upload:" \
     "upload endpoint https://example.net/rfscout/" "upload id" "upload start" sleep:30 "upload status"
 ```
 
-A first run ends with `Waiting for approval - fingerprint xxxx-xxxx-xxxx-xxxx`. Approve the device on the server after comparing that fingerprint with `upload id`, then run `upload start` again. `upload preview hotspots` shows what the history records will look like before anything is sent.
+A first run ends with `Waiting for approval - fingerprint xxxx-xxxx-xxxx-xxxx`. Approve the device on the server after comparing that fingerprint with `upload id`, then run `upload start` again. `upload preview hotspots` shows what the history records will look like before anything is sent, and `upload preview probes` the gateway probe reports.
 
 **Inspect captures:**
 
@@ -197,7 +204,7 @@ python tools/serial_control.py --port COM5 \
 ## Behavior to know
 
 - A key, tap or swipe sent while the display is dimmed or off wakes it and is then delivered, so injected input is never lost to a wake.
-- Injected keys and typed characters are dropped while the input lock is on, as real ones are; `key` and `type` then report fewer queued. Injected taps and swipes are not blocked by the lock.
+- Injected keys and typed characters are dropped while the input lock is on, as real ones are; `key` and `type` then report fewer queued. Injected taps and swipes are refused while the lock is on (`busy`).
 - Views see injected input exactly as real presses. A key meant for one page lands on whatever page is open, so check `status` (`page=` and `depth=`) rather than assuming where a sequence ended.
 - The keyboard shortcuts `1`-`5` switch views only when no page is open; typed into a text field they are text.
 - `capture rotate` waits up to 3 s for the capture writer, and `upload stop` up to 1.5 s for the upload worker. The main loop, and with it the UI, waits too.
@@ -222,4 +229,4 @@ esp_err_t example_service_init( void )
 }
 ```
 
-Handlers run on the main task, from `serial_control_poll()`, so they follow the same rules as UI callbacks: they may call service APIs and must not block. Reply with `serial_control_reply()`, which adds the `hs> ` prefix; the framework prints `hs> ok` after the handler returns. Up to 48 commands can be registered. The core commands live in `main/serial_commands.c`; `capture`, `upload` and `home` are registered by their services. A new command belongs in the tables above.
+Handlers run on the main task, from `serial_control_poll()`, so they follow the same rules as UI callbacks: they may call service APIs and must not block. Reply with `serial_control_reply()`, which adds the `hs> ` prefix; the framework prints `hs> ok` after the handler returns. Up to 48 commands can be registered. The core commands live in `main/serial_commands.c`; `capture`, `upload`, `home` and `history` are registered by their services. A new command belongs in the tables above.

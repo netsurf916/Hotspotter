@@ -73,10 +73,19 @@ const hotspotter_wifi_ap_t *wifi_service_scan_at( size_t a_index );
  *                    downgraded; transition modes accept their weaker member (e.g. WPA2/WPA3
  *                    accepts WPA2).
  */
+/**
+ * @brief Join an access point.
+ * @param a_randomize_mac Use a fresh random locally administered station MAC for this
+ *        association (third-party checks); false restores the factory MAC (trusted networks).
+ */
 esp_err_t wifi_service_connect( const char *a_ssid,
                                 const uint8_t a_bssid[ 6 ],
                                 const char *a_password,
-                                wifi_auth_mode_t a_auth_mode );
+                                wifi_auth_mode_t a_auth_mode,
+                                bool a_randomize_mac );
+
+/** @brief The station MAC in use now. */
+void wifi_service_station_mac( uint8_t a_mac[ 6 ] );
 esp_err_t wifi_service_disconnect( void );
 
 /**

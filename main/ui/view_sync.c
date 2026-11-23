@@ -102,11 +102,12 @@ static void sources_clicked( lv_event_t *a_event )
     if( NULL == body )
         return;
     static const char *const details[ UPLOAD_SOURCE_COUNT ] = {
-        "Verified networks: gateway, DNS, egress and location",
-        "Where eligible access points were heard",
-        "GPS breadcrumbs, one file per day",
-        "PCAPNG segments, sent whole once closed",
-        "This device's own JSON logs (largest, sent last)",
+        [UPLOAD_SOURCE_HISTORY] = "Verified networks: gateway, DNS, egress and location",
+        [UPLOAD_SOURCE_SIGHTINGS] = "Where eligible access points were heard",
+        [UPLOAD_SOURCE_TRACK] = "GPS breadcrumbs, one file per day",
+        [UPLOAD_SOURCE_CAPTURES] = "PCAPNG segments, sent whole once closed",
+        [UPLOAD_SOURCE_PROBES] = "Gateway camera-hint reports (headers kept as received)",
+        [UPLOAD_SOURCE_LOGS] = "This device's own JSON logs (largest, sent last)",
     };
     lv_obj_t *card = ui_card( body );
     for( int source = 0; source < (int)UPLOAD_SOURCE_COUNT; ++source )

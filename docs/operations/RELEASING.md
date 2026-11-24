@@ -21,6 +21,23 @@ At startup, Hotspotter logs the running firmware version, OTA partition label, e
 
 `manifest.web.json` is consumed by the browser flasher. The Pages deployment mirrors the manifest and referenced combined image onto the same HTTPS origin so flashing does not depend on cross-origin access to GitHub release or Actions URLs.
 
+## Signatures
+
+Every bundle is signed, release and candidate alike, so a file's origin in this repository's GitHub Actions can be checked. After packaging, `tools/sign_release.py sign` signs `SHA256SUMS` and `ota-image.json` with the ECDSA P-256 release key and writes `SHA256SUMS.sig` and `ota-image.json.sig` (DER ECDSA-SHA256) beside them and into the bundle zip. `SHA256SUMS` lists every other file in the bundle, so its signature covers all of them; `ota-image.json.sig` covers the application's SHA-256, size, version and commit on its own, for a device that fetches only the OTA metadata.
+
+The private key exists only in the `HOTSPOTTER_RELEASE_SIGN_KEY` repository secret, which only the signing step reads; the build itself never sees it. The public half is committed as `tools/release-signing-public-key.pem` (fingerprint `cee3c2573eb253cf6f0827e6c50a6fe333446cf0e85dfaa558bd4c18483e9d52`, the SHA-256 of its DER encoding). It is the same key RFScout uses. Signing refuses a secret whose public half differs from that file, and a build without the secret fails rather than producing an unsigned bundle. The draft-release job verifies the downloaded bundle again before it creates the tag.
+
+Candidates are signed with the same key as releases. That makes a candidate as authentic as a release, not as endorsed: what separates them is the version (`candidate-<sha>`), the catalog entry, and the `main` branch every signed commit had to reach.
+
+The device checks `ota-image.json.sig` before an OTA install and refuses unsigned builds (v0.0.3 and earlier are unsigned); see [Firmware release and OTA architecture](../ARCHITECTURE.md#firmware-release-and-ota-architecture). The firmware build embeds the committed public key (`tools/generate_release_key.py`), and `release-key` on the serial console prints the fingerprint it trusts, which must be the one above. Changing `tools/release-signing-public-key.pem` therefore changes which builds a device will accept: a device only accepts builds signed by the key it was built with, so a new key needs a release signed by the old key that carries the new one.
+
+To check a downloaded bundle, run `python tools/sign_release.py verify --dist <directory>`, or with OpenSSL alone:
+
+```sh
+openssl dgst -sha256 -verify tools/release-signing-public-key.pem -signature SHA256SUMS.sig SHA256SUMS
+sha256sum -c SHA256SUMS
+```
+
 ## Candidate artifacts
 
 The normal **Build and formatting** workflow:
@@ -28,8 +45,9 @@ The normal **Build and formatting** workflow:
 1. runs the complete clang-format 18 audit and release-packager tests;
 2. builds Hotspotter with ESP-IDF 6.1 for eligible non-draft PR/main runs, embedding the deterministic `candidate-<sha>` version into application metadata;
 3. creates a combined raw image with `idf.py merge-bin`;
-4. validates/packages the flash layout; and
-5. retains the candidate bundle as a short-lived GitHub Actions artifact.
+4. validates/packages the flash layout;
+5. [signs](#signatures) the bundle; and
+6. retains the candidate bundle as a short-lived GitHub Actions artifact.
 
 New draft pull requests intentionally skip the expensive ESP-IDF candidate build. Mark a PR Ready for Review when a fresh browser-flashable candidate is needed. If a PR already has a successful candidate for its current head and is later converted back to draft without changing that head, the existing candidate remains eligible for the browser flasher until the PR changes, closes, or the artifact expires.
 
@@ -94,6 +112,17 @@ The same Pages deployment builds `ota/catalog.json` from the same normalized bui
 The default **Check for update** path considers only published, non-prerelease releases and applies ordinary semantic-version ordering. Explicit/manual build selection is different: it selects the exact main/PR/release build requested by the user and does not pretend candidate identifiers participate in SemVer ordering.
 
 Before a build is emitted into the OTA catalog, the Pages builder verifies that its OTA metadata agrees with the browser-catalog version/commit and that project, hardware target, ESP-IDF target, partition-layout generation, application size, and SHA-256 are exactly what Hotspotter expects. Device-facing labels are generated as bounded ASCII rather than copying arbitrary release titles. Pages caps the serialized OTA catalog at 8 KiB, retaining the newest official stable releases first and then the newest remaining builds. On-device acquisition grows the incoming catalog buffer in managed PSRAM; the update service then parses it through its bounded working storage. The application image itself remains under the same `firmware/...` Pages path used by the mirrored build; the OTA catalog points to that exact artifact rather than maintaining a second copy.
+
+Each catalog build also names its signed metadata, so the device never has to guess file names:
+
+```json
+"metadata": {
+  "path": "firmware/releases/v0.0.4/ota-image.json",
+  "signature": "firmware/releases/v0.0.4/ota-image.json.sig"
+}
+```
+
+`path` is always present. `signature` is present only when the mirrored build carries [`ota-image.json.sig`](#signatures); builds packaged before CI signing (v0.0.3 and earlier) list no signature, are unsigned, and the device will not install them. The device fetches both files from beside the artifact and treats a build whose `metadata` names any other location as unsigned. The catalog itself is not signed: it is only an index, and the device trusts a build's identity, size and SHA-256 from the signed `ota-image.json` alone, requiring them to match the catalog entry. Pages checks only that a signature file has a plausible DER size; it does not verify it.
 
 Legacy browser-flasher releases that predate `ota-image.json` may be skipped temporarily during the transition. Once the first OTA-capable release is published, the intended pre-1.0 policy is to remove incompatible legacy releases rather than preserve upgrade shims for them.
 

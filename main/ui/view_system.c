@@ -292,6 +292,8 @@ static const char *update_state_text( update_state_t a_state )
             return "Up to date";
         case UPDATE_STATE_AVAILABLE:
             return "Update available";
+        case UPDATE_STATE_SIGNATURE:
+            return "Checking signature";
         case UPDATE_STATE_DOWNLOADING:
             return "Downloading";
         case UPDATE_STATE_VERIFYING:
@@ -311,8 +313,9 @@ static const char *update_state_text( update_state_t a_state )
 static bool update_busy( update_state_t a_state )
 {
     return UPDATE_STATE_WAITING_FOR_NETWORK == a_state || UPDATE_STATE_CHECKING == a_state ||
-           UPDATE_STATE_DOWNLOADING == a_state || UPDATE_STATE_VERIFYING == a_state ||
-           UPDATE_STATE_VALIDATED == a_state || UPDATE_STATE_REBOOTING == a_state;
+           UPDATE_STATE_SIGNATURE == a_state || UPDATE_STATE_DOWNLOADING == a_state ||
+           UPDATE_STATE_VERIFYING == a_state || UPDATE_STATE_VALIDATED == a_state ||
+           UPDATE_STATE_REBOOTING == a_state;
 }
 
 static void open_builds( void );
@@ -330,12 +333,21 @@ static void updates_refresh( void *a_context )
                  : busy                                 ? UI_COLOR_BLUE
                                                         : UI_COLOR_GREEN );
     if( UPDATE_STATE_AVAILABLE == update.state )
-        ui_label_setf( update_detail, "%s is ready to install", update.available_version );
+        ui_label_setf( update_detail,
+                       update.available_signed ? "%s is ready to install"
+                                               : "%s is not signed and cannot be installed",
+                       update.available_version );
     else if( UPDATE_STATE_DOWNLOADING == update.state && 0U < update.expected_bytes )
         ui_label_setf( update_detail,
                        "%lu of %lu KB",
                        (unsigned long)( update.bytes_downloaded / 1024U ),
                        (unsigned long)( update.expected_bytes / 1024U ) );
+    else if( UPDATE_STATE_SIGNATURE == update.state )
+        ui_label_set( update_detail, "Verifying the build with the release key" );
+    else if( UPDATE_STATE_FAILED == update.state && UPDATE_SIGNATURE_INVALID == update.signature )
+        ui_label_set( update_detail, "Signature check failed" );
+    else if( UPDATE_STATE_FAILED == update.state && UPDATE_SIGNATURE_MISMATCH == update.signature )
+        ui_label_set( update_detail, "Signed data does not match" );
     else if( UPDATE_STATE_FAILED == update.state )
         ui_label_set( update_detail, esp_err_to_name( update.error ) );
     else if( UPDATE_STATE_WAITING_FOR_NETWORK == update.state )
@@ -354,7 +366,8 @@ static void updates_refresh( void *a_context )
     else
         lv_obj_add_flag( update_bar, LV_OBJ_FLAG_HIDDEN );
     ui_set_enabled( check_button, !busy );
-    ui_set_enabled( install_button, !busy && UPDATE_STATE_AVAILABLE == update.state );
+    ui_set_enabled( install_button,
+                    !busy && UPDATE_STATE_AVAILABLE == update.state && update.available_signed );
     ui_set_enabled( builds_button, !busy );
 
     if( builds_after_check && update.catalog_ready && !busy )
@@ -377,18 +390,24 @@ static void check_clicked( lv_event_t *a_event )
 static void install_clicked( lv_event_t *a_event )
 {
     (void)a_event;
-    if( ESP_OK != update_service_install_available() )
+    const esp_err_t result = update_service_install_available();
+    if( ESP_ERR_NOT_SUPPORTED == result )
+        ui_toast( "Build is not signed", UI_COLOR_RED );
+    else if( ESP_OK != result )
         ui_toast( "Install could not start", UI_COLOR_RED );
 }
 
 static void build_install_clicked( lv_event_t *a_event )
 {
     const size_t index = (size_t)(uintptr_t)lv_event_get_user_data( a_event );
-    if( ESP_OK == update_service_install_build( index ) )
+    const esp_err_t result = update_service_install_build( index );
+    if( ESP_OK == result )
     {
         ui_page_pop();
         ui_toast( "Installing build", UI_COLOR_BLUE );
     }
+    else if( ESP_ERR_NOT_SUPPORTED == result )
+        ui_toast( "Build is not signed", UI_COLOR_RED );
     else
         ui_toast( "Install could not start", UI_COLOR_RED );
 }
@@ -427,6 +446,9 @@ static void build_clicked( lv_event_t *a_event )
     char commit[ 16 ];
     snprintf( commit, sizeof( commit ), "%.12s", build.commit );
     ui_label_set( ui_kv_row( card, "Commit" ), commit );
+    lv_obj_t *signature = ui_kv_row( card, "Signature" );
+    ui_label_set( signature, build.signed_build ? "Signed build" : "Not signed: cannot install" );
+    lv_obj_set_style_text_color( signature, build.signed_build ? UI_COLOR_GREEN : UI_COLOR_RED, 0 );
     lv_obj_t *install = ui_button( body,
                                    LV_SYMBOL_DOWNLOAD,
                                    "Install this build",
@@ -434,6 +456,7 @@ static void build_clicked( lv_event_t *a_event )
                                    build_install_clicked,
                                    (void *)(uintptr_t)index );
     lv_obj_set_width( install, LV_PCT( 100 ) );
+    ui_set_enabled( install, build.signed_build );
 }
 
 static void open_builds( void )

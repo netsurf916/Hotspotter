@@ -46,6 +46,8 @@ typedef struct
     char artifact_path[ OTA_CATALOG_ARTIFACT_PATH_MAX_LENGTH + 1U ];
     char sha256[ OTA_CATALOG_SHA256_LENGTH + 1U ];
     uint32_t artifact_size;
+    /* The catalog names signed metadata beside the artifact; installing requires it. */
+    bool signed_metadata;
 } ota_catalog_candidate_t;
 
 typedef struct

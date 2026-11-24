@@ -65,8 +65,12 @@ README, Architecture, Characterization, Serial control, and `docs/apps/` describ
 - [x] Cancel a firmware check, or an install still finding a network, when the **Firmware updates** page is left.
 - [ ] Decide whether a download or verification in progress needs a cancel control.
 - [ ] Move the update service's 32 KiB catalog working copy and materialized build table out of fixed internal RAM or otherwise reduce/justify the retained internal-RAM footprint; review cJSON allocation behavior at the same time.
+- [x] Sign every firmware bundle in CI with the release key, name each build's signed metadata in the OTA catalog, and verify the signature on the device before an OTA install (unsigned builds are refused).
+- [ ] OTA downgrade protection: refuse signed builds older than the running one, with an explicit override for development.
+- [ ] Release-key rotation and revocation: a signed release that carries a new key, and a way to stop trusting a compromised one.
 - [ ] Decide and document the pre-1.0 firmware-authenticity/storage threat model, including whether to enable Secure Boot/signed-app enforcement and flash encryption. Flash encryption would also protect the SD card keys, the upload token and saved passwords in LittleFS.
-- [ ] Hardware-validate OTA success, cancellation, interrupted transfer, verification failure, and rollback behavior.
+- [x] Hardware-validate a successful OTA: a T-Deck Plus installed v0.0.3 from the Pages catalog over Wi-Fi, restarted into it, confirmed the image and kept its SD card, passwords and settings.
+- [ ] Hardware-validate OTA cancellation, interrupted transfer, verification failure, and rollback behavior.
 
 - [x] Network profile service with stable profile IDs and service-owned JSON schema.
 - [x] Credential storage in internal LittleFS.

@@ -12,7 +12,7 @@ If the history journal is unavailable, the view reports **History unavailable** 
 
 ## List behavior
 
-<img src="../assets/screens/hotspots.png" width="320" align="right" alt="Hotspots list: filter field, 22 nets and 70 APs, maple-net (a Home, 1 m SW) above two open networks with their distances" title="The Hotspots list">
+<img src="../assets/screens/hotspots.png" width="320" align="right" alt="Hotspots list: filter field, 32 nets and 82 APs, maple-net #1 (a Home, 5 m S) between two open networks, each with its distance" title="The Hotspots list">
 
 The top line holds a filter field and the totals (`N nets • M APs`, where M counts identities). **BAD** follows when malformed journal lines were skipped while loading, and **SD!** (orange) while verified results wait in memory because the journal could not be written.
 

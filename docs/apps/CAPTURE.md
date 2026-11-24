@@ -12,7 +12,7 @@ Capture is on by default.
 
 ## Dashboard
 
-<img src="../assets/screens/capture.png" width="320" align="right" alt="Capture dashboard: PAUSED At Home with the switch on, tiles 0 frames/s, 51 saved, 0 dropped, segment #15, and the frames-per-second chart" title="The Capture dashboard, paused at Home">
+<img src="../assets/screens/capture.png" width="320" align="right" alt="Capture dashboard: PAUSED At Home with the switch on, tiles 0 frames/s, 42 saved, 0 dropped, segment #37, and the frames-per-second chart" title="The Capture dashboard, paused at Home">
 
 - **State.** A pill and a reason, with a switch that turns capture on or off:
   - **REC**: recording; the line shows the channel of the latest frame;

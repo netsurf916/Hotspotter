@@ -4,7 +4,7 @@ Nearby is Hotspotter's current nearby-network observation and characterization v
 
 ## Summary line
 
-<img src="../assets/screens/nearby.png" width="320" align="right" alt="Nearby list: 4 networks, one green; maple-net with a Home icon reads Internet, willowmesh has a saved password and waits for -80 dBm" title="The Nearby list">
+<img src="../assets/screens/nearby.png" width="320" align="right" alt="Nearby list: 6 networks, one green; maple-net with a Home icon reads Internet, willowmesh has a saved password and waits for -80 dBm" title="The Nearby list">
 
 The top line shows the number of listed networks, how many are green (check mark) and yellow (warning sign), and on the right the network being checked (`⟳ SSID`) or **Scanning** while a passive scan runs. With nothing listed, the view shows **Listening for networks**.
 

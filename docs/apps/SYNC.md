@@ -4,7 +4,7 @@ Sync sends what Hotspotter recorded to an RFScoutWeb server and manages Home net
 
 ## Server card
 
-<img src="../assets/screens/sync.png" width="320" align="right" alt="Sync server card: RFScoutWeb Approved, null.link/rfscout/, device ID and token fingerprint, Done: 14 records, 1 capture, and Upload now" title="The Sync view after an upload">
+<img src="../assets/screens/sync.png" width="320" align="right" alt="Sync server card: RFScoutWeb Approved, null.link/rfscout/, device ID and token fingerprint, Done: 19 records, 1 capture, and Upload now" title="The Sync view after an upload">
 
 - **RFScoutWeb** with the enrollment state: **Approved** (green), **Pending** or **Busy** (yellow), **Revoked** or **Conflict** (red), **Not enrolled** (grey).
 - The server address without `https://`, for example `null.link/rfscout/`.

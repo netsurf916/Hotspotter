@@ -32,6 +32,8 @@ Candidate identifiers are not treated as semantic versions for the normal stable
 
 ## Signed builds
 
+<img src="../assets/screens/build-signed.png" width="320" align="right" alt="Build page for a main candidate: Source main, Version, Commit, Signature: Signed build in green, and Install this build" title="A signed build, ready to install">
+
 Only builds signed in CI with the Hotspotter release key can be installed. A build's page shows **Signature: Signed build**, or **Not signed: cannot install** for builds packaged before signing (v0.0.3 and earlier) or listed without their signature, and **Install this build** is disabled for those. An unsigned stable release shows as **Update available** with **is not signed and cannot be installed**, and **Install update** stays disabled. Installing shows **Checking signature** while the device fetches the build's signed `ota-image.json` and verifies it, and only then **Downloading** the image. **Signature check failed** means the signature is missing, malformed or not the release key's; **Signed data does not match** means the signature is good but describes a different build than the catalog offered. Either way no image is downloaded, the update partition is not touched (so the previous image there stays intact) and the boot partition is not changed. The serial command `release-key` prints the fingerprint of the key the firmware trusts. See [Signatures](../operations/RELEASING.md#signatures).
 
 ## Install and rollback path

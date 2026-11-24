@@ -4,7 +4,7 @@ System is Hotspotter's device-status and settings view, the last in the dock. Sh
 
 ## Status
 
-<img src="../assets/screens/system.png" width="320" align="right" alt="System view scrolled to the GPS card (12 satellites, position, altitude, speed and the GPS clock) and the SD card panel (AES-256 encrypted, 9.5 MB of 28.8 GB used)" title="The System view: GPS and SD card">
+<img src="../assets/screens/system.png" width="320" align="right" alt="System view scrolled to the SD card panel (AES-256 encrypted, 38.4 MB of 28.8 GB used) and the Firmware updates and Saved passwords buttons" title="The System view: SD card and settings">
 
 The view shows:
 

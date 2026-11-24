@@ -13,7 +13,7 @@ Hotspotter is intentionally narrow in scope. It does not scan LAN hosts, enumera
   <tr>
     <td align="center"><img src="docs/assets/screens/lora.png" width="260" alt="LoRa: listening on Meshtastic LongFast with packet, node, decoded and noise tiles"><br><a href="docs/apps/LORA.md">LoRa</a></td>
     <td align="center"><img src="docs/assets/screens/sync.png" width="260" alt="Sync: RFScoutWeb enrollment and the result of the last upload"><br><a href="docs/apps/SYNC.md">Sync</a></td>
-    <td align="center"><img src="docs/assets/screens/system.png" width="260" alt="System: GPS, clock and encrypted SD card status"><br><a href="docs/apps/SYSTEM.md">System</a></td>
+    <td align="center"><img src="docs/assets/screens/system.png" width="260" alt="System: encrypted SD card status and the settings pages"><br><a href="docs/apps/SYSTEM.md">System</a></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/assets/screens/lora-node.png" width="260" alt="A Meshtastic node page with name, hardware, role, hops and signal"><br><a href="docs/apps/LORA.md#node-page">LoRa node</a></td>

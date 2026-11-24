@@ -47,6 +47,6 @@ The downloaded catalog acquisition buffer grows in managed PSRAM. The update ser
 ## Current limitations
 
 - There is no cancel control; an install that is downloading or verifying can only be interrupted by a reset, which leaves the current slot bootable.
-- Hardware validation remains required for successful OTA, cancellation, interrupted transfer, verification failure, and rollback fault paths.
+- A successful OTA has been validated on a T-Deck Plus (installing v0.0.3). Cancellation, interrupted transfer, verification failure and rollback have not been tested on hardware yet.
 - The project baseline does not enable ESP32-S3 Secure Boot or signed-app enforcement. HTTPS plus catalog/image SHA-256 protects transport/image integrity relative to the published catalog, but the device does not independently authenticate firmware against an embedded signing key.
 - Flash encryption is not enabled by the project baseline.

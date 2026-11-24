@@ -201,6 +201,55 @@ class WebFlasherCatalogTest(unittest.TestCase):
             self.assertLessEqual(len(catalog_path.read_bytes()), 8192)
             self.assertNotIn(b"\n  ", catalog_path.read_bytes())
 
+    def release_entry(self, a_version: str, a_commit: str) -> dict:
+        return {
+            "id": f"release-v{a_version}",
+            "kind": "release",
+            "label": f"Hotspotter v{a_version}",
+            "version": a_version,
+            "manifest": f"firmware/releases/v{a_version}/manifest.web.json",
+            "commit": a_commit,
+            "draft": False,
+            "prerelease": False,
+        }
+
+    def test_ota_catalog_names_signed_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            site = Path(temporary) / "site"
+            signed = site / "firmware" / "releases" / "v0.5.2"
+            unsigned = site / "firmware" / "releases" / "v0.5.1"
+            self.write_ota_image(signed, a_version="0.5.2", a_commit="c" * 40)
+            (signed / "ota-image.json.sig").write_bytes(b"\x30" * 70)
+            self.write_ota_image(unsigned, a_version="0.5.1", a_commit="d" * 40)
+
+            catalog = build_ota_catalog(
+                site,
+                [self.release_entry("0.5.2", "c" * 40), self.release_entry("0.5.1", "d" * 40)],
+            )
+
+            builds = {build["version"]: build for build in catalog["builds"]}
+            self.assertEqual(
+                builds["0.5.2"]["metadata"],
+                {
+                    "path": "firmware/releases/v0.5.2/ota-image.json",
+                    "signature": "firmware/releases/v0.5.2/ota-image.json.sig",
+                },
+            )
+            # Built before CI signing: the metadata is named, but nothing vouches for it.
+            self.assertEqual(
+                builds["0.5.1"]["metadata"], {"path": "firmware/releases/v0.5.1/ota-image.json"}
+            )
+
+    def test_ota_catalog_rejects_signature_of_impossible_size(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            site = Path(temporary) / "site"
+            directory = site / "firmware" / "releases" / "v0.5.2"
+            self.write_ota_image(directory, a_version="0.5.2", a_commit="c" * 40)
+            (directory / "ota-image.json.sig").write_bytes(b"\x30" * 200)
+
+            with self.assertRaisesRegex(ValueError, "impossible size"):
+                build_ota_catalog(site, [self.release_entry("0.5.2", "c" * 40)])
+
     def test_ota_catalog_skips_candidate_without_ota_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             site = Path(temporary) / "site"

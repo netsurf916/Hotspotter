@@ -135,6 +135,9 @@ jobs:
                 exit 1
               fi
               gh release download "$tag" --pattern "$artifact" --dir "$destination"
+              if grep -qx 'ota-image.json.sig' <<< "$assets"; then
+                gh release download "$tag" --pattern ota-image.json.sig --dir "$destination"
+              fi
             fi
           done
 

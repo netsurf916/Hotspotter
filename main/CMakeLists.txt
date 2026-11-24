@@ -1,3 +1,28 @@
+# The OTA signature check trusts only the committed release public key, embedded at build time
+# as release_public_key.h in the component's build directory.
+set(RELEASE_KEY_SOURCE "${CMAKE_CURRENT_LIST_DIR}/../tools/release-signing-public-key.pem")
+set(RELEASE_KEY_GENERATOR "${CMAKE_CURRENT_LIST_DIR}/../tools/generate_release_key.py")
+set(RELEASE_KEY_HEADER "${CMAKE_CURRENT_BINARY_DIR}/release_public_key.h")
+
+if(NOT CMAKE_SCRIPT_MODE_FILE)
+    set_property(
+        DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${RELEASE_KEY_SOURCE}"
+        "${RELEASE_KEY_GENERATOR}"
+    )
+    idf_build_get_property(RELEASE_KEY_PYTHON PYTHON)
+    execute_process(
+        COMMAND "${RELEASE_KEY_PYTHON}"
+            "${RELEASE_KEY_GENERATOR}"
+            "${RELEASE_KEY_SOURCE}"
+            "${RELEASE_KEY_HEADER}"
+        RESULT_VARIABLE RELEASE_KEY_RESULT
+    )
+    if(NOT RELEASE_KEY_RESULT EQUAL 0)
+        message(FATAL_ERROR "Failed to embed the Hotspotter release public key")
+    endif()
+endif()
+
 idf_component_register(
     SRCS
         "hotspotter.c"
@@ -43,6 +68,8 @@ idf_component_register(
         "services/update/ota_acquisition.c"
         "services/update/ota_boot.c"
         "services/update/ota_installer.c"
+        "services/update/ota_signature.c"
+        "services/update/ota_signed_metadata.c"
         "services/update/update_service.c"
         "services/upload/upload_record.c"
         "services/upload/upload_service.c"
@@ -64,6 +91,7 @@ idf_component_register(
         "apps/ota"
         "services/storage"
         "services/update"
+        "${CMAKE_CURRENT_BINARY_DIR}"
     PRIV_REQUIRES
         lwip
         mbedtls

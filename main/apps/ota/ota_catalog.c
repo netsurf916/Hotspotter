@@ -6,6 +6,8 @@
 
 #include "ota_catalog.h"
 
+#include "ota_signed_metadata.h"
+
 #include "cJSON.h"
 
 #include <ctype.h>
@@ -39,6 +41,7 @@ typedef struct
     bool draft;
     bool prerelease;
     bool compatible;
+    bool signed_metadata;
 } parsed_build_view_t;
 
 static bool parse_component( const char **a_cursor, uint32_t *a_value, char a_delimiter )
@@ -300,6 +303,36 @@ static bool parse_artifact( const cJSON *a_build, parsed_build_view_t *a_parsed 
     return true;
 }
 
+/**
+ * A build is signed when the catalog names both its metadata and that metadata's signature,
+ * packaged beside the artifact. The device fetches them from there, so anything else (absent,
+ * malformed or elsewhere) leaves the build unsigned rather than invalid: it stays listed, and
+ * installing it is refused.
+ */
+static bool parse_signed_metadata( const cJSON *a_build, const char *a_artifact_path )
+{
+    const cJSON *metadata = cJSON_GetObjectItemCaseSensitive( a_build, "metadata" );
+    if( !cJSON_IsObject( metadata ) )
+    {
+        return false;
+    }
+
+    char expected[ OTA_CATALOG_ARTIFACT_PATH_MAX_LENGTH + 1U ];
+    const char *path = json_string( metadata, "path" );
+    const char *signature = json_string( metadata, "signature" );
+    if( NULL == path || NULL == signature ||
+        !ota_signed_metadata_sibling(
+            a_artifact_path, OTA_SIGNED_METADATA_NAME, expected, sizeof( expected ) ) ||
+        0 != strcmp( path, expected ) ||
+        !ota_signed_metadata_sibling(
+            a_artifact_path, OTA_SIGNED_METADATA_SIGNATURE_NAME, expected, sizeof( expected ) ) ||
+        0 != strcmp( signature, expected ) )
+    {
+        return false;
+    }
+    return true;
+}
+
 static bool parse_build( const cJSON *a_json,
                          const hotspotter_firmware_identity_t *a_running,
                          parsed_build_view_t *a_parsed )
@@ -328,6 +361,7 @@ static bool parse_build( const cJSON *a_json,
     {
         return false;
     }
+    a_parsed->signed_metadata = parse_signed_metadata( a_json, a_parsed->artifact_path );
 
     if( 0 == strcmp( kind, "release" ) )
     {
@@ -402,6 +436,7 @@ static bool materialize_candidate( const parsed_build_view_t *a_parsed,
     }
 
     a_candidate->artifact_size = a_parsed->artifact_size;
+    a_candidate->signed_metadata = a_parsed->signed_metadata;
     return true;
 }
 

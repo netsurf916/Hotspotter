@@ -18,6 +18,8 @@ OTA_BUILD_ID_MAX_LENGTH = 63
 OTA_BUILD_LABEL_MAX_LENGTH = 95
 OTA_VERSION_MAX_LENGTH = 31
 OTA_ARTIFACT_PATH_MAX_LENGTH = 191
+OTA_SIGNATURE_SUFFIX = ".sig"
+OTA_SIGNATURE_MAX_BYTES = 72  # DER ECDSA P-256: SEQUENCE of two INTEGERs of up to 33 bytes
 
 
 def load_json(a_path: Path) -> object:
@@ -270,6 +272,20 @@ def ota_build_entry(a_site_dir: Path, a_browser_entry: dict) -> dict | None:
     if len(artifact_path) > OTA_ARTIFACT_PATH_MAX_LENGTH:
         raise ValueError(f"OTA artifact path exceeds device bounds: {artifact_path}")
 
+    # The device finds the signed metadata through these paths rather than by guessing names.
+    # Builds packaged before CI signing have no signature, and are listed as unsigned.
+    metadata_entry = {"path": (Path(manifest_path).parent / metadata_path.name).as_posix()}
+    signature_path = metadata_path.with_name(metadata_path.name + OTA_SIGNATURE_SUFFIX)
+    if signature_path.is_file():
+        if not 8 <= signature_path.stat().st_size <= OTA_SIGNATURE_MAX_BYTES:
+            raise ValueError(f"OTA metadata signature has an impossible size: {signature_path}")
+        metadata_entry["signature"] = (
+            Path(manifest_path).parent / signature_path.name
+        ).as_posix()
+    for path in metadata_entry.values():
+        if len(path) > OTA_ARTIFACT_PATH_MAX_LENGTH:
+            raise ValueError(f"OTA metadata path exceeds device bounds: {path}")
+
     result = {
         "id": build_id,
         "kind": kind,
@@ -286,6 +302,7 @@ def ota_build_entry(a_site_dir: Path, a_browser_entry: dict) -> dict | None:
             "size": expected_size,
             "sha256": expected_sha256.lower(),
         },
+        "metadata": metadata_entry,
     }
     for key in ("source", "source_commit", "pr", "draft", "prerelease"):
         if key in a_browser_entry:

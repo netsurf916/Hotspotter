@@ -83,6 +83,7 @@ static esp_err_t request_connectivity( update_operation_t a_operation )
     status.error = ESP_OK;
     status.bytes_downloaded = 0U;
     status.expected_bytes = 0U;
+    status.signature = UPDATE_SIGNATURE_OK;
 
     const esp_err_t result = connectivity_service_request( CONNECTIVITY_CLIENT_UPDATE );
     if( ESP_OK != result )
@@ -147,24 +148,27 @@ static esp_err_t begin_install( void )
     if( !pending_candidate_valid )
         return ESP_ERR_INVALID_STATE;
 
-    ota_installer_image_t image;
-    memset( &image, 0, sizeof( image ) );
-    snprintf( image.version, sizeof( image.version ), "%s", pending_candidate.version );
-    snprintf( image.sha256, sizeof( image.sha256 ), "%s", pending_candidate.sha256 );
-    image.size = pending_candidate.artifact_size;
+    const hotspotter_firmware_identity_t *running = firmware_identity();
+    if( NULL == running )
+        return ESP_ERR_INVALID_STATE;
+    const ota_signed_expectation_t expected = {
+        .version = pending_candidate.version,
+        .commit = pending_candidate.commit,
+        .artifact_path = pending_candidate.artifact_path,
+        .sha256 = pending_candidate.sha256,
+        .artifact_size = pending_candidate.artifact_size,
+        .project = running->project,
+        .hardware_target = running->hardware_target,
+        .idf_target = running->idf_target,
+        .partition_layout = running->partition_layout,
+    };
 
-    esp_err_t result = ota_installer_begin( &image );
+    /* The acquisition opens the installer itself, once the signed metadata has verified. */
+    const esp_err_t result = ota_acquisition_begin_firmware( &expected );
     if( ESP_OK != result )
         return result;
 
-    result = ota_acquisition_begin_firmware( pending_candidate.artifact_path );
-    if( ESP_OK != result )
-    {
-        (void)ota_installer_abort();
-        return result;
-    }
-
-    status.state = UPDATE_STATE_DOWNLOADING;
+    status.state = UPDATE_STATE_SIGNATURE;
     status.bytes_downloaded = 0U;
     status.expected_bytes = pending_candidate.artifact_size;
     status.error = ESP_OK;
@@ -233,6 +237,12 @@ esp_err_t update_service_install_available( void )
     if( !status.catalog_ready || OTA_CATALOG_UPDATE_AVAILABLE != catalog_selection.result )
         return ESP_ERR_NOT_FOUND;
 
+    if( !catalog_selection.candidate.signed_metadata )
+    {
+        status.signature = UPDATE_SIGNATURE_UNSIGNED;
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+
     pending_candidate = catalog_selection.candidate;
     pending_candidate_valid = true;
     const esp_err_t result = request_connectivity( UPDATE_OPERATION_INSTALL );
@@ -245,6 +255,12 @@ esp_err_t update_service_install_build( size_t a_index )
 {
     if( !status.catalog_ready || a_index >= catalog_build_count )
         return ESP_ERR_NOT_FOUND;
+
+    if( !catalog_builds[ a_index ].candidate.signed_metadata )
+    {
+        status.signature = UPDATE_SIGNATURE_UNSIGNED;
+        return ESP_ERR_NOT_SUPPORTED;
+    }
 
     pending_candidate = catalog_builds[ a_index ].candidate;
     pending_candidate_valid = true;
@@ -350,6 +366,12 @@ void update_service_poll( void )
 
     ota_acquisition_status_t acquisition;
     ota_acquisition_status( &acquisition );
+    if( UPDATE_STATE_SIGNATURE == status.state &&
+        OTA_ACQUISITION_SIGNATURE_VERIFIED == acquisition.signature )
+    {
+        status.state = UPDATE_STATE_DOWNLOADING;
+        refresh_progress();
+    }
     if( acquisition.generation == last_acquisition_generation )
         return;
     last_acquisition_generation = acquisition.generation;
@@ -357,6 +379,10 @@ void update_service_poll( void )
     if( OTA_ACQUISITION_FAILED == acquisition.state )
     {
         set_failed( acquisition.error );
+        if( OTA_ACQUISITION_SIGNATURE_INVALID == acquisition.signature )
+            status.signature = UPDATE_SIGNATURE_INVALID;
+        else if( OTA_ACQUISITION_SIGNATURE_MISMATCH == acquisition.signature )
+            status.signature = UPDATE_SIGNATURE_MISMATCH;
         return;
     }
     if( OTA_ACQUISITION_READY != acquisition.state )
@@ -422,5 +448,6 @@ bool update_service_build_at( size_t a_index, update_build_info_t *a_build )
     a_build->stable = source->stable;
     a_build->draft = source->draft;
     a_build->prerelease = source->prerelease;
+    a_build->signed_build = source->candidate.signed_metadata;
     return true;
 }

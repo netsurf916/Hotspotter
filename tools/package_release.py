@@ -180,7 +180,12 @@ Press reset after flashing if the device does not restart automatically.
 
 The separate bootloader, partition-table, and application images are included for development and recovery. The application image is used by in-device OTA only after project/hardware/chip/layout and image-integrity sanity checks pass. Use the combined image for clean installation, recovery, or any partition-layout boundary.
 
-Verify downloaded files against `SHA256SUMS` before flashing.
+Verify downloaded files against `SHA256SUMS` before flashing, and `SHA256SUMS` against its signature, `SHA256SUMS.sig`, with the Hotspotter release public key (`tools/release-signing-public-key.pem` in the repository):
+
+```sh
+openssl dgst -sha256 -verify release-signing-public-key.pem -signature SHA256SUMS.sig SHA256SUMS
+sha256sum -c SHA256SUMS
+```
 """
 
 

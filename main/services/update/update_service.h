@@ -25,12 +25,22 @@ typedef enum
     UPDATE_STATE_CHECKING,
     UPDATE_STATE_CURRENT,
     UPDATE_STATE_AVAILABLE,
+    UPDATE_STATE_SIGNATURE, /* fetching and verifying the build's signed metadata */
     UPDATE_STATE_DOWNLOADING,
     UPDATE_STATE_VERIFYING,
     UPDATE_STATE_VALIDATED,
     UPDATE_STATE_REBOOTING,
     UPDATE_STATE_FAILED
 } update_state_t;
+
+/** Why the last install was refused or stopped on signing grounds. */
+typedef enum
+{
+    UPDATE_SIGNATURE_OK = 0,
+    UPDATE_SIGNATURE_UNSIGNED, /* the catalog lists no signed metadata for the build */
+    UPDATE_SIGNATURE_INVALID,  /* missing, malformed, or not signed by the release key */
+    UPDATE_SIGNATURE_MISMATCH  /* signed, but describes a different build */
+} update_signature_t;
 
 typedef enum
 {
@@ -49,6 +59,7 @@ typedef struct
     bool stable;
     bool draft;
     bool prerelease;
+    bool signed_build; /* installable: the catalog names its signed metadata */
 } update_build_info_t;
 
 typedef struct
@@ -61,6 +72,7 @@ typedef struct
     bool catalog_ready;
     uint32_t bytes_downloaded;
     uint32_t expected_bytes;
+    update_signature_t signature;
 } update_status_t;
 
 esp_err_t update_service_init( void );
@@ -69,10 +81,15 @@ void update_service_poll( void );
 /** Check the catalog for a newer published non-prerelease release. Also refreshes the build list. */
 esp_err_t update_service_check( void );
 
-/** Install the stable release selected by the most recent successful catalog check. */
+/**
+ * Install the stable release selected by the most recent successful catalog check.
+ * Only signed builds install: an unsigned one is refused with ESP_ERR_NOT_SUPPORTED. The build's
+ * signed metadata is verified with the release key before any of the image is downloaded.
+ */
 esp_err_t update_service_install_available( void );
 
-/** Install one exact compatible build from the current catalog, including main/PR/draft/prerelease. */
+/** Install one exact compatible build from the current catalog, including main/PR/draft/prerelease.
+    Signed builds only, as update_service_install_available(). */
 esp_err_t update_service_install_build( size_t a_index );
 
 /** Cancel catalog acquisition or an uncommitted install and release connectivity ownership. */

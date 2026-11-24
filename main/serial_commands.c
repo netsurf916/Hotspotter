@@ -23,6 +23,7 @@
 #include "services/profile/profile_service.h"
 #include "services/storage/storage.h"
 #include "services/time/time_service.h"
+#include "services/update/ota_signature.h"
 #include "services/upload/upload_service.h"
 #include "services/wireless/wifi_service.h"
 #include "ui/lvgl_port.h"
@@ -46,6 +47,14 @@
 
 #define SCREEN_RAW_CHUNK 96U /* RLE bytes per line; base64 grows it to 128 characters. */
 #define SD_CAT_MAX 1024U
+
+/** The release key this firmware trusts for OTA builds; compare with RELEASING.md. */
+static void release_key_command( int a_argc, char *const a_argv[] )
+{
+    (void)a_argc;
+    (void)a_argv;
+    serial_control_reply( "release key fingerprint=%s", ota_signature_key_fingerprint() );
+}
 
 static void heap_command( int a_argc, char *const a_argv[] )
 {
@@ -624,6 +633,9 @@ void serial_commands_register( void )
     (void)serial_control_register(
         "status", "device, view, radio, storage, capture, upload, home", status_command );
     (void)serial_control_register( "heap", "free internal, DMA and PSRAM memory", heap_command );
+    (void)serial_control_register( "release-key",
+                                   ": fingerprint of the key OTA builds must be signed with",
+                                   release_key_command );
     (void)serial_control_register( "view", "[name|1-6]: list or show a view", view_command );
     (void)serial_control_register( "back", "close the top page", back_command );
     (void)serial_control_register( "tap", "<x> <y> [ms]: touch the screen", tap_command );

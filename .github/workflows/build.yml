@@ -31,10 +31,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install clang-format 18
+      - name: Install clang-format 18 and host-test libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-format-18
+          sudo apt-get install -y --no-install-recommends clang-format-18 libcjson-dev python3-cryptography
 
       - name: Check complete C formatting
         run: python3 tools/check_format.py --all
@@ -90,6 +90,14 @@ jobs:
             --version "$version" \
             --commit "$GITHUB_SHA" \
             --idf-version "$idf_version"
+
+      - name: Sign candidate firmware
+        shell: bash
+        env:
+          HOTSPOTTER_RELEASE_SIGN_KEY: ${{ secrets.HOTSPOTTER_RELEASE_SIGN_KEY }}
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          python3 tools/sign_release.py sign --dist dist
 
       - name: Upload candidate firmware
         uses: actions/upload-artifact@v7

@@ -41,6 +41,7 @@ A command line is at most 159 characters; a longer line is discarded whole rathe
 | `help` | List every registered command with its usage |
 | `status` | Four lines: firmware version, uptime, reset reason (`esp_reset_reason_t`), view, top page title, page depth, input lock and display state; Wi-Fi state, joined SSID, connectivity client and state, retained AP count, characterization busy; SD, encryption, clock, GPS, fix, satellites, battery; capture state and frames saved, upload state and message, present Home and its text |
 | `heap` | Free and largest blocks of internal, DMA-capable and PSRAM memory, and the lowest internal free since boot |
+| `release-key` | The fingerprint (SHA-256 of the DER public key) of the release key this firmware requires OTA builds to be signed with |
 | `view [name\|1-6]` | Without an argument, list the views with their numbers (`*` marks the visible one). With one, show that view (`view sync`, `view 5`) and close any open pages |
 | `back` | Close the top page; replies `depth=N`, read before the page has closed, so it still counts that page (`status` shows the new depth). Unlike the Back key it does not leave a view for Nearby |
 | `tap <x> <y> [ms]` | Touch the screen at a point for `ms` (default 80, at least 40). Replies `busy` while an earlier tap or swipe still runs, or while the input lock is on |

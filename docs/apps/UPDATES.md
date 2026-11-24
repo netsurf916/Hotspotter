@@ -6,7 +6,7 @@
 
 <img src="../assets/screens/updates.png" width="320" align="right" alt="Firmware updates page: Not checked, Running and the version, then Check for update, Install update (disabled) and Browse builds" title="Firmware updates before a check">
 
-The page shows the update state as a pill (**Not checked**, **Finding a network**, **Checking**, **Up to date**, **Update available**, **Downloading**, **Verifying**, **Verified - restarting**, **Restarting**, **Update failed**), a detail line (**Running** and the running version, the available version, download progress in KB with a bar, the error name, or **Uses the best verified network in range**), and three buttons: **Check for update**, **Install update** and **Browse builds**. The buttons are disabled while an operation runs; **Install update** is enabled only while the state is **Update available**.
+The page shows the update state as a pill (**Not checked**, **Finding a network**, **Checking**, **Up to date**, **Update available**, **Checking signature**, **Downloading**, **Verifying**, **Verified - restarting**, **Restarting**, **Update failed**), a detail line (**Running** and the running version, the available version, download progress in KB with a bar, the error name, or **Uses the best verified network in range**), and three buttons: **Check for update**, **Install update** and **Browse builds**. The buttons are disabled while an operation runs; **Install update** is enabled only while the state is **Update available**.
 
 ## Stable update check
 
@@ -30,6 +30,10 @@ Each row shows the version and its source (**main**, **PR #N**, **draft**, **pre
 
 Candidate identifiers are not treated as semantic versions for the normal stable-update decision.
 
+## Signed builds
+
+Only builds signed in CI with the Hotspotter release key can be installed. A build's page shows **Signature: Signed build**, or **Not signed: cannot install** for builds packaged before signing (v0.0.3 and earlier) or listed without their signature, and **Install this build** is disabled for those; **Install update** on an unsigned stable release shows **Build is not signed**. Installing shows **Checking signature** while the device fetches the build's signed `ota-image.json` and verifies it, and only then **Downloading** the image. **Signature check failed** means the signature is missing, malformed or not the release key's; **Signed data does not match** means the signature is good but describes a different build than the catalog offered. Either way no image is downloaded, the update partition is not touched (so the previous image there stays intact) and the boot partition is not changed. The serial command `release-key` prints the fingerprint of the key the firmware trusts. See [Signatures](../operations/RELEASING.md#signatures).
+
 ## Install and rollback path
 
 Firmware acquisition streams the application image into the inactive ESP-IDF OTA slot. Before boot selection, the installer checks expected size, transfer SHA-256, embedded application metadata/project identity, and a SHA-256 readback of the flashed bytes.
@@ -48,5 +52,6 @@ The downloaded catalog acquisition buffer grows in managed PSRAM. The update ser
 
 - There is no cancel control; an install that is downloading or verifying can only be interrupted by a reset, which leaves the current slot bootable.
 - A successful OTA has been validated on a T-Deck Plus (installing v0.0.3). Cancellation, interrupted transfer, verification failure and rollback have not been tested on hardware yet.
-- The project baseline does not enable ESP32-S3 Secure Boot or signed-app enforcement. HTTPS plus catalog/image SHA-256 protects transport/image integrity relative to the published catalog, but the device does not independently authenticate firmware against an embedded signing key.
+- The project baseline does not enable ESP32-S3 Secure Boot or signed-app enforcement. OTA installs are authenticated against the embedded release key, but anyone with USB access can still flash any image.
+- There is no downgrade protection: any signed build in the catalog can be installed, including an older one.
 - Flash encryption is not enabled by the project baseline.

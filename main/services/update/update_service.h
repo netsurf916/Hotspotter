@@ -68,6 +68,7 @@ typedef struct
     esp_err_t error;
     char current_version[ 32 ];
     char available_version[ 32 ];
+    bool available_signed; /* the available release can be installed (it is signed) */
     bool using_user_added_network;
     bool catalog_ready;
     uint32_t bytes_downloaded;

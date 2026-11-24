@@ -333,7 +333,10 @@ static void updates_refresh( void *a_context )
                  : busy                                 ? UI_COLOR_BLUE
                                                         : UI_COLOR_GREEN );
     if( UPDATE_STATE_AVAILABLE == update.state )
-        ui_label_setf( update_detail, "%s is ready to install", update.available_version );
+        ui_label_setf( update_detail,
+                       update.available_signed ? "%s is ready to install"
+                                               : "%s is not signed and cannot be installed",
+                       update.available_version );
     else if( UPDATE_STATE_DOWNLOADING == update.state && 0U < update.expected_bytes )
         ui_label_setf( update_detail,
                        "%lu of %lu KB",
@@ -363,7 +366,8 @@ static void updates_refresh( void *a_context )
     else
         lv_obj_add_flag( update_bar, LV_OBJ_FLAG_HIDDEN );
     ui_set_enabled( check_button, !busy );
-    ui_set_enabled( install_button, !busy && UPDATE_STATE_AVAILABLE == update.state );
+    ui_set_enabled( install_button,
+                    !busy && UPDATE_STATE_AVAILABLE == update.state && update.available_signed );
     ui_set_enabled( builds_button, !busy );
 
     if( builds_after_check && update.catalog_ready && !busy )

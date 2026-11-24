@@ -135,6 +135,7 @@ static esp_err_t process_catalog( void )
                   sizeof( status.available_version ),
                   "%s",
                   catalog_selection.candidate.version );
+        status.available_signed = catalog_selection.candidate.signed_metadata;
     }
     else
         status.state = UPDATE_STATE_CURRENT;
